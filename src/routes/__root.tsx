@@ -10,8 +10,8 @@ import {
 } from "@tanstack/react-router";
 import { useEffect, type ReactNode } from "react";
 
-import appCss from "../styles.css?url";
-import { reportLovableError } from "../lib/lovable-error-reporting";
+import appCss from "@frontend/styles/globals.css?url";
+import { reportLovableError } from "@frontend/utils/error-reporting";
 
 function NotFoundComponent() {
   return (

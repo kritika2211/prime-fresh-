@@ -1,0 +1,266 @@
+import { useState, type FormEvent } from "react";
+import { KeyRound, Lock, ShieldCheck, UserPlus } from "lucide-react";
+import {
+  ownerKeySignIn,
+  setupInitialSuperAdmin,
+  staffSignIn,
+} from "@backend/routes/admin.routes";
+import { AdminAlert, adminBtnPrimary, adminInput } from "./admin-ui";
+
+export function AdminAuthScreen({
+  needsBootstrap,
+  ownerKeyEnabled,
+  onSuccess,
+}: {
+  needsBootstrap: boolean;
+  ownerKeyEnabled: boolean;
+  onSuccess: () => void;
+}) {
+  const [mode, setMode] = useState<"staff" | "owner">("staff");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+
+  async function handleBootstrap(e: FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    setError("");
+    const fd = new FormData(e.currentTarget);
+    const password = String(fd.get("password") ?? "");
+    const confirm = String(fd.get("confirmPassword") ?? "");
+    if (password !== confirm) {
+      setError("Passwords do not match.");
+      return;
+    }
+    setBusy(true);
+    try {
+      const res = await setupInitialSuperAdmin({
+        data: {
+          fullName: String(fd.get("fullName") ?? ""),
+          email: String(fd.get("email") ?? ""),
+          phone: String(fd.get("phone") ?? ""),
+          password,
+        },
+      });
+      if (!res.ok) {
+        setError(res.message);
+        return;
+      }
+      onSuccess();
+    } catch {
+      setError("Setup failed. Please check your details and try again.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function handleStaffLogin(e: FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    setError("");
+    const fd = new FormData(e.currentTarget);
+    setBusy(true);
+    try {
+      const res = await staffSignIn({
+        data: {
+          email: String(fd.get("email") ?? ""),
+          password: String(fd.get("password") ?? ""),
+        },
+      });
+      if (!res.ok) {
+        setError(res.message);
+        return;
+      }
+      onSuccess();
+    } catch {
+      setError("Sign-in failed. Please try again.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function handleOwnerLogin(e: FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    setError("");
+    const fd = new FormData(e.currentTarget);
+    setBusy(true);
+    try {
+      const res = await ownerKeySignIn({
+        data: { key: String(fd.get("accessKey") ?? "") },
+      });
+      if (!res.ok) {
+        setError(res.message);
+        return;
+      }
+      onSuccess();
+    } catch {
+      setError("Access key sign-in failed.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <div className="flex min-h-screen flex-col items-center justify-center bg-background px-4 py-12">
+      <div className="w-full max-w-md space-y-6">
+        <div className="text-center">
+          <img
+            src="/images/emblem.png"
+            alt="Prime Fresh Oil Mills"
+            className="mx-auto h-14 w-14 rounded-full bg-[var(--forest-deep,var(--card))] p-1.5"
+          />
+          <p className="mt-4 eyebrow">Prime Fresh Oil Mills</p>
+          <h1 className="mt-1 font-display text-4xl text-foreground">
+            {needsBootstrap ? "Initial Super Admin Setup" : "Admin Management Portal"}
+          </h1>
+          <p className="mt-2 text-sm text-muted-foreground">
+            {needsBootstrap
+              ? "No staff accounts exist yet. Create the primary Super Admin account to initialize the platform."
+              : "Authorized staff sign-in for B2B enquiries, quotations, orders, and website management."}
+          </p>
+        </div>
+
+        <div className="rounded-2xl border border-border bg-card p-6 sm:p-8 shadow-sm">
+          <AdminAlert type="error" message={error} onDismiss={() => setError("")} />
+
+          {needsBootstrap ? (
+            <form onSubmit={handleBootstrap} className="space-y-4">
+              <div className="rounded-lg border border-primary/20 bg-primary/5 p-3 text-xs text-foreground flex items-start gap-2">
+                <UserPlus className="h-4 w-4 shrink-0 text-primary mt-0.5" />
+                <span>
+                  This setup screen is available only once before the first administrator account is
+                  created.
+                </span>
+              </div>
+              <label className="block text-sm font-medium">
+                Full Name
+                <input name="fullName" required maxLength={120} className={`${adminInput} mt-1`} />
+              </label>
+              <label className="block text-sm font-medium">
+                Admin Email
+                <input
+                  name="email"
+                  type="email"
+                  required
+                  maxLength={254}
+                  autoComplete="email"
+                  className={`${adminInput} mt-1`}
+                />
+              </label>
+              <label className="block text-sm font-medium">
+                Phone (optional)
+                <input name="phone" type="tel" maxLength={30} className={`${adminInput} mt-1`} />
+              </label>
+              <label className="block text-sm font-medium">
+                Password (min. 12 characters)
+                <input
+                  name="password"
+                  type="password"
+                  required
+                  minLength={12}
+                  maxLength={128}
+                  autoComplete="new-password"
+                  className={`${adminInput} mt-1`}
+                />
+              </label>
+              <label className="block text-sm font-medium">
+                Confirm Password
+                <input
+                  name="confirmPassword"
+                  type="password"
+                  required
+                  minLength={12}
+                  maxLength={128}
+                  autoComplete="new-password"
+                  className={`${adminInput} mt-1`}
+                />
+              </label>
+              <button type="submit" disabled={busy} className={`${adminBtnPrimary} w-full py-2.5`}>
+                <ShieldCheck className="h-4 w-4" />
+                {busy ? "Creating Super Admin…" : "Create Super Admin & Enter Dashboard"}
+              </button>
+            </form>
+          ) : (
+            <>
+              {ownerKeyEnabled && (
+                <div className="mb-5 grid grid-cols-2 gap-1 rounded-lg bg-secondary p-1 text-xs font-medium">
+                  <button
+                    type="button"
+                    onClick={() => setMode("staff")}
+                    className={`rounded-md py-2 transition ${
+                      mode === "staff"
+                        ? "bg-card text-foreground shadow-sm"
+                        : "text-muted-foreground hover:text-foreground"
+                    }`}
+                  >
+                    Staff Account
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setMode("owner")}
+                    className={`rounded-md py-2 transition ${
+                      mode === "owner"
+                        ? "bg-card text-foreground shadow-sm"
+                        : "text-muted-foreground hover:text-foreground"
+                    }`}
+                  >
+                    Owner Access Key
+                  </button>
+                </div>
+              )}
+
+              {mode === "staff" ? (
+                <form onSubmit={handleStaffLogin} className="space-y-4">
+                  <label className="block text-sm font-medium">
+                    Staff Email
+                    <input
+                      name="email"
+                      type="email"
+                      required
+                      autoComplete="email"
+                      className={`${adminInput} mt-1`}
+                    />
+                  </label>
+                  <label className="block text-sm font-medium">
+                    Password
+                    <input
+                      name="password"
+                      type="password"
+                      required
+                      autoComplete="current-password"
+                      className={`${adminInput} mt-1`}
+                    />
+                  </label>
+                  <button type="submit" disabled={busy} className={`${adminBtnPrimary} w-full py-2.5`}>
+                    <Lock className="h-4 w-4" />
+                    {busy ? "Signing in…" : "Sign In to Admin Portal"}
+                  </button>
+                </form>
+              ) : (
+                <form onSubmit={handleOwnerLogin} className="space-y-4">
+                  <label className="block text-sm font-medium">
+                    Owner Access Key
+                    <input
+                      name="accessKey"
+                      type="password"
+                      required
+                      autoComplete="current-password"
+                      className={`${adminInput} mt-1`}
+                    />
+                  </label>
+                  <button type="submit" disabled={busy} className={`${adminBtnPrimary} w-full py-2.5`}>
+                    <KeyRound className="h-4 w-4" />
+                    {busy ? "Verifying…" : "Sign In with Owner Key"}
+                  </button>
+                </form>
+              )}
+            </>
+          )}
+        </div>
+
+        <p className="text-center text-xs text-muted-foreground">
+          <a href="/" className="hover:text-primary hover:underline">
+            ← Return to Prime Fresh Oil Mills public website
+          </a>
+        </p>
+      </div>
+    </div>
+  );
+}

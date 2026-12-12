@@ -1,0 +1,65 @@
+import { createServerFn } from "@tanstack/react-start";
+import { z } from "zod";
+import { publicEnquirySchema } from "@backend/models/types";
+
+export const fetchPublicSite = createServerFn({ method: "GET" }).handler(async () => {
+  const { publicController } = await import("@backend/controllers/public.controller");
+  return publicController.getSite();
+});
+
+export const fetchPublicProduct = createServerFn({ method: "GET" })
+  .validator(z.object({ slug: z.string().min(1).max(160) }))
+  .handler(async ({ data }) => {
+    const { publicController } = await import("@backend/controllers/public.controller");
+    return publicController.getProduct(data.slug);
+  });
+
+export const fetchPublicPage = createServerFn({ method: "GET" })
+  .validator(z.object({ slug: z.string().min(1).max(80) }))
+  .handler(async ({ data }) => {
+    const { publicController } = await import("@backend/controllers/public.controller");
+    return publicController.getPage(data.slug);
+  });
+
+export const submitPublicRfq = createServerFn({ method: "POST" })
+  .validator(publicEnquirySchema)
+  .handler(async ({ data }) => {
+    const { publicController } = await import("@backend/controllers/public.controller");
+    try {
+      const result = await publicController.submitEnquiry(data);
+      return { ok: true as const, ...result };
+    } catch (err) {
+      return {
+        ok: false as const,
+        message:
+          err instanceof Error ? err.message : "Could not submit your enquiry. Please try again.",
+      };
+    }
+  });
+
+export const fetchPublicQuoteByRef = createServerFn({ method: "GET" })
+  .validator(z.object({ reference: z.string().trim().min(1).max(120) }))
+  .handler(async ({ data }) => {
+    const { publicController } = await import("@backend/controllers/public.controller");
+    return publicController.getQuoteByRef(data.reference);
+  });
+
+export const respondToPublicQuoteFn = createServerFn({ method: "POST" })
+  .validator(
+    z.object({
+      reference: z.string().trim().min(1).max(120),
+      decision: z.enum(["accepted", "rejected"]),
+    }),
+  )
+  .handler(async ({ data }) => {
+    const { publicController } = await import("@backend/controllers/public.controller");
+    try {
+      const quote = await publicController.respondToQuote(data.reference, data.decision);
+      return { ok: true as const, quote };
+    } catch (err) {
+      return {
+        ok: false as const,
+        message: err instanceof Error ? err.message : "Could not record your response.",
+      };
+    }
+  });
