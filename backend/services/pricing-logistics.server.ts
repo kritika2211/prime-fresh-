@@ -1,0 +1,303 @@
+import { withB2BDb } from "@backend/config/database.server";
+import { getSupabaseAdmin, isSupabaseConfigured } from "@backend/config/supabase.server";
+import { recordAuditLog } from "@backend/middlewares/auth.middleware";
+import { sbRecordAuditLog } from "@backend/services/supabase-auth.server";
+import {
+  DEFAULT_PRICING_LOGISTICS,
+  calculateOrderEstimate,
+  pricingLogisticsConfigSchema,
+  type DeliveryLocationInput,
+  type OrderPricingEstimate,
+  type PricingLineInput,
+  type PricingLogisticsConfig,
+  type PublicStockSnapshot,
+} from "@backend/models/pricing";
+import type { BulkOrderItemInput, ProductFamily, StaffPrincipal } from "@backend/models/types";
+
+const SETTING_KEY = "pricing_logistics";
+
+function normalizeConfig(raw: unknown): PricingLogisticsConfig {
+  const parsed = pricingLogisticsConfigSchema.safeParse(raw);
+  if (parsed.success) return parsed.data;
+  return { ...DEFAULT_PRICING_LOGISTICS };
+}
+
+function mapCategoryToFamily(slug: string, name: string): ProductFamily {
+  const s = `${slug} ${name}`.toLowerCase();
+  if (s.includes("cake")) return "Cakes";
+  if (s.includes("seed")) return "Seeds";
+  return "Oils";
+}
+
+export async function getPricingLogisticsConfig(): Promise<PricingLogisticsConfig> {
+  if (isSupabaseConfigured()) {
+    const sb = getSupabaseAdmin();
+    const { data } = await sb
+      .from("business_settings")
+      .select("value_json")
+      .eq("setting_key", SETTING_KEY)
+      .maybeSingle();
+    if (!data?.value_json) return { ...DEFAULT_PRICING_LOGISTICS };
+    return normalizeConfig(data.value_json);
+  }
+
+  return withB2BDb(async (db) => {
+    const row = await db.get<{ value_json: string }>(
+      "SELECT value_json FROM business_settings WHERE setting_key = ?",
+      [SETTING_KEY],
+    );
+    if (!row?.value_json) return { ...DEFAULT_PRICING_LOGISTICS };
+    try {
+      return normalizeConfig(JSON.parse(row.value_json));
+    } catch {
+      return { ...DEFAULT_PRICING_LOGISTICS };
+    }
+  });
+}
+
+function summarizeConfigChanges(
+  prev: PricingLogisticsConfig,
+  next: PricingLogisticsConfig,
+): string {
+  const parts: string[] = [];
+  const allProdIds = new Set([
+    ...Object.keys(prev.productPricing),
+    ...Object.keys(next.productPricing),
+  ]);
+  let rateChanges = 0;
+  let unitChanges = 0;
+  let packChanges = 0;
+  let moqOrAvailChanges = 0;
+
+  for (const id of allProdIds) {
+    const a = prev.productPricing[id];
+    const b = next.productPricing[id];
+    if (a?.ratePerUnitPaise !== b?.ratePerUnitPaise) rateChanges += 1;
+    if (a?.rateUnit !== b?.rateUnit || a?.rateUnitConfirmed !== b?.rateUnitConfirmed) {
+      unitChanges += 1;
+    }
+    if (
+      JSON.stringify(a?.packagingChargesPaise ?? {}) !==
+      JSON.stringify(b?.packagingChargesPaise ?? {})
+    ) {
+      packChanges += 1;
+    }
+    if (
+      a?.minOrderQty !== b?.minOrderQty ||
+      a?.availability !== b?.availability ||
+      a?.gstRateBps !== b?.gstRateBps
+    ) {
+      moqOrAvailChanges += 1;
+    }
+  }
+
+  if (rateChanges > 0) parts.push(`Updated base rate for ${rateChanges} product(s)`);
+  if (unitChanges > 0) parts.push(`Updated unit settings for ${unitChanges} product(s)`);
+  if (packChanges > 0) parts.push(`Updated packaging prices for ${packChanges} product(s)`);
+  if (moqOrAvailChanges > 0) parts.push(`Updated MOQ / GST / availability for ${moqOrAvailChanges} product(s)`);
+  if (JSON.stringify(prev.deliveryZones) !== JSON.stringify(next.deliveryZones)) {
+    parts.push(`Updated transportation zones (${next.deliveryZones.length} configured)`);
+  }
+  if (JSON.stringify(prev.otherCharges) !== JSON.stringify(next.otherCharges)) {
+    parts.push(`Updated other charges (${next.otherCharges.length} configured)`);
+  }
+  if (
+    prev.defaultDeliveryDays !== next.defaultDeliveryDays ||
+    prev.defaultDeliveryNote !== next.defaultDeliveryNote ||
+    prev.defaultGstRateBps !== next.defaultGstRateBps
+  ) {
+    parts.push(`Updated default delivery window (${next.defaultDeliveryDays}d) / GST defaults`);
+  }
+  return parts.length > 0 ? parts.join("; ") : "Saved pricing & delivery configuration";
+}
+
+export async function savePricingLogisticsConfig(
+  actor: StaffPrincipal,
+  input: PricingLogisticsConfig,
+): Promise<PricingLogisticsConfig> {
+  const prev = await getPricingLogisticsConfig();
+  const parsed = pricingLogisticsConfigSchema.parse(input);
+  const nowIso = new Date().toISOString();
+  const changeSummary = summarizeConfigChanges(prev, parsed);
+  const priorLog = Array.isArray(prev.pricingChangeLog) ? prev.pricingChangeLog : [];
+  const validated: PricingLogisticsConfig = {
+    ...parsed,
+    pricingChangeLog: [
+      {
+        id: `chg-${Date.now()}`,
+        changedAt: nowIso,
+        changedBy: actor.fullName || actor.email || "Admin",
+        summary: changeSummary,
+      },
+      ...priorLog,
+    ].slice(0, 100),
+  };
+
+  if (isSupabaseConfigured()) {
+    const sb = getSupabaseAdmin();
+    const { error } = await sb.from("business_settings").upsert(
+      {
+        setting_key: SETTING_KEY,
+        value_json: validated,
+        updated_by: actor.isOwnerKey ? null : actor.id,
+        updated_at: nowIso,
+      },
+      { onConflict: "setting_key" },
+    );
+    if (error) throw new Error(error.message);
+    await sbRecordAuditLog(actor, "update_pricing_logistics", "settings", SETTING_KEY, {
+      summary: changeSummary,
+      productsConfigured: Object.keys(validated.productPricing).length,
+      deliveryZones: validated.deliveryZones.length,
+      defaultDeliveryDays: validated.defaultDeliveryDays,
+    });
+    return validated;
+  }
+
+  return withB2BDb(async (db) => {
+    await db.run(
+      `INSERT INTO business_settings (setting_key, value_json, updated_by, updated_at)
+       VALUES (?, ?, ?, CURRENT_TIMESTAMP)
+       ON CONFLICT(setting_key) DO UPDATE SET
+         value_json = excluded.value_json,
+         updated_by = excluded.updated_by,
+         updated_at = CURRENT_TIMESTAMP`,
+      [SETTING_KEY, JSON.stringify(validated), actor.isOwnerKey ? null : actor.id],
+    );
+    await recordAuditLog(db, actor, "update_pricing_logistics", "settings", SETTING_KEY, {
+      summary: changeSummary,
+      productsConfigured: Object.keys(validated.productPricing).length,
+      deliveryZones: validated.deliveryZones.length,
+      defaultDeliveryDays: validated.defaultDeliveryDays,
+    });
+    return validated;
+  });
+}
+
+/**
+ * Returns minimal public stock quantities (product name + available quantity + unit)
+ * solely for stock-aware delivery timeline evaluation. Does not leak internal notes/warehouses.
+ */
+export async function getPublicStockAvailability(): Promise<PublicStockSnapshot[]> {
+  if (isSupabaseConfigured()) {
+    const sb = getSupabaseAdmin();
+    const { data } = await sb
+      .from("inventory")
+      .select("product_name, quantity_milliunits, unit")
+      .eq("item_type", "product");
+    return ((data ?? []) as Record<string, unknown>[]).map((row) => ({
+      productName: String(row["product_name"] ?? ""),
+      quantity: Math.max(0, Number(row["quantity_milliunits"] ?? 0) / 1000),
+      unit: String(row["unit"] ?? ""),
+    }));
+  }
+
+  return withB2BDb(async (db) => {
+    const rows = await db.all<{ product_name: string; quantity_milliunits: number; unit: string }>(
+      "SELECT product_name, quantity_milliunits, unit FROM inventory WHERE item_type = 'product'",
+    );
+    return rows.map((r) => ({
+      productName: r.product_name,
+      quantity: Math.max(0, Number(r.quantity_milliunits ?? 0) / 1000),
+      unit: r.unit,
+    }));
+  });
+}
+
+/**
+ * Authoritative server-side pricing estimator for Cart & Checkout.
+ * Always reads product catalog, active packaging variants, pricing rules, and stock from the DB.
+ */
+export async function estimatePublicOrderPricing(input: {
+  items: BulkOrderItemInput[];
+  location?: DeliveryLocationInput | undefined;
+}): Promise<OrderPricingEstimate> {
+  const [config, stock] = await Promise.all([
+    getPricingLogisticsConfig(),
+    getPublicStockAvailability(),
+  ]);
+
+  let dbProducts: { id: string; name: string; family: ProductFamily }[] = [];
+  let activeVariantIds = new Set<string>();
+
+  if (isSupabaseConfigured()) {
+    const sb = getSupabaseAdmin();
+    const [{ data: prods }, { data: vars }] = await Promise.all([
+      sb
+        .from("products")
+        .select("id, name, product_categories(slug, name)")
+        .eq("is_active", true)
+        .is("archived_at", null),
+      sb.from("packaging_variants").select("id").eq("is_active", true),
+    ]);
+    dbProducts = ((prods ?? []) as Record<string, unknown>[]).map((p) => {
+      const catRel = p["product_categories"] as
+        | { slug?: string; name?: string }
+        | { slug?: string; name?: string }[]
+        | null;
+      const cat = Array.isArray(catRel) ? catRel[0] : catRel;
+      return {
+        id: String(p["id"]),
+        name: String(p["name"]),
+        family: mapCategoryToFamily(cat?.slug ?? "", cat?.name ?? ""),
+      };
+    });
+    activeVariantIds = new Set(((vars ?? []) as { id: string }[]).map((v) => String(v.id)));
+  } else {
+    await withB2BDb(async (db) => {
+      const prods = await db.all<{ id: string; name: string; cat_slug: string; cat_name: string }>(
+        `SELECT p.id, p.name, c.slug AS cat_slug, c.name AS cat_name
+         FROM products p JOIN product_categories c ON c.id = p.category_id
+         WHERE p.is_active = 1 AND p.archived_at IS NULL`,
+      );
+      const vars = await db.all<{ id: string }>(
+        "SELECT id FROM packaging_variants WHERE is_active = 1",
+      );
+      dbProducts = prods.map((p) => ({
+        id: p.id,
+        name: p.name,
+        family: mapCategoryToFamily(p.cat_slug, p.cat_name),
+      }));
+      activeVariantIds = new Set(vars.map((v) => v.id));
+    });
+  }
+
+  const byId = new Map(dbProducts.map((p) => [p.id, p]));
+  const byName = new Map(dbProducts.map((p) => [p.name.toLowerCase(), p]));
+
+  const lines: PricingLineInput[] = input.items.map((item, idx) => {
+    const matched =
+      (item.productId ? byId.get(item.productId) : undefined) ??
+      byName.get(item.productName.trim().toLowerCase());
+    const hasVariant = Boolean(item.packagingVariantId && activeVariantIds.has(item.packagingVariantId));
+    const packagingMode: "configured" | "pack" | "bulk" = hasVariant
+      ? "configured"
+      : item.packCount && item.packCount > 0
+        ? "pack"
+        : "bulk";
+
+    return {
+      lineKey: `${matched?.id ?? item.productName}::${idx}`,
+      productId: matched?.id ?? item.productId ?? "",
+      productName: matched?.name ?? item.productName,
+      categoryFamily: matched?.family ?? item.categoryFamily ?? "Oils",
+      packagingVariantId: hasVariant ? item.packagingVariantId : undefined,
+      packagingMode,
+      packagingLabel: item.packaging,
+      packCount: item.packCount,
+      packSize: item.packSize,
+      baseUnit: item.unit,
+      totalQuantity:
+        item.packCount && item.packSize
+          ? Math.round(item.packCount * item.packSize * 1000) / 1000
+          : item.quantity,
+    };
+  });
+
+  return calculateOrderEstimate({
+    lines,
+    config,
+    location: input.location,
+    stock,
+  });
+}

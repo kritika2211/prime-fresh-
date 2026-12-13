@@ -98,26 +98,28 @@ export function AdminAuthScreen({
   }
 
   return (
-    <div className="flex min-h-screen flex-col items-center justify-center bg-background px-4 py-12">
-      <div className="w-full max-w-md space-y-6">
+    <div className="admin-shell flex min-h-screen flex-col items-center justify-center px-4 py-12">
+      <div className="w-full max-w-[410px] space-y-6">
         <div className="text-center">
           <img
             src="/images/emblem.png"
             alt="Prime Fresh Oil Mills"
-            className="mx-auto h-14 w-14 rounded-full bg-[var(--forest-deep,var(--card))] p-1.5"
+            className="mx-auto h-13 w-13 rounded-full bg-card p-1.5 ring-1 ring-primary/30 shadow-lg"
           />
-          <p className="mt-4 eyebrow">Prime Fresh Oil Mills</p>
-          <h1 className="mt-1 font-display text-4xl text-foreground">
-            {needsBootstrap ? "Initial Super Admin Setup" : "Admin Management Portal"}
+          <p className="mt-4 text-[11px] font-semibold uppercase tracking-[0.22em] text-primary">
+            Prime Fresh Oil Mills
+          </p>
+          <h1 className="mt-1.5 text-2xl font-semibold tracking-tight text-foreground">
+            {needsBootstrap ? "Set Up Factory Desk" : "Factory Desk Sign In"}
           </h1>
-          <p className="mt-2 text-sm text-muted-foreground">
+          <p className="mt-1.5 text-[13px] leading-relaxed text-muted-foreground">
             {needsBootstrap
-              ? "No staff accounts exist yet. Create the primary Super Admin account to initialize the platform."
-              : "Authorized staff sign-in for B2B enquiries, quotations, orders, and website management."}
+              ? "Create the primary owner account to start managing enquiries, orders, stock, and accounts."
+              : "Sign in to manage customer enquiries, orders, factory stock, and payments."}
           </p>
         </div>
 
-        <div className="rounded-2xl border border-border bg-card p-6 sm:p-8 shadow-sm">
+        <div className="admin-card rounded-2xl p-6 sm:p-7">
           <AdminAlert type="error" message={error} onDismiss={() => setError("")} />
 
           {needsBootstrap ? (

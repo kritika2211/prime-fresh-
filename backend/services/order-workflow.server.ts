@@ -1,0 +1,2299 @@
+import { createHash, createHmac, randomInt, timingSafeEqual } from "node:crypto";
+import { deleteCookie, getCookie, setCookie, setResponseHeader } from "@tanstack/react-start/server";
+import { withB2BDb } from "@backend/config/database.server";
+import type { DbClient } from "@backend/config/sqlite-driver.server";
+import { getSupabaseAdmin, getSupabaseSecretKey, isSupabaseConfigured } from "@backend/config/supabase.server";
+import {
+  calculateQuotationTotals,
+  formatINR,
+  type CustomerNotificationEvent,
+  type CustomerNotificationRecord,
+  type OrderMessageRecord,
+  type OrderQuotationRevisionLine,
+  type OrderQuotationRevisionRecord,
+  type OrderStatus,
+  type PaymentStatus,
+  type QuotationRevisionStatus,
+  type RespondOrderQuotationInput,
+  type SendOrderQuotationInput,
+  type StaffPrincipal,
+} from "@backend/models/types";
+import {
+  dispatchCustomerLifecycleNotification,
+  dispatchOtpMessage,
+  getNotificationProviderStatus,
+  isMigration006MissingError,
+  readSbWorkflowFallback,
+  writeSbWorkflowFallback,
+} from "@backend/services/notifications.server";
+
+const GUEST_TRACK_COOKIE = "pf_guest_track_session";
+const GUEST_TRACK_TTL_MS = 2 * 60 * 60 * 1000; // 2 hours
+const OTP_TTL_MS = 10 * 60 * 1000; // 10 minutes
+const OTP_MAX_ATTEMPTS = 5;
+const OTP_RATE_LIMIT_WINDOW_MS = 15 * 60 * 1000;
+const OTP_RATE_LIMIT_MAX = 5;
+const GUEST_OTP_FALLBACK_KEY = "guest_otp_fallback_v1";
+
+export function normalizePhoneDigits(phone: string): string {
+  const digits = phone.replace(/\D/g, "");
+  if (digits.length >= 10) return digits.slice(-10);
+  return digits;
+}
+
+export function maskPhoneNumber(phone: string): string {
+  const d = normalizePhoneDigits(phone);
+  if (d.length < 4) return "****";
+  return `${"*".repeat(Math.max(0, d.length - 4))}${d.slice(-4)}`;
+}
+
+function getGuestSigningSecret(): string {
+  return (
+    process.env["GUEST_SESSION_SECRET"] ||
+    getSupabaseSecretKey() ||
+    process.env["PRIME_FRESH_OWNER_KEY"] ||
+    "prime-fresh-local-guest-track-hmac-secret"
+  );
+}
+
+function hashOtp(otp: string, phoneNormalized: string, purpose: string): string {
+  return createHmac("sha256", getGuestSigningSecret())
+    .update(`${purpose}:${phoneNormalized}:${otp}`)
+    .digest("hex");
+}
+
+function safeEqualHex(a: string, b: string): boolean {
+  if (a.length !== b.length) return false;
+  try {
+    return timingSafeEqual(Buffer.from(a, "hex"), Buffer.from(b, "hex"));
+  } catch {
+    return false;
+  }
+}
+
+type GuestSessionPayload = {
+  phoneNormalized: string;
+  exp: number;
+};
+
+function signGuestTrackToken(phoneNormalized: string): string {
+  const payload: GuestSessionPayload = {
+    phoneNormalized,
+    exp: Date.now() + GUEST_TRACK_TTL_MS,
+  };
+  const body = Buffer.from(JSON.stringify(payload), "utf8").toString("base64url");
+  const sig = createHmac("sha256", getGuestSigningSecret()).update(body).digest("base64url");
+  return `${body}.${sig}`;
+}
+
+export function verifyGuestTrackToken(token: string | undefined): GuestSessionPayload | null {
+  if (!token || !token.includes(".")) return null;
+  const [body, sig] = token.split(".");
+  if (!body || !sig) return null;
+  const expected = createHmac("sha256", getGuestSigningSecret()).update(body).digest("base64url");
+  const a = Buffer.from(sig, "utf8");
+  const b = Buffer.from(expected, "utf8");
+  if (a.length !== b.length || !timingSafeEqual(a, b)) return null;
+  try {
+    const parsed = JSON.parse(Buffer.from(body, "base64url").toString("utf8")) as GuestSessionPayload;
+    if (!parsed.phoneNormalized || typeof parsed.exp !== "number" || parsed.exp <= Date.now()) {
+      return null;
+    }
+    return parsed;
+  } catch {
+    return null;
+  }
+}
+
+function guestCookieOptions() {
+  return {
+    httpOnly: true,
+    sameSite: "strict" as const,
+    secure: !import.meta.env.DEV,
+    path: "/",
+  };
+}
+
+function safeSetGuestCookie(token: string) {
+  try {
+    setCookie(GUEST_TRACK_COOKIE, token, {
+      ...guestCookieOptions(),
+      maxAge: Math.floor(GUEST_TRACK_TTL_MS / 1000),
+    });
+  } catch {
+    // Direct test invocation outside HTTP context
+  }
+}
+
+function safeGetGuestCookie(): string | undefined {
+  try {
+    return getCookie(GUEST_TRACK_COOKIE);
+  } catch {
+    return undefined;
+  }
+}
+
+export function clearGuestTrackingSession() {
+  try {
+    deleteCookie(GUEST_TRACK_COOKIE, guestCookieOptions());
+  } catch {
+    // Direct test invocation
+  }
+}
+
+function safeNoStore() {
+  try {
+    setResponseHeader("Cache-Control", "private, no-store");
+  } catch {
+    // Direct test invocation
+  }
+}
+
+function isDevOrTestMode(): boolean {
+  return Boolean(import.meta.env.DEV || process.env["NODE_ENV"] === "test");
+}
+
+// ============================================================================
+// WORKFLOW METADATA & FALLBACK HELPERS
+// ============================================================================
+
+export type OrderWorkflowBundle = {
+  revisions: OrderQuotationRevisionRecord[];
+  messages: OrderMessageRecord[];
+  notifications: CustomerNotificationRecord[];
+  billingAddress: string;
+  currentQuotationVersion: number;
+  approvedQuotationVersion: number | null;
+};
+
+function mapRevisionRow(r: Record<string, unknown>): OrderQuotationRevisionRecord {
+  let items: OrderQuotationRevisionLine[] = [];
+  const rawItems = r["items_json"];
+  if (Array.isArray(rawItems)) {
+    items = rawItems as OrderQuotationRevisionLine[];
+  } else if (typeof rawItems === "string") {
+    try {
+      const parsed = JSON.parse(rawItems);
+      if (Array.isArray(parsed)) items = parsed as OrderQuotationRevisionLine[];
+    } catch {
+      items = [];
+    }
+  }
+  return {
+    id: String(r["id"]),
+    orderId: String(r["order_id"]),
+    versionNumber: Number(r["version_number"] ?? 1),
+    status: String(r["status"] ?? "Sent") as QuotationRevisionStatus,
+    items,
+    subtotalPaise: Number(r["subtotal_paise"] ?? 0),
+    packagingPaise: Number(r["packaging_paise"] ?? 0),
+    otherChargesPaise: Number(r["other_charges_paise"] ?? 0),
+    discountPaise: Number(r["discount_paise"] ?? 0),
+    taxPaise: Number(r["tax_paise"] ?? 0),
+    freightPaise: Number(r["freight_paise"] ?? 0),
+    totalPaise: Number(r["total_paise"] ?? 0),
+    paymentTerms: String(r["payment_terms"] ?? ""),
+    validityDate: (r["validity_date"] as string | null) ?? null,
+    expectedDeliveryDate: (r["expected_delivery_date"] as string | null) ?? null,
+    notes: String(r["notes"] ?? ""),
+    sentByName: String(r["sent_by_name"] ?? ""),
+    customerResponseNote: String(r["customer_response_note"] ?? ""),
+    respondedAt: (r["responded_at"] as string | null) ?? null,
+    createdAt: String(r["created_at"] ?? ""),
+  };
+}
+
+function mapMessageRow(r: Record<string, unknown>): OrderMessageRecord {
+  return {
+    id: String(r["id"]),
+    orderId: String(r["order_id"]),
+    senderRole: String(r["sender_role"]) === "admin" ? "admin" : "customer",
+    senderName: String(r["sender_name"] ?? ""),
+    body: String(r["body"] ?? ""),
+    createdAt: String(r["created_at"] ?? ""),
+  };
+}
+
+function mapNotificationRow(r: Record<string, unknown>): CustomerNotificationRecord {
+  return {
+    id: String(r["id"]),
+    orderId: (r["order_id"] as string | null) ?? null,
+    eventType: String(r["event_type"]) as CustomerNotificationEvent,
+    channel: String(r["channel"]) as "whatsapp" | "sms" | "email",
+    recipient: String(r["recipient"] ?? ""),
+    subject: String(r["subject"] ?? ""),
+    body: String(r["body"] ?? ""),
+    status: String(r["status"]) as "sent" | "skipped_not_configured" | "failed",
+    providerName: String(r["provider_name"] ?? ""),
+    errorMessage: String(r["error_message"] ?? ""),
+    createdAt: String(r["created_at"] ?? ""),
+  };
+}
+
+export async function saveOrderBillingAddressFallback(orderId: string, billingAddress: string) {
+  if (!isSupabaseConfigured()) return;
+  const blob = await readSbWorkflowFallback();
+  const prev = blob.orderMeta[orderId] ?? {};
+  blob.orderMeta[orderId] = { ...prev, billingAddress };
+  await writeSbWorkflowFallback(blob);
+}
+
+export async function getBulkOrderWorkflowMapWithDb(
+  db: DbClient,
+  orderIds: string[],
+): Promise<Map<string, OrderWorkflowBundle>> {
+  const result = new Map<string, OrderWorkflowBundle>();
+  for (const id of orderIds) {
+    result.set(id, {
+      revisions: [],
+      messages: [],
+      notifications: [],
+      billingAddress: "",
+      currentQuotationVersion: 0,
+      approvedQuotationVersion: null,
+    });
+  }
+  if (orderIds.length === 0) return result;
+
+  const placeholders = orderIds.map(() => "?").join(",");
+  const [revs, msgs, notifs, orders] = await Promise.all([
+    db.all<Record<string, unknown>>(
+      `SELECT * FROM order_quotation_revisions WHERE order_id IN (${placeholders}) ORDER BY version_number DESC`,
+      orderIds,
+    ),
+    db.all<Record<string, unknown>>(
+      `SELECT * FROM order_messages WHERE order_id IN (${placeholders}) ORDER BY created_at ASC`,
+      orderIds,
+    ),
+    db.all<Record<string, unknown>>(
+      `SELECT * FROM customer_notifications WHERE order_id IN (${placeholders}) ORDER BY created_at DESC`,
+      orderIds,
+    ),
+    db.all<Record<string, unknown>>(
+      `SELECT id, billing_address, current_quotation_version, approved_quotation_version FROM orders WHERE id IN (${placeholders})`,
+      orderIds,
+    ),
+  ]);
+
+  for (const o of orders) {
+    const entry = result.get(String(o["id"]));
+    if (entry) {
+      entry.billingAddress = String(o["billing_address"] ?? "");
+      entry.currentQuotationVersion = Number(o["current_quotation_version"] ?? 0);
+      entry.approvedQuotationVersion =
+        o["approved_quotation_version"] !== null && o["approved_quotation_version"] !== undefined
+          ? Number(o["approved_quotation_version"])
+          : null;
+    }
+  }
+  for (const r of revs) {
+    const mapped = mapRevisionRow(r);
+    result.get(mapped.orderId)?.revisions.push(mapped);
+  }
+  for (const m of msgs) {
+    const mapped = mapMessageRow(m);
+    result.get(mapped.orderId)?.messages.push(mapped);
+  }
+  for (const n of notifs) {
+    const mapped = mapNotificationRow(n);
+    if (mapped.orderId) result.get(mapped.orderId)?.notifications.push(mapped);
+  }
+  return result;
+}
+
+export async function getBulkOrderWorkflowMap(
+  orderIds: string[],
+): Promise<Map<string, OrderWorkflowBundle>> {
+  const result = new Map<string, OrderWorkflowBundle>();
+  for (const id of orderIds) {
+    result.set(id, {
+      revisions: [],
+      messages: [],
+      notifications: [],
+      billingAddress: "",
+      currentQuotationVersion: 0,
+      approvedQuotationVersion: null,
+    });
+  }
+  if (orderIds.length === 0) return result;
+
+  if (isSupabaseConfigured()) {
+    const sb = getSupabaseAdmin();
+    const [revRes, msgRes, notifRes] = await Promise.all([
+      sb
+        .from("order_quotation_revisions")
+        .select("*")
+        .in("order_id", orderIds)
+        .order("version_number", { ascending: false }),
+      sb
+        .from("order_messages")
+        .select("*")
+        .in("order_id", orderIds)
+        .order("created_at", { ascending: true }),
+      sb
+        .from("customer_notifications")
+        .select("*")
+        .in("order_id", orderIds)
+        .order("created_at", { ascending: false }),
+    ]);
+
+    const useFallback =
+      isMigration006MissingError(revRes.error?.message) ||
+      isMigration006MissingError(msgRes.error?.message) ||
+      isMigration006MissingError(notifRes.error?.message);
+
+    if (!useFallback) {
+      for (const r of (revRes.data ?? []) as Record<string, unknown>[]) {
+        const mapped = mapRevisionRow(r);
+        const entry = result.get(mapped.orderId);
+        if (entry) {
+          entry.revisions.push(mapped);
+          if (mapped.versionNumber > entry.currentQuotationVersion) {
+            entry.currentQuotationVersion = mapped.versionNumber;
+          }
+          if (mapped.status === "Accepted") {
+            entry.approvedQuotationVersion = mapped.versionNumber;
+          }
+        }
+      }
+      for (const m of (msgRes.data ?? []) as Record<string, unknown>[]) {
+        const mapped = mapMessageRow(m);
+        result.get(mapped.orderId)?.messages.push(mapped);
+      }
+      for (const n of (notifRes.data ?? []) as Record<string, unknown>[]) {
+        const mapped = mapNotificationRow(n);
+        if (mapped.orderId) result.get(mapped.orderId)?.notifications.push(mapped);
+      }
+      return result;
+    }
+
+    const blob = await readSbWorkflowFallback();
+    for (const id of orderIds) {
+      const entry = result.get(id)!;
+      const revs = ((blob.revisions[id] ?? []) as OrderQuotationRevisionRecord[]).sort(
+        (a, b) => b.versionNumber - a.versionNumber,
+      );
+      entry.revisions = revs;
+      entry.messages = (blob.messages[id] ?? []) as OrderMessageRecord[];
+      entry.notifications = (blob.notifications[id] ?? []) as CustomerNotificationRecord[];
+      const meta = blob.orderMeta[id];
+      entry.billingAddress = meta?.billingAddress ?? "";
+      entry.currentQuotationVersion =
+        meta?.currentQuotationVersion ?? (revs[0]?.versionNumber ?? 0);
+      entry.approvedQuotationVersion = meta?.approvedQuotationVersion ?? null;
+    }
+    return result;
+  }
+
+  return withB2BDb((db) => getBulkOrderWorkflowMapWithDb(db, orderIds));
+}
+
+// ============================================================================
+// ADMIN: SEND / REVISE VERSIONED QUOTATION ON AN ORDER
+// ============================================================================
+
+export async function sendOrderQuotationRevision(
+  actor: StaffPrincipal,
+  input: SendOrderQuotationInput,
+) {
+  const calc = calculateQuotationTotals(
+    input.items.map((item) => ({
+      productId: item.productId || "",
+      productName: item.productName,
+      packaging: item.packaging || "",
+      quantity: item.quantity,
+      unit: item.unit,
+      unitPricePaise: item.unitPricePaise,
+      gstRateBps: item.gstRateBps,
+    })),
+    input.discountPaise,
+    input.freightPaise,
+  );
+
+  const packagingPaise = Math.max(0, input.packagingPaise || 0);
+  const otherChargesPaise = Math.max(0, input.otherChargesPaise || 0);
+  const combinedSubtotalPaise = calc.subtotalPaise + packagingPaise + otherChargesPaise;
+  const grandTotalPaise = calc.totalPaise + packagingPaise + otherChargesPaise;
+  const now = new Date().toISOString();
+
+  const revisionItems: OrderQuotationRevisionLine[] = calc.items.map((item, idx) => ({
+    id: input.items[idx]?.id || undefined,
+    productId: item.productId || undefined,
+    productName: item.productName,
+    packaging: item.packaging,
+    quantity: item.quantity,
+    unit: item.unit,
+    unitPricePaise: item.unitPricePaise,
+    gstRateBps: item.gstRateBps,
+    lineSubtotalPaise: item.lineSubtotalPaise,
+    lineTaxPaise: item.lineTaxPaise,
+    lineTotalPaise: item.lineTotalPaise,
+  }));
+
+  let orderNumber = "";
+  let customerId = "";
+  let businessName = "";
+  let customerPhone = "";
+  let customerEmail = "";
+  let versionNumber = 1;
+  let revisionRecord: OrderQuotationRevisionRecord;
+
+  if (isSupabaseConfigured()) {
+    const sb = getSupabaseAdmin();
+    const { data: orderRow, error: oErr } = await sb
+      .from("orders")
+      .select("id, order_number, customer_id, paid_paise, customers(business_name, phone, email)")
+      .eq("id", input.orderId)
+      .single();
+
+    if (oErr || !orderRow) throw new Error("Order not found.");
+    orderNumber = String(orderRow.order_number);
+    customerId = String(orderRow.customer_id);
+    const cust = orderRow.customers as { business_name?: string; phone?: string; email?: string } | null;
+    businessName = cust?.business_name ?? "Customer";
+    customerPhone = cust?.phone ?? "";
+    customerEmail = cust?.email ?? "";
+    const paidPaise = Number(orderRow.paid_paise ?? 0);
+
+    const nextPayStatus: PaymentStatus =
+      grandTotalPaise === 0
+        ? "Unpaid"
+        : paidPaise >= grandTotalPaise
+          ? "Paid"
+          : paidPaise > 0
+            ? "Partial"
+            : "Unpaid";
+
+    // Try real Migration 006 tables first
+    const { data: prevRevs, error: revCheckErr } = await sb
+      .from("order_quotation_revisions")
+      .select("id, version_number")
+      .eq("order_id", input.orderId)
+      .order("version_number", { ascending: false });
+
+    const useFallback = isMigration006MissingError(revCheckErr?.message);
+
+    if (!useFallback) {
+      const existingMax = Number((prevRevs?.[0] as { version_number?: number } | undefined)?.version_number ?? 0);
+      versionNumber = existingMax + 1;
+
+      if (existingMax > 0) {
+        await sb
+          .from("order_quotation_revisions")
+          .update({ status: "Superseded" })
+          .eq("order_id", input.orderId)
+          .neq("status", "Superseded");
+      }
+
+      const revId = crypto.randomUUID();
+      const { error: revInsErr } = await sb.from("order_quotation_revisions").insert({
+        id: revId,
+        order_id: input.orderId,
+        version_number: versionNumber,
+        status: "Sent",
+        items_json: revisionItems,
+        subtotal_paise: calc.subtotalPaise,
+        packaging_paise: packagingPaise,
+        other_charges_paise: otherChargesPaise,
+        discount_paise: calc.discountPaise,
+        tax_paise: calc.taxPaise,
+        freight_paise: calc.freightPaise,
+        total_paise: grandTotalPaise,
+        payment_terms: input.paymentTerms.trim(),
+        validity_date: input.validityDate || null,
+        expected_delivery_date: input.expectedDeliveryDate || null,
+        notes: input.notes.trim(),
+        sent_by: actor.isOwnerKey ? null : actor.id,
+        sent_by_name: actor.fullName || actor.email,
+        created_at: now,
+      });
+      if (revInsErr) throw new Error(revInsErr.message);
+
+      revisionRecord = {
+        id: revId,
+        orderId: input.orderId,
+        versionNumber,
+        status: "Sent",
+        items: revisionItems,
+        subtotalPaise: calc.subtotalPaise,
+        packagingPaise,
+        otherChargesPaise,
+        discountPaise: calc.discountPaise,
+        taxPaise: calc.taxPaise,
+        freightPaise: calc.freightPaise,
+        totalPaise: grandTotalPaise,
+        paymentTerms: input.paymentTerms.trim(),
+        validityDate: input.validityDate || null,
+        expectedDeliveryDate: input.expectedDeliveryDate || null,
+        notes: input.notes.trim(),
+        sentByName: actor.fullName || actor.email,
+        customerResponseNote: "",
+        respondedAt: null,
+        createdAt: now,
+      };
+
+      const orderUpdate: Record<string, unknown> = {
+        subtotal_paise: combinedSubtotalPaise,
+        discount_paise: calc.discountPaise,
+        tax_paise: calc.taxPaise,
+        freight_paise: calc.freightPaise,
+        total_paise: grandTotalPaise,
+        payment_status: nextPayStatus,
+        pricing_confirmed: true,
+        status: "Awaiting Customer Confirmation",
+        customer_confirmed_at: null,
+        current_quotation_version: versionNumber,
+        approved_quotation_version: null,
+        updated_at: now,
+      };
+      if (input.expectedDeliveryDate !== undefined) {
+        orderUpdate["expected_delivery_date"] = input.expectedDeliveryDate || null;
+      }
+      if (input.notes.trim()) {
+        orderUpdate["notes"] = input.notes.trim();
+      }
+      const { error: ordUpdErr } = await sb.from("orders").update(orderUpdate).eq("id", input.orderId);
+      if (ordUpdErr) throw new Error(ordUpdErr.message);
+
+      if (input.notes.trim()) {
+        await sb.from("order_messages").insert({
+          order_id: input.orderId,
+          sender_role: "admin",
+          sender_name: actor.fullName || "Prime Fresh Mill Desk",
+          body: `[Quotation v${versionNumber}] ${input.notes.trim()}`,
+          created_at: now,
+        });
+      }
+    } else {
+      // Migration 006 not executed on Supabase yet — persist cleanly in business_settings fallback
+      const blob = await readSbWorkflowFallback();
+      const existingRevs = (blob.revisions[input.orderId] ?? []) as OrderQuotationRevisionRecord[];
+      const existingMax = existingRevs.reduce((m, r) => Math.max(m, r.versionNumber), 0);
+      versionNumber = existingMax + 1;
+      for (const r of existingRevs) {
+        if (r.status !== "Superseded") r.status = "Superseded";
+      }
+      revisionRecord = {
+        id: crypto.randomUUID(),
+        orderId: input.orderId,
+        versionNumber,
+        status: "Sent",
+        items: revisionItems,
+        subtotalPaise: calc.subtotalPaise,
+        packagingPaise,
+        otherChargesPaise,
+        discountPaise: calc.discountPaise,
+        taxPaise: calc.taxPaise,
+        freightPaise: calc.freightPaise,
+        totalPaise: grandTotalPaise,
+        paymentTerms: input.paymentTerms.trim(),
+        validityDate: input.validityDate || null,
+        expectedDeliveryDate: input.expectedDeliveryDate || null,
+        notes: input.notes.trim(),
+        sentByName: actor.fullName || actor.email,
+        customerResponseNote: "",
+        respondedAt: null,
+        createdAt: now,
+      };
+      existingRevs.unshift(revisionRecord);
+      blob.revisions[input.orderId] = existingRevs;
+      blob.orderMeta[input.orderId] = {
+        ...(blob.orderMeta[input.orderId] ?? {}),
+        currentQuotationVersion: versionNumber,
+        approvedQuotationVersion: null,
+      };
+      if (input.notes.trim()) {
+        const msgs = (blob.messages[input.orderId] ?? []) as OrderMessageRecord[];
+        msgs.push({
+          id: crypto.randomUUID(),
+          orderId: input.orderId,
+          senderRole: "admin",
+          senderName: actor.fullName || "Prime Fresh Mill Desk",
+          body: `[Quotation v${versionNumber}] ${input.notes.trim()}`,
+          createdAt: now,
+        });
+        blob.messages[input.orderId] = msgs;
+      }
+      await writeSbWorkflowFallback(blob);
+
+      const orderUpdate: Record<string, unknown> = {
+        subtotal_paise: combinedSubtotalPaise,
+        discount_paise: calc.discountPaise,
+        tax_paise: calc.taxPaise,
+        freight_paise: calc.freightPaise,
+        total_paise: grandTotalPaise,
+        payment_status: nextPayStatus,
+        pricing_confirmed: true,
+        status: "Awaiting Customer Confirmation",
+        customer_confirmed_at: null,
+        updated_at: now,
+      };
+      if (input.expectedDeliveryDate !== undefined) {
+        orderUpdate["expected_delivery_date"] = input.expectedDeliveryDate || null;
+      }
+      if (input.notes.trim()) {
+        orderUpdate["notes"] = input.notes.trim();
+      }
+      const { error: ordUpdErr } = await sb.from("orders").update(orderUpdate).eq("id", input.orderId);
+      if (ordUpdErr) throw new Error(ordUpdErr.message);
+    }
+
+    // Sync order_items to finalized quotation lines
+    await sb.from("order_items").delete().eq("order_id", input.orderId);
+    await sb.from("order_items").insert(
+      revisionItems.map((line) => ({
+        order_id: input.orderId,
+        product_id: line.productId || null,
+        product_name: line.productName,
+        packaging: line.packaging,
+        quantity: line.quantity,
+        unit: line.unit,
+        unit_price_paise: line.unitPricePaise,
+        gst_rate_bps: line.gstRateBps,
+        line_total_paise: line.lineTotalPaise,
+      })),
+    );
+
+    await sb.from("audit_logs").insert({
+      actor_id: actor.isOwnerKey ? null : actor.id,
+      actor_email: actor.email,
+      action: versionNumber === 1 ? "send_order_quotation" : "revise_order_quotation",
+      entity_type: "order",
+      entity_id: input.orderId,
+      details_json: {
+        orderNumber,
+        versionNumber,
+        totalPaise: grandTotalPaise,
+      },
+    });
+  } else {
+    revisionRecord = await withB2BDb(async (db) => {
+      const orderRow = await db.get<{
+        id: string;
+        order_number: string;
+        customer_id: string;
+        paid_paise: number;
+        current_quotation_version: number;
+        business_name: string;
+        phone: string;
+        email: string;
+      }>(
+        `SELECT o.id, o.order_number, o.customer_id, o.paid_paise, o.current_quotation_version,
+                c.business_name, c.phone, c.email
+         FROM orders o JOIN customers c ON c.id = o.customer_id
+         WHERE o.id = ?`,
+        [input.orderId],
+      );
+      if (!orderRow) throw new Error("Order not found.");
+
+      orderNumber = orderRow.order_number;
+      customerId = orderRow.customer_id;
+      businessName = orderRow.business_name;
+      customerPhone = orderRow.phone;
+      customerEmail = orderRow.email;
+
+      const maxRow = await db.get<{ max_v: number | null }>(
+        "SELECT MAX(version_number) AS max_v FROM order_quotation_revisions WHERE order_id = ?",
+        [input.orderId],
+      );
+      const existingMax = Math.max(Number(orderRow.current_quotation_version ?? 0), Number(maxRow?.max_v ?? 0));
+      versionNumber = existingMax + 1;
+
+      if (existingMax > 0) {
+        await db.run(
+          "UPDATE order_quotation_revisions SET status = 'Superseded' WHERE order_id = ? AND status != 'Superseded'",
+          [input.orderId],
+        );
+      }
+
+      const revId = crypto.randomUUID();
+      await db.run(
+        `INSERT INTO order_quotation_revisions (
+          id, order_id, version_number, status, items_json,
+          subtotal_paise, packaging_paise, other_charges_paise, discount_paise,
+          tax_paise, freight_paise, total_paise, payment_terms, validity_date,
+          expected_delivery_date, notes, sent_by, sent_by_name, created_at
+        ) VALUES (?, ?, ?, 'Sent', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        [
+          revId,
+          input.orderId,
+          versionNumber,
+          JSON.stringify(revisionItems),
+          calc.subtotalPaise,
+          packagingPaise,
+          otherChargesPaise,
+          calc.discountPaise,
+          calc.taxPaise,
+          calc.freightPaise,
+          grandTotalPaise,
+          input.paymentTerms.trim(),
+          input.validityDate || null,
+          input.expectedDeliveryDate || null,
+          input.notes.trim(),
+          actor.isOwnerKey ? null : actor.id,
+          actor.fullName || actor.email,
+          now,
+        ],
+      );
+
+      const nextPayStatus: PaymentStatus =
+        grandTotalPaise === 0
+          ? "Unpaid"
+          : orderRow.paid_paise >= grandTotalPaise
+            ? "Paid"
+            : orderRow.paid_paise > 0
+              ? "Partial"
+              : "Unpaid";
+
+      await db.run(
+        `UPDATE orders
+         SET subtotal_paise = ?, discount_paise = ?, tax_paise = ?, freight_paise = ?, total_paise = ?,
+             payment_status = ?, pricing_confirmed = 1, status = 'Awaiting Customer Confirmation',
+             customer_confirmed_at = NULL, current_quotation_version = ?, approved_quotation_version = NULL,
+             expected_delivery_date = COALESCE(?, expected_delivery_date),
+             notes = CASE WHEN ? != '' THEN ? ELSE notes END,
+             updated_at = CURRENT_TIMESTAMP
+         WHERE id = ?`,
+        [
+          combinedSubtotalPaise,
+          calc.discountPaise,
+          calc.taxPaise,
+          calc.freightPaise,
+          grandTotalPaise,
+          nextPayStatus,
+          versionNumber,
+          input.expectedDeliveryDate ?? null,
+          input.notes.trim(),
+          input.notes.trim(),
+          input.orderId,
+        ],
+      );
+
+      await db.run("DELETE FROM order_items WHERE order_id = ?", [input.orderId]);
+      for (const line of revisionItems) {
+        await db.run(
+          `INSERT INTO order_items (
+            id, order_id, product_id, product_name, packaging, quantity, unit,
+            unit_price_paise, gst_rate_bps, line_total_paise
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+          [
+            crypto.randomUUID(),
+            input.orderId,
+            line.productId || null,
+            line.productName,
+            line.packaging,
+            line.quantity,
+            line.unit,
+            line.unitPricePaise,
+            line.gstRateBps,
+            line.lineTotalPaise,
+          ],
+        );
+      }
+
+      if (input.notes.trim()) {
+        await db.run(
+          `INSERT INTO order_messages (id, order_id, sender_role, sender_name, body, created_at)
+           VALUES (?, ?, 'admin', ?, ?, ?)`,
+          [
+            crypto.randomUUID(),
+            input.orderId,
+            actor.fullName || "Prime Fresh Mill Desk",
+            `[Quotation v${versionNumber}] ${input.notes.trim()}`,
+            now,
+          ],
+        );
+      }
+
+      await db.run(
+        `INSERT INTO audit_logs (id, actor_id, actor_email, action, entity_type, entity_id, details_json)
+         VALUES (?, ?, ?, ?, 'order', ?, ?)`,
+        [
+          crypto.randomUUID(),
+          actor.isOwnerKey ? null : actor.id,
+          actor.email,
+          versionNumber === 1 ? "send_order_quotation" : "revise_order_quotation",
+          input.orderId,
+          JSON.stringify({ orderNumber, versionNumber, totalPaise: grandTotalPaise }),
+        ],
+      );
+
+      return {
+        id: revId,
+        orderId: input.orderId,
+        versionNumber,
+        status: "Sent" as const,
+        items: revisionItems,
+        subtotalPaise: calc.subtotalPaise,
+        packagingPaise,
+        otherChargesPaise,
+        discountPaise: calc.discountPaise,
+        taxPaise: calc.taxPaise,
+        freightPaise: calc.freightPaise,
+        totalPaise: grandTotalPaise,
+        paymentTerms: input.paymentTerms.trim(),
+        validityDate: input.validityDate || null,
+        expectedDeliveryDate: input.expectedDeliveryDate || null,
+        notes: input.notes.trim(),
+        sentByName: actor.fullName || actor.email,
+        customerResponseNote: "",
+        respondedAt: null,
+        createdAt: now,
+      };
+    });
+  }
+
+  const eventType: CustomerNotificationEvent =
+    versionNumber === 1 ? "quotation_sent" : "quotation_revised";
+  const notifications = await dispatchCustomerLifecycleNotification({
+    orderId: input.orderId,
+    customerId,
+    orderNumber,
+    businessName,
+    phone: customerPhone,
+    email: customerEmail,
+    eventType,
+    versionNumber,
+    totalPaise: grandTotalPaise,
+    note: input.notes.trim(),
+  });
+
+  return {
+    revision: revisionRecord,
+    orderStatus: "Awaiting Customer Confirmation" as OrderStatus,
+    notifications,
+  };
+}
+
+// ============================================================================
+// CUSTOMER OR OTP-VERIFIED GUEST: RESPOND TO LATEST QUOTATION VERSION
+// ============================================================================
+
+export type QuotationResponderActor =
+  | { type: "customer"; customerId: string; displayName: string }
+  | { type: "guest"; phoneNormalized: string; displayName?: string };
+
+export async function respondToOrderQuotation(
+  input: RespondOrderQuotationInput,
+  actor: QuotationResponderActor,
+) {
+  const now = new Date().toISOString();
+  const note = input.note.trim();
+
+  if (input.decision === "request_changes" && note.length < 3) {
+    throw new Error("Please describe the changes you are requesting.");
+  }
+
+  let orderNumber = "";
+  let customerId = "";
+  let businessName = "";
+  let customerPhone = "";
+  let customerEmail = "";
+  let totalPaise = 0;
+  let nextOrderStatus: OrderStatus = "Confirmed";
+  let nextRevStatus: QuotationRevisionStatus = "Accepted";
+
+  if (input.decision === "accept") {
+    nextOrderStatus = "Confirmed";
+    nextRevStatus = "Accepted";
+  } else if (input.decision === "request_changes") {
+    nextOrderStatus = "Under Review";
+    nextRevStatus = "Changes Requested";
+  } else {
+    nextOrderStatus = "Cancelled";
+    nextRevStatus = "Rejected";
+  }
+
+  if (isSupabaseConfigured()) {
+    const sb = getSupabaseAdmin();
+    const { data: orderRow, error: oErr } = await sb
+      .from("orders")
+      .select("*, customers(id, business_name, contact_person, phone, email)")
+      .eq("id", input.orderId)
+      .maybeSingle();
+
+    if (oErr || !orderRow) throw new Error("Order not found.");
+    const cust = orderRow.customers as {
+      id?: string;
+      business_name?: string;
+      contact_person?: string;
+      phone?: string;
+      email?: string;
+    } | null;
+
+    if (actor.type === "customer") {
+      if (String(orderRow.customer_id) !== actor.customerId) {
+        throw new Error("Order not found.");
+      }
+    } else {
+      if (normalizePhoneDigits(cust?.phone ?? "") !== actor.phoneNormalized) {
+        throw new Error("Order not found.");
+      }
+    }
+
+    if (orderRow.status !== "Awaiting Customer Confirmation") {
+      throw new Error(
+        `This order is currently "${orderRow.status}" and is not awaiting quotation approval.`,
+      );
+    }
+
+    orderNumber = String(orderRow.order_number);
+    customerId = String(orderRow.customer_id);
+    businessName = cust?.business_name ?? "Customer";
+    customerPhone = cust?.phone ?? "";
+    customerEmail = cust?.email ?? "";
+    totalPaise = Number(orderRow.total_paise ?? 0);
+    const senderName =
+      actor.type === "customer"
+        ? actor.displayName
+        : actor.displayName || cust?.contact_person || businessName;
+
+    const { data: revs, error: revErr } = await sb
+      .from("order_quotation_revisions")
+      .select("id, version_number, status")
+      .eq("order_id", input.orderId)
+      .order("version_number", { ascending: false });
+
+    const useFallback = isMigration006MissingError(revErr?.message);
+
+    if (!useFallback) {
+      const latestRev = (revs ?? [])[0] as
+        | { id: string; version_number: number; status: string }
+        | undefined;
+      const latestVersion = Number(latestRev?.version_number ?? orderRow.current_quotation_version ?? 0);
+      if (latestVersion === 0) {
+        throw new Error("No quotation has been sent for this order yet.");
+      }
+      if (input.versionNumber !== latestVersion) {
+        throw new Error(
+          `Quotation v${input.versionNumber} is outdated. Please review and respond to the latest quotation (v${latestVersion}).`,
+        );
+      }
+
+      if (latestRev) {
+        await sb
+          .from("order_quotation_revisions")
+          .update({
+            status: nextRevStatus,
+            customer_response_note: note,
+            responded_at: now,
+          })
+          .eq("id", latestRev.id);
+      }
+
+      await sb
+        .from("orders")
+        .update({
+          status: nextOrderStatus,
+          customer_confirmed_at: input.decision === "accept" ? now : null,
+          approved_quotation_version: input.decision === "accept" ? latestVersion : null,
+          updated_at: now,
+        })
+        .eq("id", input.orderId);
+
+      const messagePrefix =
+        input.decision === "accept"
+          ? `Accepted Quotation v${latestVersion}`
+          : input.decision === "request_changes"
+            ? `Requested changes on Quotation v${latestVersion}`
+            : `Rejected Quotation v${latestVersion}`;
+
+      await sb.from("order_messages").insert({
+        order_id: input.orderId,
+        sender_role: "customer",
+        sender_name: senderName,
+        body: note ? `${messagePrefix}: ${note}` : messagePrefix,
+        created_at: now,
+      });
+    } else {
+      const blob = await readSbWorkflowFallback();
+      const existingRevs = ((blob.revisions[input.orderId] ?? []) as OrderQuotationRevisionRecord[]).sort(
+        (a, b) => b.versionNumber - a.versionNumber,
+      );
+      const latestRev = existingRevs[0];
+      const latestVersion = latestRev?.versionNumber ?? 0;
+      if (latestVersion === 0) {
+        throw new Error("No quotation has been sent for this order yet.");
+      }
+      if (input.versionNumber !== latestVersion) {
+        throw new Error(
+          `Quotation v${input.versionNumber} is outdated. Please review and respond to the latest quotation (v${latestVersion}).`,
+        );
+      }
+      latestRev!.status = nextRevStatus;
+      latestRev!.customerResponseNote = note;
+      latestRev!.respondedAt = now;
+      blob.revisions[input.orderId] = existingRevs;
+      blob.orderMeta[input.orderId] = {
+        ...(blob.orderMeta[input.orderId] ?? {}),
+        currentQuotationVersion: latestVersion,
+        approvedQuotationVersion: input.decision === "accept" ? latestVersion : null,
+      };
+      const messagePrefix =
+        input.decision === "accept"
+          ? `Accepted Quotation v${latestVersion}`
+          : input.decision === "request_changes"
+            ? `Requested changes on Quotation v${latestVersion}`
+            : `Rejected Quotation v${latestVersion}`;
+      const msgs = (blob.messages[input.orderId] ?? []) as OrderMessageRecord[];
+      msgs.push({
+        id: crypto.randomUUID(),
+        orderId: input.orderId,
+        senderRole: "customer",
+        senderName,
+        body: note ? `${messagePrefix}: ${note}` : messagePrefix,
+        createdAt: now,
+      });
+      blob.messages[input.orderId] = msgs;
+      await writeSbWorkflowFallback(blob);
+
+      await sb
+        .from("orders")
+        .update({
+          status: nextOrderStatus,
+          customer_confirmed_at: input.decision === "accept" ? now : null,
+          updated_at: now,
+        })
+        .eq("id", input.orderId);
+    }
+
+    await sb.from("notifications").insert({
+      title:
+        input.decision === "accept"
+          ? `Quotation v${input.versionNumber} Accepted — ${orderNumber} (${businessName})`
+          : input.decision === "request_changes"
+            ? `Changes Requested on v${input.versionNumber} — ${orderNumber} (${businessName})`
+            : `Order Rejected on v${input.versionNumber} — ${orderNumber} (${businessName})`,
+      body: note || `Customer chose: ${nextRevStatus}`,
+      kind: input.decision === "accept" ? "order_confirmed" : "order_request",
+      entity_type: "order",
+      entity_id: input.orderId,
+    });
+  } else {
+    await withB2BDb(async (db) => {
+      const orderRow = await db.get<{
+        id: string;
+        order_number: string;
+        customer_id: string;
+        status: OrderStatus;
+        total_paise: number;
+        current_quotation_version: number;
+        business_name: string;
+        contact_person: string;
+        phone: string;
+        email: string;
+      }>(
+        `SELECT o.id, o.order_number, o.customer_id, o.status, o.total_paise, o.current_quotation_version,
+                c.business_name, c.contact_person, c.phone, c.email
+         FROM orders o JOIN customers c ON c.id = o.customer_id
+         WHERE o.id = ?`,
+        [input.orderId],
+      );
+      if (!orderRow) throw new Error("Order not found.");
+
+      if (actor.type === "customer") {
+        if (orderRow.customer_id !== actor.customerId) throw new Error("Order not found.");
+      } else {
+        if (normalizePhoneDigits(orderRow.phone) !== actor.phoneNormalized) {
+          throw new Error("Order not found.");
+        }
+      }
+
+      if (orderRow.status !== "Awaiting Customer Confirmation") {
+        throw new Error(
+          `This order is currently "${orderRow.status}" and is not awaiting quotation approval.`,
+        );
+      }
+
+      const latestRev = await db.get<{ id: string; version_number: number }>(
+        "SELECT id, version_number FROM order_quotation_revisions WHERE order_id = ? ORDER BY version_number DESC LIMIT 1",
+        [input.orderId],
+      );
+      const latestVersion = Number(latestRev?.version_number ?? orderRow.current_quotation_version ?? 0);
+      if (latestVersion === 0) {
+        throw new Error("No quotation has been sent for this order yet.");
+      }
+      if (input.versionNumber !== latestVersion) {
+        throw new Error(
+          `Quotation v${input.versionNumber} is outdated. Please review and respond to the latest quotation (v${latestVersion}).`,
+        );
+      }
+
+      orderNumber = orderRow.order_number;
+      customerId = orderRow.customer_id;
+      businessName = orderRow.business_name;
+      customerPhone = orderRow.phone;
+      customerEmail = orderRow.email;
+      totalPaise = orderRow.total_paise;
+      const senderName =
+        actor.type === "customer"
+          ? actor.displayName
+          : actor.displayName || orderRow.contact_person || businessName;
+
+      if (latestRev) {
+        await db.run(
+          "UPDATE order_quotation_revisions SET status = ?, customer_response_note = ?, responded_at = ? WHERE id = ?",
+          [nextRevStatus, note, now, latestRev.id],
+        );
+      }
+
+      await db.run(
+        `UPDATE orders
+         SET status = ?,
+             customer_confirmed_at = ?,
+             approved_quotation_version = ?,
+             updated_at = CURRENT_TIMESTAMP
+         WHERE id = ?`,
+        [
+          nextOrderStatus,
+          input.decision === "accept" ? now : null,
+          input.decision === "accept" ? latestVersion : null,
+          input.orderId,
+        ],
+      );
+
+      const messagePrefix =
+        input.decision === "accept"
+          ? `Accepted Quotation v${latestVersion}`
+          : input.decision === "request_changes"
+            ? `Requested changes on Quotation v${latestVersion}`
+            : `Rejected Quotation v${latestVersion}`;
+
+      await db.run(
+        `INSERT INTO order_messages (id, order_id, sender_role, sender_name, body, created_at)
+         VALUES (?, ?, 'customer', ?, ?, ?)`,
+        [
+          crypto.randomUUID(),
+          input.orderId,
+          senderName,
+          note ? `${messagePrefix}: ${note}` : messagePrefix,
+          now,
+        ],
+      );
+
+      await db.run(
+        `INSERT INTO notifications (id, title, body, kind, entity_type, entity_id)
+         VALUES (?, ?, ?, ?, 'order', ?)`,
+        [
+          crypto.randomUUID(),
+          input.decision === "accept"
+            ? `Quotation v${latestVersion} Accepted — ${orderNumber}`
+            : input.decision === "request_changes"
+              ? `Changes Requested on v${latestVersion} — ${orderNumber}`
+              : `Order Rejected on v${latestVersion} — ${orderNumber}`,
+          note || nextRevStatus,
+          input.decision === "accept" ? "order_confirmed" : "order_request",
+          input.orderId,
+        ],
+      );
+    });
+  }
+
+  // Trigger honest multi-channel notifications
+  if (input.decision === "accept") {
+    await dispatchCustomerLifecycleNotification({
+      orderId: input.orderId,
+      customerId,
+      orderNumber,
+      businessName,
+      phone: customerPhone,
+      email: customerEmail,
+      eventType: "quotation_accepted",
+      versionNumber: input.versionNumber,
+      totalPaise,
+    });
+    await dispatchCustomerLifecycleNotification({
+      orderId: input.orderId,
+      customerId,
+      orderNumber,
+      businessName,
+      phone: customerPhone,
+      email: customerEmail,
+      eventType: "order_confirmed",
+      versionNumber: input.versionNumber,
+      totalPaise,
+    });
+  } else if (input.decision === "request_changes") {
+    await dispatchCustomerLifecycleNotification({
+      orderId: input.orderId,
+      customerId,
+      orderNumber,
+      businessName,
+      phone: customerPhone,
+      email: customerEmail,
+      eventType: "changes_requested",
+      versionNumber: input.versionNumber,
+      note,
+    });
+  }
+
+  return {
+    orderId: input.orderId,
+    orderNumber,
+    versionNumber: input.versionNumber,
+    status: nextOrderStatus,
+    revisionStatus: nextRevStatus,
+    respondedAt: now,
+  };
+}
+
+// ============================================================================
+// ADMIN <-> CUSTOMER ORDER MESSAGING
+// ============================================================================
+
+export async function addOrderMessage(params: {
+  orderId: string;
+  body: string;
+  actor:
+    | { type: "admin"; staff: StaffPrincipal }
+    | { type: "customer"; customerId: string; displayName: string }
+    | { type: "guest"; phoneNormalized: string; displayName?: string };
+}): Promise<OrderMessageRecord> {
+  const text = params.body.trim();
+  if (!text) throw new Error("Enter a message.");
+  const now = new Date().toISOString();
+
+  if (isSupabaseConfigured()) {
+    const sb = getSupabaseAdmin();
+    const { data: orderRow } = await sb
+      .from("orders")
+      .select("id, customer_id, customers(business_name, contact_person, phone)")
+      .eq("id", params.orderId)
+      .maybeSingle();
+    if (!orderRow) throw new Error("Order not found.");
+
+    const cust = orderRow.customers as {
+      business_name?: string;
+      contact_person?: string;
+      phone?: string;
+    } | null;
+
+    if (params.actor.type === "customer" && String(orderRow.customer_id) !== params.actor.customerId) {
+      throw new Error("Order not found.");
+    }
+    if (
+      params.actor.type === "guest" &&
+      normalizePhoneDigits(cust?.phone ?? "") !== params.actor.phoneNormalized
+    ) {
+      throw new Error("Order not found.");
+    }
+
+    const senderRole: "admin" | "customer" = params.actor.type === "admin" ? "admin" : "customer";
+    const senderName =
+      params.actor.type === "admin"
+        ? params.actor.staff.fullName || params.actor.staff.email
+        : params.actor.type === "customer"
+          ? params.actor.displayName
+          : params.actor.displayName || cust?.contact_person || cust?.business_name || "Customer";
+
+    const id = crypto.randomUUID();
+    const { error } = await sb.from("order_messages").insert({
+      id,
+      order_id: params.orderId,
+      sender_role: senderRole,
+      sender_name: senderName,
+      body: text,
+      created_at: now,
+    });
+    if (error) {
+      if (isMigration006MissingError(error.message)) {
+        const blob = await readSbWorkflowFallback();
+        const msgs = (blob.messages[params.orderId] ?? []) as OrderMessageRecord[];
+        const rec: OrderMessageRecord = {
+          id,
+          orderId: params.orderId,
+          senderRole,
+          senderName,
+          body: text,
+          createdAt: now,
+        };
+        msgs.push(rec);
+        blob.messages[params.orderId] = msgs;
+        await writeSbWorkflowFallback(blob);
+        return rec;
+      }
+      throw new Error(error.message);
+    }
+
+    return { id, orderId: params.orderId, senderRole, senderName, body: text, createdAt: now };
+  }
+
+  return withB2BDb(async (db) => {
+    const orderRow = await db.get<{
+      id: string;
+      customer_id: string;
+      business_name: string;
+      contact_person: string;
+      phone: string;
+    }>(
+      `SELECT o.id, o.customer_id, c.business_name, c.contact_person, c.phone
+       FROM orders o JOIN customers c ON c.id = o.customer_id
+       WHERE o.id = ?`,
+      [params.orderId],
+    );
+    if (!orderRow) throw new Error("Order not found.");
+
+    if (params.actor.type === "customer" && orderRow.customer_id !== params.actor.customerId) {
+      throw new Error("Order not found.");
+    }
+    if (
+      params.actor.type === "guest" &&
+      normalizePhoneDigits(orderRow.phone) !== params.actor.phoneNormalized
+    ) {
+      throw new Error("Order not found.");
+    }
+
+    const senderRole: "admin" | "customer" = params.actor.type === "admin" ? "admin" : "customer";
+    const senderName =
+      params.actor.type === "admin"
+        ? params.actor.staff.fullName || params.actor.staff.email
+        : params.actor.type === "customer"
+          ? params.actor.displayName
+          : params.actor.displayName || orderRow.contact_person || orderRow.business_name;
+
+    const id = crypto.randomUUID();
+    await db.run(
+      `INSERT INTO order_messages (id, order_id, sender_role, sender_name, body, created_at)
+       VALUES (?, ?, ?, ?, ?, ?)`,
+      [id, params.orderId, senderRole, senderName, text, now],
+    );
+    return { id, orderId: params.orderId, senderRole, senderName, body: text, createdAt: now };
+  });
+}
+
+// ============================================================================
+// STATUS LIFECYCLE NOTIFICATIONS (PROCESSING / DISPATCHED / DELIVERED / CONFIRMED)
+// ============================================================================
+
+export async function notifyOrderStatusTransition(
+  orderId: string,
+  nextStatus: OrderStatus,
+  note?: string,
+): Promise<void> {
+  const statusToEvent: Partial<Record<OrderStatus, CustomerNotificationEvent>> = {
+    Confirmed: "order_confirmed",
+    Processing: "processing_started",
+    Dispatched: "order_dispatched",
+    Delivered: "order_delivered",
+  };
+  const eventType = statusToEvent[nextStatus];
+  if (!eventType) return;
+
+  try {
+    if (isSupabaseConfigured()) {
+      const sb = getSupabaseAdmin();
+      const { data: row } = await sb
+        .from("orders")
+        .select("id, order_number, customer_id, total_paise, customers(business_name, phone, email)")
+        .eq("id", orderId)
+        .maybeSingle();
+      if (!row) return;
+      const cust = row.customers as { business_name?: string; phone?: string; email?: string } | null;
+      await dispatchCustomerLifecycleNotification({
+        orderId,
+        customerId: String(row.customer_id),
+        orderNumber: String(row.order_number),
+        businessName: cust?.business_name ?? "Customer",
+        phone: cust?.phone ?? "",
+        email: cust?.email ?? "",
+        eventType,
+        totalPaise: Number(row.total_paise ?? 0),
+        note,
+      });
+      return;
+    }
+
+    const row = await withB2BDb((db) =>
+      db.get<{
+        id: string;
+        order_number: string;
+        customer_id: string;
+        total_paise: number;
+        business_name: string;
+        phone: string;
+        email: string;
+      }>(
+        `SELECT o.id, o.order_number, o.customer_id, o.total_paise,
+                c.business_name, c.phone, c.email
+         FROM orders o JOIN customers c ON c.id = o.customer_id
+         WHERE o.id = ?`,
+        [orderId],
+      ),
+    );
+    if (!row) return;
+    await dispatchCustomerLifecycleNotification({
+      orderId,
+      customerId: row.customer_id,
+      orderNumber: row.order_number,
+      businessName: row.business_name,
+      phone: row.phone,
+      email: row.email,
+      eventType,
+      totalPaise: row.total_paise,
+      note,
+    });
+  } catch {
+    // Non-blocking notification failure must never break order status saving
+  }
+}
+
+// ============================================================================
+// GUEST OTP CHALLENGE STORAGE (SQLITE + SUPABASE WITH FALLBACK)
+// ============================================================================
+
+type OtpChallengeRow = {
+  id: string;
+  purpose: "track_order" | "link_account";
+  order_number: string;
+  phone_normalized: string;
+  otp_hash: string;
+  attempts: number;
+  max_attempts: number;
+  expires_at: string;
+  verified_at: string | null;
+  created_at: string;
+};
+
+async function readSbOtpFallback(): Promise<OtpChallengeRow[]> {
+  const sb = getSupabaseAdmin();
+  const { data } = await sb
+    .from("business_settings")
+    .select("value_json")
+    .eq("setting_key", GUEST_OTP_FALLBACK_KEY)
+    .maybeSingle();
+  return Array.isArray(data?.value_json) ? (data.value_json as OtpChallengeRow[]) : [];
+}
+
+async function writeSbOtpFallback(rows: OtpChallengeRow[]): Promise<void> {
+  const sb = getSupabaseAdmin();
+  // Prune records older than 24h to keep fallback setting lean
+  const cutoff = Date.now() - 24 * 60 * 60 * 1000;
+  const recent = rows.filter((r) => Date.parse(r.created_at) > cutoff).slice(-200);
+  await sb.from("business_settings").upsert(
+    {
+      setting_key: GUEST_OTP_FALLBACK_KEY,
+      value_json: recent,
+      updated_at: new Date().toISOString(),
+    },
+    { onConflict: "setting_key" },
+  );
+}
+
+async function createOtpChallenge(params: {
+  purpose: "track_order" | "link_account";
+  orderNumber: string;
+  phoneNormalized: string;
+  otp: string;
+}): Promise<void> {
+  const now = new Date();
+  const expiresAt = new Date(now.getTime() + OTP_TTL_MS).toISOString();
+  const windowCutoff = new Date(now.getTime() - OTP_RATE_LIMIT_WINDOW_MS).toISOString();
+  const otpHash = hashOtp(params.otp, params.phoneNormalized, params.purpose);
+  const id = crypto.randomUUID();
+
+  if (isSupabaseConfigured()) {
+    const sb = getSupabaseAdmin();
+    const { count, error: countErr } = await sb
+      .from("guest_otp_challenges")
+      .select("id", { count: "exact", head: true })
+      .eq("phone_normalized", params.phoneNormalized)
+      .gte("created_at", windowCutoff);
+
+    if (!countErr) {
+      if ((count ?? 0) >= OTP_RATE_LIMIT_MAX) {
+        throw new Error("Too many verification codes requested. Please wait 15 minutes and try again.");
+      }
+      const { error: insErr } = await sb.from("guest_otp_challenges").insert({
+        id,
+        purpose: params.purpose,
+        order_number: params.orderNumber,
+        phone_normalized: params.phoneNormalized,
+        otp_hash: otpHash,
+        attempts: 0,
+        max_attempts: OTP_MAX_ATTEMPTS,
+        expires_at: expiresAt,
+        created_at: now.toISOString(),
+      });
+      if (insErr) throw new Error(insErr.message);
+      return;
+    }
+
+    if (isMigration006MissingError(countErr.message)) {
+      const rows = await readSbOtpFallback();
+      const recentCount = rows.filter(
+        (r) =>
+          r.phone_normalized === params.phoneNormalized &&
+          Date.parse(r.created_at) >= Date.parse(windowCutoff),
+      ).length;
+      if (recentCount >= OTP_RATE_LIMIT_MAX) {
+        throw new Error("Too many verification codes requested. Please wait 15 minutes and try again.");
+      }
+      rows.push({
+        id,
+        purpose: params.purpose,
+        order_number: params.orderNumber,
+        phone_normalized: params.phoneNormalized,
+        otp_hash: otpHash,
+        attempts: 0,
+        max_attempts: OTP_MAX_ATTEMPTS,
+        expires_at: expiresAt,
+        verified_at: null,
+        created_at: now.toISOString(),
+      });
+      await writeSbOtpFallback(rows);
+      return;
+    }
+
+    throw new Error(countErr.message);
+  }
+
+  await withB2BDb(async (db) => {
+    const countRow = await db.get<{ n: number }>(
+      "SELECT COUNT(*) AS n FROM guest_otp_challenges WHERE phone_normalized = ? AND created_at >= ?",
+      [params.phoneNormalized, windowCutoff],
+    );
+    if (Number(countRow?.n ?? 0) >= OTP_RATE_LIMIT_MAX) {
+      throw new Error("Too many verification codes requested. Please wait 15 minutes and try again.");
+    }
+    await db.run(
+      `INSERT INTO guest_otp_challenges (
+        id, purpose, order_number, phone_normalized, otp_hash, attempts, max_attempts, expires_at, created_at
+      ) VALUES (?, ?, ?, ?, ?, 0, ?, ?, ?)`,
+      [
+        id,
+        params.purpose,
+        params.orderNumber,
+        params.phoneNormalized,
+        otpHash,
+        OTP_MAX_ATTEMPTS,
+        expiresAt,
+        now.toISOString(),
+      ],
+    );
+  });
+}
+
+async function consumeOtpChallenge(params: {
+  purpose: "track_order" | "link_account";
+  phoneNormalized: string;
+  otp: string;
+}): Promise<void> {
+  const expectedHash = hashOtp(params.otp, params.phoneNormalized, params.purpose);
+  const nowIso = new Date().toISOString();
+
+  if (isSupabaseConfigured()) {
+    const sb = getSupabaseAdmin();
+    const { data, error } = await sb
+      .from("guest_otp_challenges")
+      .select("*")
+      .eq("purpose", params.purpose)
+      .eq("phone_normalized", params.phoneNormalized)
+      .is("verified_at", null)
+      .order("created_at", { ascending: false })
+      .limit(1)
+      .maybeSingle();
+
+    if (!error) {
+      if (!data) throw new Error("No active verification code found. Please request a new OTP.");
+      const row = data as OtpChallengeRow;
+      if (Date.parse(row.expires_at) <= Date.now()) {
+        throw new Error("Verification code has expired. Please request a new OTP.");
+      }
+      if (row.attempts >= row.max_attempts) {
+        throw new Error("Maximum verification attempts reached. Please request a new OTP.");
+      }
+      if (!safeEqualHex(row.otp_hash, expectedHash)) {
+        await sb
+          .from("guest_otp_challenges")
+          .update({ attempts: row.attempts + 1 })
+          .eq("id", row.id);
+        throw new Error("Invalid verification code. Please check the 6-digit OTP and try again.");
+      }
+      await sb
+        .from("guest_otp_challenges")
+        .update({ verified_at: nowIso })
+        .eq("id", row.id);
+      return;
+    }
+
+    if (isMigration006MissingError(error.message)) {
+      const rows = await readSbOtpFallback();
+      const candidates = rows
+        .filter(
+          (r) =>
+            r.purpose === params.purpose &&
+            r.phone_normalized === params.phoneNormalized &&
+            !r.verified_at,
+        )
+        .sort((a, b) => Date.parse(b.created_at) - Date.parse(a.created_at));
+      const row = candidates[0];
+      if (!row) throw new Error("No active verification code found. Please request a new OTP.");
+      if (Date.parse(row.expires_at) <= Date.now()) {
+        throw new Error("Verification code has expired. Please request a new OTP.");
+      }
+      if (row.attempts >= row.max_attempts) {
+        throw new Error("Maximum verification attempts reached. Please request a new OTP.");
+      }
+      if (!safeEqualHex(row.otp_hash, expectedHash)) {
+        row.attempts += 1;
+        await writeSbOtpFallback(rows);
+        throw new Error("Invalid verification code. Please check the 6-digit OTP and try again.");
+      }
+      row.verified_at = nowIso;
+      await writeSbOtpFallback(rows);
+      return;
+    }
+
+    throw new Error(error.message);
+  }
+
+  await withB2BDb(async (db) => {
+    const row = await db.get<OtpChallengeRow>(
+      `SELECT * FROM guest_otp_challenges
+       WHERE purpose = ? AND phone_normalized = ? AND verified_at IS NULL
+       ORDER BY created_at DESC LIMIT 1`,
+      [params.purpose, params.phoneNormalized],
+    );
+    if (!row) throw new Error("No active verification code found. Please request a new OTP.");
+    if (Date.parse(row.expires_at) <= Date.now()) {
+      throw new Error("Verification code has expired. Please request a new OTP.");
+    }
+    if (row.attempts >= row.max_attempts) {
+      throw new Error("Maximum verification attempts reached. Please request a new OTP.");
+    }
+    if (!safeEqualHex(row.otp_hash, expectedHash)) {
+      await db.run("UPDATE guest_otp_challenges SET attempts = attempts + 1 WHERE id = ?", [row.id]);
+      throw new Error("Invalid verification code. Please check the 6-digit OTP and try again.");
+    }
+    await db.run("UPDATE guest_otp_challenges SET verified_at = ? WHERE id = ?", [nowIso, row.id]);
+  });
+}
+
+// ============================================================================
+// GUEST ORDER TRACKING (OTP-VERIFIED, STRICT PHONE OWNERSHIP)
+// ============================================================================
+
+export type TrackedOrderRecord = {
+  id: string;
+  orderNumber: string;
+  businessName: string;
+  contactPerson: string;
+  phoneMasked: string;
+  email: string;
+  gstin: string;
+  isGuestOrder: boolean;
+  status: OrderStatus;
+  paymentStatus: PaymentStatus;
+  pricingConfirmed: boolean;
+  customerConfirmedAt: string | null;
+  currentQuotationVersion: number;
+  approvedQuotationVersion: number | null;
+  subtotalPaise: number;
+  discountPaise: number;
+  taxPaise: number;
+  freightPaise: number;
+  totalPaise: number;
+  paidPaise: number;
+  billingAddress: string;
+  deliveryAddress: string;
+  expectedDeliveryDate: string | null;
+  notes: string;
+  createdAt: string;
+  updatedAt: string;
+  items: {
+    id: string;
+    productId: string | null;
+    productName: string;
+    packaging: string;
+    quantity: number;
+    unit: string;
+    unitPricePaise: number;
+    gstRateBps: number;
+    lineTotalPaise: number;
+  }[];
+  dispatches: {
+    id: string;
+    dispatchNumber: string;
+    transporterName: string;
+    vehicleNumber: string;
+    lrNumber: string;
+    dispatchDate: string;
+    expectedArrival: string | null;
+    deliveryConfirmedAt: string | null;
+    status: string;
+  }[];
+  revisions: OrderQuotationRevisionRecord[];
+  messages: OrderMessageRecord[];
+  notifications: CustomerNotificationRecord[];
+};
+
+async function findOrderMatchingRefAndPhone(
+  orderNumber: string,
+  phoneNormalized: string,
+): Promise<{ id: string; orderNumber: string; rawPhone: string } | null> {
+  const ref = orderNumber.trim();
+  if (!ref || !phoneNormalized) return null;
+
+  if (isSupabaseConfigured()) {
+    const sb = getSupabaseAdmin();
+    const { data } = await sb
+      .from("orders")
+      .select("id, order_number, customers(phone)")
+      .ilike("order_number", ref)
+      .limit(1)
+      .maybeSingle();
+    if (!data) return null;
+    const cust = data.customers as { phone?: string } | null;
+    if (normalizePhoneDigits(cust?.phone ?? "") !== phoneNormalized) return null;
+    return {
+      id: String(data.id),
+      orderNumber: String(data.order_number),
+      rawPhone: cust?.phone ?? "",
+    };
+  }
+
+  return withB2BDb(async (db) => {
+    const row = await db.get<{ id: string; order_number: string; phone: string }>(
+      `SELECT o.id, o.order_number, c.phone
+       FROM orders o JOIN customers c ON c.id = o.customer_id
+       WHERE LOWER(o.order_number) = LOWER(?)
+       LIMIT 1`,
+      [ref],
+    );
+    if (!row || normalizePhoneDigits(row.phone) !== phoneNormalized) return null;
+    return { id: row.id, orderNumber: row.order_number, rawPhone: row.phone };
+  });
+}
+
+async function loadOrdersForVerifiedPhone(phoneNormalized: string): Promise<TrackedOrderRecord[]> {
+  if (isSupabaseConfigured()) {
+    const sb = getSupabaseAdmin();
+    const { data: custs } = await sb
+      .from("customers")
+      .select("id, business_name, contact_person, phone, email, gstin, auth_user_id")
+      .is("archived_at", null);
+
+    const matchingCusts = ((custs ?? []) as Record<string, unknown>[]).filter(
+      (c) => normalizePhoneDigits(String(c["phone"] ?? "")) === phoneNormalized,
+    );
+    if (matchingCusts.length === 0) return [];
+
+    const custMap = new Map(matchingCusts.map((c) => [String(c["id"]), c]));
+    const custIds = matchingCusts.map((c) => String(c["id"]));
+
+    const { data: orders } = await sb
+      .from("orders")
+      .select("*")
+      .in("customer_id", custIds)
+      .order("created_at", { ascending: false });
+
+    const orderRows = (orders ?? []) as Record<string, unknown>[];
+    if (orderRows.length === 0) return [];
+
+    const orderIds = orderRows.map((o) => String(o["id"]));
+    const [{ data: items }, { data: dispatches }, workflowMap] = await Promise.all([
+      sb.from("order_items").select("*").in("order_id", orderIds),
+      sb
+        .from("dispatches")
+        .select(
+          "id, order_id, dispatch_number, transporter_name, vehicle_number, lr_number, dispatch_date, expected_arrival, delivery_confirmed_at, status",
+        )
+        .in("order_id", orderIds),
+      getBulkOrderWorkflowMap(orderIds),
+    ]);
+
+    return orderRows.map((r) => {
+      const id = String(r["id"]);
+      const cust = custMap.get(String(r["customer_id"]));
+      const wf = workflowMap.get(id);
+      return {
+        id,
+        orderNumber: String(r["order_number"]),
+        businessName: String(cust?.["business_name"] ?? ""),
+        contactPerson: String(cust?.["contact_person"] ?? ""),
+        phoneMasked: maskPhoneNumber(String(cust?.["phone"] ?? "")),
+        email: String(cust?.["email"] ?? ""),
+        gstin: String(cust?.["gstin"] ?? ""),
+        isGuestOrder: !cust?.["auth_user_id"],
+        status: r["status"] as OrderStatus,
+        paymentStatus: r["payment_status"] as PaymentStatus,
+        pricingConfirmed:
+          r["pricing_confirmed"] !== undefined && r["pricing_confirmed"] !== null
+            ? Boolean(r["pricing_confirmed"])
+            : Number(r["total_paise"] ?? 0) > 0,
+        customerConfirmedAt: (r["customer_confirmed_at"] as string | null) ?? null,
+        currentQuotationVersion:
+          Number(r["current_quotation_version"] ?? wf?.currentQuotationVersion ?? 0),
+        approvedQuotationVersion:
+          r["approved_quotation_version"] !== undefined && r["approved_quotation_version"] !== null
+            ? Number(r["approved_quotation_version"])
+            : (wf?.approvedQuotationVersion ?? null),
+        subtotalPaise: Number(r["subtotal_paise"] ?? 0),
+        discountPaise: Number(r["discount_paise"] ?? 0),
+        taxPaise: Number(r["tax_paise"] ?? 0),
+        freightPaise: Number(r["freight_paise"] ?? 0),
+        totalPaise: Number(r["total_paise"] ?? 0),
+        paidPaise: Number(r["paid_paise"] ?? 0),
+        billingAddress: String(r["billing_address"] ?? "") || wf?.billingAddress || "",
+        deliveryAddress: String(r["delivery_address"] ?? ""),
+        expectedDeliveryDate: (r["expected_delivery_date"] as string | null) ?? null,
+        notes: String(r["notes"] ?? ""),
+        createdAt: String(r["created_at"]),
+        updatedAt: String(r["updated_at"]),
+        items: ((items ?? []) as Record<string, unknown>[])
+          .filter((i) => String(i["order_id"]) === id)
+          .map((i) => ({
+            id: String(i["id"]),
+            productId: (i["product_id"] as string | null) ?? null,
+            productName: String(i["product_name"]),
+            packaging: String(i["packaging"] ?? ""),
+            quantity: Number(i["quantity"]),
+            unit: String(i["unit"]),
+            unitPricePaise: Number(i["unit_price_paise"] ?? 0),
+            gstRateBps: Number(i["gst_rate_bps"] ?? 0),
+            lineTotalPaise: Number(i["line_total_paise"] ?? 0),
+          })),
+        dispatches: ((dispatches ?? []) as Record<string, unknown>[])
+          .filter((d) => String(d["order_id"]) === id)
+          .map((d) => ({
+            id: String(d["id"]),
+            dispatchNumber: String(d["dispatch_number"]),
+            transporterName: String(d["transporter_name"] ?? ""),
+            vehicleNumber: String(d["vehicle_number"] ?? ""),
+            lrNumber: String(d["lr_number"] ?? ""),
+            dispatchDate: String(d["dispatch_date"] ?? ""),
+            expectedArrival: (d["expected_arrival"] as string | null) ?? null,
+            deliveryConfirmedAt: (d["delivery_confirmed_at"] as string | null) ?? null,
+            status: String(d["status"] ?? "Scheduled"),
+          })),
+        revisions: wf?.revisions ?? [],
+        messages: wf?.messages ?? [],
+        notifications: wf?.notifications ?? [],
+      };
+    });
+  }
+
+  return withB2BDb(async (db) => {
+    const custs = await db.all<Record<string, unknown>>(
+      "SELECT id, business_name, contact_person, phone, email, gstin, auth_user_id FROM customers WHERE archived_at IS NULL",
+    );
+    const matchingCusts = custs.filter(
+      (c) => normalizePhoneDigits(String(c["phone"] ?? "")) === phoneNormalized,
+    );
+    if (matchingCusts.length === 0) return [];
+    const custMap = new Map(matchingCusts.map((c) => [String(c["id"]), c]));
+    const custIds = matchingCusts.map((c) => String(c["id"]));
+    const ph = custIds.map(() => "?").join(",");
+
+    const orders = await db.all<Record<string, unknown>>(
+      `SELECT * FROM orders WHERE customer_id IN (${ph}) ORDER BY created_at DESC`,
+      custIds,
+    );
+    if (orders.length === 0) return [];
+    const orderIds = orders.map((o) => String(o["id"]));
+    const oPh = orderIds.map(() => "?").join(",");
+
+    const [items, dispatches, workflowMap] = await Promise.all([
+      db.all<Record<string, unknown>>(`SELECT * FROM order_items WHERE order_id IN (${oPh})`, orderIds),
+      db.all<Record<string, unknown>>(`SELECT * FROM dispatches WHERE order_id IN (${oPh})`, orderIds),
+      getBulkOrderWorkflowMapWithDb(db, orderIds),
+    ]);
+
+    return orders.map((r) => {
+      const id = String(r["id"]);
+      const cust = custMap.get(String(r["customer_id"]));
+      const wf = workflowMap.get(id);
+      return {
+        id,
+        orderNumber: String(r["order_number"]),
+        businessName: String(cust?.["business_name"] ?? ""),
+        contactPerson: String(cust?.["contact_person"] ?? ""),
+        phoneMasked: maskPhoneNumber(String(cust?.["phone"] ?? "")),
+        email: String(cust?.["email"] ?? ""),
+        gstin: String(cust?.["gstin"] ?? ""),
+        isGuestOrder: !cust?.["auth_user_id"],
+        status: r["status"] as OrderStatus,
+        paymentStatus: r["payment_status"] as PaymentStatus,
+        pricingConfirmed:
+          r["pricing_confirmed"] !== undefined && r["pricing_confirmed"] !== null
+            ? Boolean(r["pricing_confirmed"])
+            : Number(r["total_paise"] ?? 0) > 0,
+        customerConfirmedAt: (r["customer_confirmed_at"] as string | null) ?? null,
+        currentQuotationVersion:
+          Number(r["current_quotation_version"] ?? wf?.currentQuotationVersion ?? 0),
+        approvedQuotationVersion:
+          r["approved_quotation_version"] !== undefined && r["approved_quotation_version"] !== null
+            ? Number(r["approved_quotation_version"])
+            : (wf?.approvedQuotationVersion ?? null),
+        subtotalPaise: Number(r["subtotal_paise"] ?? 0),
+        discountPaise: Number(r["discount_paise"] ?? 0),
+        taxPaise: Number(r["tax_paise"] ?? 0),
+        freightPaise: Number(r["freight_paise"] ?? 0),
+        totalPaise: Number(r["total_paise"] ?? 0),
+        paidPaise: Number(r["paid_paise"] ?? 0),
+        billingAddress: String(r["billing_address"] ?? "") || wf?.billingAddress || "",
+        deliveryAddress: String(r["delivery_address"] ?? ""),
+        expectedDeliveryDate: (r["expected_delivery_date"] as string | null) ?? null,
+        notes: String(r["notes"] ?? ""),
+        createdAt: String(r["created_at"]),
+        updatedAt: String(r["updated_at"]),
+        items: items
+          .filter((i) => String(i["order_id"]) === id)
+          .map((i) => ({
+            id: String(i["id"]),
+            productId: (i["product_id"] as string | null) ?? null,
+            productName: String(i["product_name"]),
+            packaging: String(i["packaging"] ?? ""),
+            quantity: Number(i["quantity"]),
+            unit: String(i["unit"]),
+            unitPricePaise: Number(i["unit_price_paise"] ?? 0),
+            gstRateBps: Number(i["gst_rate_bps"] ?? 0),
+            lineTotalPaise: Number(i["line_total_paise"] ?? 0),
+          })),
+        dispatches: dispatches
+          .filter((d) => String(d["order_id"]) === id)
+          .map((d) => ({
+            id: String(d["id"]),
+            dispatchNumber: String(d["dispatch_number"]),
+            transporterName: String(d["transporter_name"] ?? ""),
+            vehicleNumber: String(d["vehicle_number"] ?? ""),
+            lrNumber: String(d["lr_number"] ?? ""),
+            dispatchDate: String(d["dispatch_date"] ?? ""),
+            expectedArrival: (d["expected_arrival"] as string | null) ?? null,
+            deliveryConfirmedAt: (d["delivery_confirmed_at"] as string | null) ?? null,
+            status: String(d["status"] ?? "Scheduled"),
+          })),
+        revisions: wf?.revisions ?? [],
+        messages: wf?.messages ?? [],
+        notifications: wf?.notifications ?? [],
+      };
+    });
+  });
+}
+
+export async function requestGuestOrderOtp(input: { orderNumber: string; phone: string }) {
+  safeNoStore();
+  const phoneNormalized = normalizePhoneDigits(input.phone);
+  if (phoneNormalized.length < 7) {
+    throw new Error("Enter a valid mobile number.");
+  }
+
+  const matched = await findOrderMatchingRefAndPhone(input.orderNumber, phoneNormalized);
+  if (!matched) {
+    throw new Error(
+      "We could not match that Order Reference with the mobile number entered. Please verify both details and retry.",
+    );
+  }
+
+  const otp = String(randomInt(100000, 1000000));
+  await createOtpChallenge({
+    purpose: "track_order",
+    orderNumber: matched.orderNumber,
+    phoneNormalized,
+    otp,
+  });
+
+  const dispatchResult = await dispatchOtpMessage({
+    phone: matched.rawPhone,
+    otp,
+    purpose: "track_order",
+    orderNumber: matched.orderNumber,
+  });
+
+  return {
+    orderNumber: matched.orderNumber,
+    maskedPhone: maskPhoneNumber(matched.rawPhone),
+    expiresInSeconds: Math.floor(OTP_TTL_MS / 1000),
+    deliveredViaProvider: dispatchResult.deliveredAny,
+    channels: dispatchResult.channels,
+    providerStatus: getNotificationProviderStatus(),
+    // ONLY populated in local dev/test when SMS/WhatsApp provider credentials are not configured
+    devPreviewOtp: !dispatchResult.deliveredAny && isDevOrTestMode() ? otp : undefined,
+  };
+}
+
+export async function verifyGuestOrderOtp(
+  input: { orderNumber: string; phone: string; otp: string },
+  options?: { setSessionCookie?: boolean },
+) {
+  safeNoStore();
+  const phoneNormalized = normalizePhoneDigits(input.phone);
+  const matched = await findOrderMatchingRefAndPhone(input.orderNumber, phoneNormalized);
+  if (!matched) {
+    throw new Error("Order reference and mobile number did not match.");
+  }
+
+  await consumeOtpChallenge({
+    purpose: "track_order",
+    phoneNormalized,
+    otp: input.otp.trim(),
+  });
+
+  const token = signGuestTrackToken(phoneNormalized);
+  if (options?.setSessionCookie !== false) {
+    safeSetGuestCookie(token);
+  }
+
+  const orders = await loadOrdersForVerifiedPhone(phoneNormalized);
+  return {
+    verified: true,
+    token,
+    phoneMasked: maskPhoneNumber(matched.rawPhone),
+    focusedOrderNumber: matched.orderNumber,
+    orders,
+  };
+}
+
+export async function getGuestTrackedOrders(explicitGuestToken?: string) {
+  safeNoStore();
+  const session = verifyGuestTrackToken(explicitGuestToken ?? safeGetGuestCookie());
+  if (!session) {
+    return {
+      verified: false as const,
+      phoneMasked: "",
+      orders: [] as TrackedOrderRecord[],
+    };
+  }
+  const orders = await loadOrdersForVerifiedPhone(session.phoneNormalized);
+  return {
+    verified: true as const,
+    phoneMasked: maskPhoneNumber(session.phoneNormalized),
+    phoneNormalized: session.phoneNormalized,
+    orders,
+  };
+}
+
+export async function respondToGuestOrderQuotation(
+  input: RespondOrderQuotationInput,
+  explicitGuestToken?: string,
+) {
+  const session = verifyGuestTrackToken(explicitGuestToken ?? safeGetGuestCookie());
+  if (!session) {
+    throw new Error("Please verify your mobile number with OTP to respond to this quotation.");
+  }
+  return respondToOrderQuotation(input, {
+    type: "guest",
+    phoneNormalized: session.phoneNormalized,
+  });
+}
+
+export async function addGuestOrderMessage(
+  input: { orderId: string; body: string },
+  explicitGuestToken?: string,
+) {
+  const session = verifyGuestTrackToken(explicitGuestToken ?? safeGetGuestCookie());
+  if (!session) {
+    throw new Error("Please verify your mobile number with OTP before sending a message.");
+  }
+  return addOrderMessage({
+    orderId: input.orderId,
+    body: input.body,
+    actor: { type: "guest", phoneNormalized: session.phoneNormalized },
+  });
+}
+
+// ============================================================================
+// OTP-VERIFIED LINKING OF PREVIOUS GUEST ORDERS TO A BUYER ACCOUNT
+// ============================================================================
+
+async function countLinkableGuestOrders(phoneNormalized: string): Promise<number> {
+  if (isSupabaseConfigured()) {
+    const sb = getSupabaseAdmin();
+    const { data: guestCusts } = await sb
+      .from("customers")
+      .select("id, phone")
+      .is("auth_user_id", null)
+      .is("archived_at", null);
+    const ids = ((guestCusts ?? []) as Record<string, unknown>[])
+      .filter((c) => normalizePhoneDigits(String(c["phone"] ?? "")) === phoneNormalized)
+      .map((c) => String(c["id"]));
+    if (ids.length === 0) return 0;
+    const { count } = await sb
+      .from("orders")
+      .select("id", { count: "exact", head: true })
+      .in("customer_id", ids);
+    return count ?? 0;
+  }
+
+  return withB2BDb(async (db) => {
+    const guestCusts = await db.all<{ id: string; phone: string }>(
+      "SELECT id, phone FROM customers WHERE auth_user_id IS NULL AND archived_at IS NULL",
+    );
+    const ids = guestCusts
+      .filter((c) => normalizePhoneDigits(c.phone) === phoneNormalized)
+      .map((c) => c.id);
+    if (ids.length === 0) return 0;
+    const ph = ids.map(() => "?").join(",");
+    const row = await db.get<{ n: number }>(
+      `SELECT COUNT(*) AS n FROM orders WHERE customer_id IN (${ph})`,
+      ids,
+    );
+    return Number(row?.n ?? 0);
+  });
+}
+
+async function performGuestOrderReassignment(
+  targetCustomerId: string,
+  phoneNormalized: string,
+): Promise<{ linkedOrderCount: number; linkedOrderNumbers: string[] }> {
+  if (isSupabaseConfigured()) {
+    const sb = getSupabaseAdmin();
+    const { data: guestCusts } = await sb
+      .from("customers")
+      .select("id, phone")
+      .is("auth_user_id", null)
+      .is("archived_at", null);
+
+    const guestIds = ((guestCusts ?? []) as Record<string, unknown>[])
+      .filter(
+        (c) =>
+          String(c["id"]) !== targetCustomerId &&
+          normalizePhoneDigits(String(c["phone"] ?? "")) === phoneNormalized,
+      )
+      .map((c) => String(c["id"]));
+
+    if (guestIds.length === 0) return { linkedOrderCount: 0, linkedOrderNumbers: [] };
+
+    const { data: ordersToMove } = await sb
+      .from("orders")
+      .select("id, order_number")
+      .in("customer_id", guestIds);
+
+    const orderList = (ordersToMove ?? []) as { id: string; order_number: string }[];
+    if (orderList.length === 0) return { linkedOrderCount: 0, linkedOrderNumbers: [] };
+
+    const now = new Date().toISOString();
+    await sb
+      .from("orders")
+      .update({ customer_id: targetCustomerId, updated_at: now })
+      .in("customer_id", guestIds);
+    await sb
+      .from("enquiries")
+      .update({ customer_id: targetCustomerId, updated_at: now })
+      .in("customer_id", guestIds);
+    await sb
+      .from("quotations")
+      .update({ customer_id: targetCustomerId, updated_at: now })
+      .in("customer_id", guestIds);
+    await sb
+      .from("customers")
+      .update({
+        archived_at: now,
+        notes: `Merged into registered buyer account ${targetCustomerId} after OTP verification`,
+        updated_at: now,
+      })
+      .in("id", guestIds);
+
+    return {
+      linkedOrderCount: orderList.length,
+      linkedOrderNumbers: orderList.map((o) => o.order_number),
+    };
+  }
+
+  return withB2BDb(async (db) => {
+    const guestCusts = await db.all<{ id: string; phone: string }>(
+      "SELECT id, phone FROM customers WHERE auth_user_id IS NULL AND archived_at IS NULL",
+    );
+    const guestIds = guestCusts
+      .filter((c) => c.id !== targetCustomerId && normalizePhoneDigits(c.phone) === phoneNormalized)
+      .map((c) => c.id);
+    if (guestIds.length === 0) return { linkedOrderCount: 0, linkedOrderNumbers: [] };
+
+    const ph = guestIds.map(() => "?").join(",");
+    const ordersToMove = await db.all<{ id: string; order_number: string }>(
+      `SELECT id, order_number FROM orders WHERE customer_id IN (${ph})`,
+      guestIds,
+    );
+    if (ordersToMove.length === 0) return { linkedOrderCount: 0, linkedOrderNumbers: [] };
+
+    await db.run(
+      `UPDATE orders SET customer_id = ?, updated_at = CURRENT_TIMESTAMP WHERE customer_id IN (${ph})`,
+      [targetCustomerId, ...guestIds],
+    );
+    await db.run(
+      `UPDATE enquiries SET customer_id = ?, updated_at = CURRENT_TIMESTAMP WHERE customer_id IN (${ph})`,
+      [targetCustomerId, ...guestIds],
+    );
+    await db.run(
+      `UPDATE quotations SET customer_id = ?, updated_at = CURRENT_TIMESTAMP WHERE customer_id IN (${ph})`,
+      [targetCustomerId, ...guestIds],
+    );
+    await db.run(
+      `UPDATE customers SET archived_at = CURRENT_TIMESTAMP, updated_at = CURRENT_TIMESTAMP WHERE id IN (${ph})`,
+      guestIds,
+    );
+
+    return {
+      linkedOrderCount: ordersToMove.length,
+      linkedOrderNumbers: ordersToMove.map((o) => o.order_number),
+    };
+  });
+}
+
+export async function requestLinkGuestOrdersOtp(phone: string) {
+  safeNoStore();
+  const phoneNormalized = normalizePhoneDigits(phone);
+  if (phoneNormalized.length < 7) {
+    throw new Error("Enter a valid mobile number.");
+  }
+  const linkableCount = await countLinkableGuestOrders(phoneNormalized);
+  if (linkableCount === 0) {
+    throw new Error("No unlinked guest orders were found for this mobile number.");
+  }
+
+  const otp = String(randomInt(100000, 1000000));
+  await createOtpChallenge({
+    purpose: "link_account",
+    orderNumber: "",
+    phoneNormalized,
+    otp,
+  });
+
+  const dispatchResult = await dispatchOtpMessage({
+    phone,
+    otp,
+    purpose: "link_account",
+  });
+
+  return {
+    linkableCount,
+    maskedPhone: maskPhoneNumber(phone),
+    expiresInSeconds: Math.floor(OTP_TTL_MS / 1000),
+    deliveredViaProvider: dispatchResult.deliveredAny,
+    channels: dispatchResult.channels,
+    providerStatus: getNotificationProviderStatus(),
+    devPreviewOtp: !dispatchResult.deliveredAny && isDevOrTestMode() ? otp : undefined,
+  };
+}
+
+export async function verifyAndLinkGuestOrders(
+  targetCustomerId: string,
+  phone: string,
+  otp: string,
+) {
+  const phoneNormalized = normalizePhoneDigits(phone);
+  await consumeOtpChallenge({
+    purpose: "link_account",
+    phoneNormalized,
+    otp: otp.trim(),
+  });
+  return performGuestOrderReassignment(targetCustomerId, phoneNormalized);
+}
+
+export async function linkVerifiedGuestSessionToCustomer(
+  targetCustomerId: string,
+  explicitGuestToken?: string,
+) {
+  const session = verifyGuestTrackToken(explicitGuestToken ?? safeGetGuestCookie());
+  if (!session) {
+    throw new Error("Verify your mobile number via OTP first to link guest orders.");
+  }
+  return performGuestOrderReassignment(targetCustomerId, session.phoneNormalized);
+}
+
+// Re-export helper for hash consistency check
+export function sha256Hex(input: string): string {
+  return createHash("sha256").update(input).digest("hex");
+}
+
+export { formatINR, getNotificationProviderStatus };

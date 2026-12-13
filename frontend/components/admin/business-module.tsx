@@ -283,9 +283,10 @@ export function BusinessModule({
   // REPORTS & ANALYTICS
   if (!reports) return <AdminAlert type="error" message="Unable to load reports." />;
 
-  const totalSalesPaise = orders.reduce((acc, o) => acc + o.total_paise, 0);
-  const outstandingOrders = orders.filter(
-    (o) => o.payment_status !== "Paid" && o.total_paise - o.paid_paise > 0,
+  const validOrders = orders.filter((o) => o.status !== "Cancelled");
+  const totalSalesPaise = validOrders.reduce((acc, o) => acc + o.total_paise, 0);
+  const outstandingOrders = validOrders.filter(
+    (o) => o.pricing_confirmed && o.payment_status !== "Paid" && o.total_paise - o.paid_paise > 0,
   );
   const totalOutstandingPaise = outstandingOrders.reduce(
     (acc, o) => acc + Math.max(0, o.total_paise - o.paid_paise),
@@ -296,26 +297,70 @@ export function BusinessModule({
   const hasCostData = purchases.length > 0 || expenses.length > 0;
   const recordedNetPaise = totalSalesPaise - totalPurchasesPaise - totalExpensesPaise;
 
+  // Monthly Sales & Products Sold / Best-Selling Products (from real non-cancelled orders)
+  const monthlySalesRows = Object.entries(
+    validOrders.reduce<Record<string, { orders: number; totalPaise: number; paidPaise: number }>>(
+      (acc, o) => {
+        const m = String(o.created_at ?? "").slice(0, 7) || "Unknown";
+        const cur = acc[m] ?? { orders: 0, totalPaise: 0, paidPaise: 0 };
+        cur.orders += 1;
+        cur.totalPaise += o.total_paise;
+        cur.paidPaise += o.paid_paise;
+        acc[m] = cur;
+        return acc;
+      },
+      {},
+    ),
+  )
+    .sort(([a], [b]) => b.localeCompare(a))
+    .map(([month, v]) => ({ month, ...v }));
+
+  const productsSoldRows = Object.entries(
+    validOrders.reduce<
+      Record<string, { productName: string; unit: string; quantity: number; orders: number; totalPaise: number }>
+    >((acc, o) => {
+      for (const item of o.items) {
+        const key = `${item.product_name}::${item.unit}`;
+        const cur = acc[key] ?? {
+          productName: item.product_name,
+          unit: item.unit,
+          quantity: 0,
+          orders: 0,
+          totalPaise: 0,
+        };
+        cur.quantity = Math.round((cur.quantity + item.quantity) * 1000) / 1000;
+        cur.orders += 1;
+        cur.totalPaise += item.line_total_paise;
+        acc[key] = cur;
+      }
+      return acc;
+    }, {}),
+  )
+    .map(([, v]) => v)
+    .sort((a, b) => b.totalPaise - a.totalPaise || b.quantity - a.quantity);
+
   return (
     <div className="space-y-6">
       {/* Executive Performance Summary */}
-      <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+      <div className="grid gap-3.5 sm:grid-cols-2 xl:grid-cols-4">
         {[
           ["Total Sales Recorded", formatINR(totalSalesPaise)],
           ["Payments to Collect", formatINR(totalOutstandingPaise)],
           ["Total Orders", orders.length],
           ["Enquiry Conversion", `${reports.conversionSummary.rate}%`],
         ].map(([label, val]) => (
-          <div key={String(label)} className="rounded-2xl border border-border bg-card p-5">
+          <div key={String(label)} className="admin-card rounded-xl px-4 py-3.5">
             <p className="text-xs font-medium text-muted-foreground">{label}</p>
-            <p className="mt-2 font-display text-3xl tabular-nums text-foreground">{val}</p>
+            <p className="mt-2 text-2xl font-semibold tracking-tight tabular-nums text-foreground">
+              {val}
+            </p>
           </div>
         ))}
       </div>
 
       {/* Basic Profit & Loss (shown ONLY when real purchase or expense records exist) */}
       {hasCostData && (
-        <div className="rounded-2xl border border-border bg-card p-5 space-y-3">
+        <div className="admin-card rounded-xl p-5 space-y-3">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <h3 className="text-sm font-semibold text-foreground">
               Recorded Income vs. Costs Summary
@@ -324,28 +369,28 @@ export function BusinessModule({
               Based strictly on recorded Sales, Purchases &amp; Expenses
             </span>
           </div>
-          <div className="grid gap-4 sm:grid-cols-4 text-sm">
-            <div className="rounded-xl bg-background/40 p-3.5">
+          <div className="grid gap-3 sm:grid-cols-4 text-sm">
+            <div className="rounded-lg border border-border bg-background/50 p-3.5">
               <p className="text-xs text-muted-foreground">Recorded Sales</p>
-              <p className="mt-1 font-display text-2xl tabular-nums">
+              <p className="mt-1.5 text-xl font-semibold tracking-tight tabular-nums">
                 {formatINR(totalSalesPaise)}
               </p>
             </div>
-            <div className="rounded-xl bg-background/40 p-3.5">
+            <div className="rounded-lg border border-border bg-background/50 p-3.5">
               <p className="text-xs text-muted-foreground">Recorded Purchases</p>
-              <p className="mt-1 font-display text-2xl tabular-nums">
+              <p className="mt-1.5 text-xl font-semibold tracking-tight tabular-nums">
                 {formatINR(totalPurchasesPaise)}
               </p>
             </div>
-            <div className="rounded-xl bg-background/40 p-3.5">
+            <div className="rounded-lg border border-border bg-background/50 p-3.5">
               <p className="text-xs text-muted-foreground">Recorded Expenses</p>
-              <p className="mt-1 font-display text-2xl tabular-nums">
+              <p className="mt-1.5 text-xl font-semibold tracking-tight tabular-nums">
                 {formatINR(totalExpensesPaise)}
               </p>
             </div>
-            <div className="rounded-xl border border-primary/25 bg-primary/8 p-3.5">
+            <div className="rounded-lg border border-primary/25 bg-primary/10 p-3.5">
               <p className="text-xs text-muted-foreground">Net Position (Recorded)</p>
-              <p className="mt-1 font-display text-2xl tabular-nums text-primary">
+              <p className="mt-1.5 text-xl font-semibold tracking-tight tabular-nums text-primary">
                 {formatINR(recordedNetPaise)}
               </p>
             </div>
@@ -353,10 +398,106 @@ export function BusinessModule({
         </div>
       )}
 
+      {/* Monthly Sales & Best-Selling Products */}
+      <div className="grid gap-5 lg:grid-cols-2">
+        <ReportCard
+          title="Monthly Sales"
+          onExport={() =>
+            downloadCsvFile(
+              toCsv(
+                ["Month", "Orders", "Total Sales (INR)", "Received (INR)"],
+                monthlySalesRows.map((r) => [
+                  r.month,
+                  r.orders,
+                  (r.totalPaise / 100).toFixed(2),
+                  (r.paidPaise / 100).toFixed(2),
+                ]),
+              ),
+              "prime-fresh-monthly-sales.csv",
+            )
+          }
+        >
+          {monthlySalesRows.length === 0 ? (
+            <p className="text-xs text-muted-foreground">No sales orders recorded yet.</p>
+          ) : (
+            <table className="w-full text-left text-xs">
+              <thead className="border-b border-border text-muted-foreground">
+                <tr>
+                  <th className="py-2">Month</th>
+                  <th className="py-2 text-right">Orders</th>
+                  <th className="py-2 text-right">Sales</th>
+                  <th className="py-2 text-right">Received</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-border">
+                {monthlySalesRows.map((r) => (
+                  <tr key={r.month}>
+                    <td className="py-2 font-medium text-foreground">{r.month}</td>
+                    <td className="py-2 text-right tabular-nums">{r.orders}</td>
+                    <td className="py-2 text-right font-semibold tabular-nums">
+                      {formatINR(r.totalPaise)}
+                    </td>
+                    <td className="py-2 text-right tabular-nums text-emerald-300">
+                      {formatINR(r.paidPaise)}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          )}
+        </ReportCard>
+
+        <ReportCard
+          title="Products Sold & Best-Sellers"
+          onExport={() =>
+            downloadCsvFile(
+              toCsv(
+                ["Product", "Quantity Sold", "Unit", "Order Lines", "Sales Value (INR)"],
+                productsSoldRows.map((r) => [
+                  r.productName,
+                  r.quantity,
+                  r.unit,
+                  r.orders,
+                  (r.totalPaise / 100).toFixed(2),
+                ]),
+              ),
+              "prime-fresh-products-sold.csv",
+            )
+          }
+        >
+          {productsSoldRows.length === 0 ? (
+            <p className="text-xs text-muted-foreground">No products sold yet.</p>
+          ) : (
+            <table className="w-full text-left text-xs">
+              <thead className="border-b border-border text-muted-foreground">
+                <tr>
+                  <th className="py-2">Product</th>
+                  <th className="py-2 text-right">Qty Sold</th>
+                  <th className="py-2 text-right">Sales Value</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-border">
+                {productsSoldRows.map((r) => (
+                  <tr key={`${r.productName}::${r.unit}`}>
+                    <td className="py-2 font-medium text-foreground">{r.productName}</td>
+                    <td className="py-2 text-right tabular-nums">
+                      {r.quantity} {r.unit}
+                    </td>
+                    <td className="py-2 text-right font-semibold tabular-nums">
+                      {formatINR(r.totalPaise)}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          )}
+        </ReportCard>
+      </div>
+
       {/* Payments to Collect */}
       <div id="payments-to-collect-section">
         <ReportCard
-          title="Payments to Collect"
+          title="Money Customers Owe (Pending Payments)"
         onExport={() =>
           downloadCsvFile(
             toCsv(

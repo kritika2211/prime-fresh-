@@ -22,12 +22,17 @@ export const QUOTATION_STATUSES = [
 export type QuotationStatus = (typeof QUOTATION_STATUSES)[number];
 
 export const ORDER_STATUSES = [
+  "Request Received",
+  "Under Review",
+  "Price Confirmation Pending",
+  "Awaiting Customer Confirmation",
   "Pending",
   "Confirmed",
   "Processing",
   "Ready for Dispatch",
   "Dispatched",
   "Delivered",
+  "Cancelled",
 ] as const;
 export type OrderStatus = (typeof ORDER_STATUSES)[number];
 
@@ -45,8 +50,411 @@ export const BUYER_CATEGORIES = [
   "Other Commercial Buyer",
 ] as const;
 
-export const QUANTITY_UNITS = ["kg", "tonnes", "litres", "tins", "drums", "bags"] as const;
+export const QUANTITY_UNITS = ["kg", "tonnes", "litres", "cans", "tins", "drums", "bags"] as const;
 export type QuantityUnit = (typeof QUANTITY_UNITS)[number];
+
+export const GSTIN_REGEX = /^([0-9]{2}[A-Z]{5}[0-9]{4}[A-Z]{1}[1-9A-Z]{1}Z[0-9A-Z]{1})?$/;
+export const PHONE_REGEX = /^[+\d\s().-]{7,25}$/;
+
+export const OIL_BULK_UNITS = ["litres", "tins", "cans", "drums"] as const;
+export const DRY_BULK_UNITS = ["kg", "bags", "tonnes"] as const;
+export type ProductFamily = "Oils" | "Seeds" | "Cakes";
+
+export const bulkOrderItemSchema = z.object({
+  productId: z.string().uuid().optional().or(z.literal("")),
+  productName: z.string().trim().min(1, "Product name is required.").max(160),
+  categoryFamily: z.enum(["Oils", "Seeds", "Cakes"]).optional(),
+  packaging: z.string().trim().max(200).default(""),
+  packagingVariantId: z.string().uuid().optional().or(z.literal("")),
+  packCount: z.number().finite().positive().max(10_000_000).optional(),
+  packSize: z.number().finite().positive().max(10_000_000).optional(),
+  quantity: z.number().finite().positive("Quantity must be greater than zero.").max(10_000_000),
+  unit: z.enum(QUANTITY_UNITS),
+});
+export type BulkOrderItemInput = z.infer<typeof bulkOrderItemSchema>;
+
+export const publicBulkOrderSchema = z
+  .object({
+    requestId: z.string().uuid(),
+    businessName: z.string().trim().min(1, "Enter your business or company name.").max(160),
+    contactPerson: z.string().trim().min(2, "Enter the contact person's name.").max(120),
+    phone: z
+      .string()
+      .trim()
+      .regex(PHONE_REGEX, "Enter a valid mobile or phone number.")
+      .refine(
+        (v) => /^\d{7,15}$/.test(v.replace(/\D/g, "")),
+        "Phone number must contain 7 to 15 digits.",
+      ),
+    email: z
+      .string()
+      .trim()
+      .max(254)
+      .optional()
+      .default("")
+      .refine(
+        (v) => v === "" || /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v),
+        "Enter a valid email address if provided.",
+      ),
+    gstin: z
+      .string()
+      .trim()
+      .toUpperCase()
+      .optional()
+      .default("")
+      .refine(
+        (v) => v === "" || /^[A-Z0-9]{15}$/.test(v),
+        "GSTIN must be 15 alphanumeric characters if provided.",
+      ),
+    billingSameAsDelivery: z.boolean().optional(),
+    billingAddress: z.string().trim().max(500).optional(),
+    deliveryLocation: z.string().trim().min(2, "Enter the delivery address or location.").max(500),
+    deliveryAddress: z.string().trim().max(500).optional(),
+    deliveryState: z.string().trim().max(80).optional(),
+    deliveryPincode: z
+      .string()
+      .trim()
+      .max(12)
+      .optional()
+      .refine(
+        (v) => !v || /^\d{6}$/.test(v),
+        "PIN code must be 6 digits if provided.",
+      ),
+    specialInstructions: z.string().trim().max(1500).optional(),
+    notes: z.string().trim().max(3000).optional().default(""),
+    items: z.array(bulkOrderItemSchema).min(1, "Add at least one product to your order basket.").max(50),
+    createAccountPassword: z
+      .string()
+      .max(128)
+      .optional()
+      .default("")
+      .refine(
+        (v) => v === "" || v.length >= 8,
+        "Account password must be at least 8 characters if provided.",
+      ),
+    websiteHoneypot: z.string().max(200).optional().default(""),
+  })
+  .superRefine((data, ctx) => {
+    if (data.createAccountPassword && !data.email) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ["email"],
+        message: "Email address is required if you choose to create an optional buyer account.",
+      });
+    }
+    if (
+      data.billingSameAsDelivery === false &&
+      (!data.billingAddress || data.billingAddress.trim().length < 2)
+    ) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ["billingAddress"],
+        message: "Enter your billing address or select 'Same as delivery address'.",
+      });
+    }
+  });
+export type PublicBulkOrderInput = z.infer<typeof publicBulkOrderSchema>;
+
+export const QUOTATION_REVISION_STATUSES = [
+  "Sent",
+  "Accepted",
+  "Changes Requested",
+  "Rejected",
+  "Superseded",
+] as const;
+export type QuotationRevisionStatus = (typeof QUOTATION_REVISION_STATUSES)[number];
+
+export const CUSTOMER_NOTIFICATION_EVENTS = [
+  "order_received",
+  "quotation_sent",
+  "quotation_revised",
+  "quotation_accepted",
+  "changes_requested",
+  "order_confirmed",
+  "processing_started",
+  "order_dispatched",
+  "order_delivered",
+] as const;
+export type CustomerNotificationEvent = (typeof CUSTOMER_NOTIFICATION_EVENTS)[number];
+
+export const NOTIFICATION_CHANNELS = ["whatsapp", "sms", "email"] as const;
+export type NotificationChannel = (typeof NOTIFICATION_CHANNELS)[number];
+
+export const sendOrderQuotationSchema = z.object({
+  orderId: z.string().uuid(),
+  items: z
+    .array(
+      z.object({
+        id: z.string().uuid().optional().or(z.literal("")),
+        productId: z.string().uuid().optional().or(z.literal("")),
+        productName: z.string().trim().min(1).max(160),
+        packaging: z.string().trim().max(200).default(""),
+        quantity: z.number().finite().positive().max(10_000_000),
+        unit: z.string().trim().min(1).max(40),
+        unitPricePaise: z.number().int().min(0).max(1_000_000_000),
+        gstRateBps: z.number().int().min(0).max(10000),
+      }),
+    )
+    .min(1)
+    .max(50),
+  packagingPaise: z.number().int().min(0).max(1_000_000_000).default(0),
+  otherChargesPaise: z.number().int().min(0).max(1_000_000_000).default(0),
+  discountPaise: z.number().int().min(0).max(1_000_000_000).default(0),
+  freightPaise: z.number().int().min(0).max(1_000_000_000).default(0),
+  validityDate: z.string().trim().max(30).nullable().optional(),
+  paymentTerms: z.string().trim().max(300).optional().default(""),
+  expectedDeliveryDate: z.string().trim().max(30).nullable().optional(),
+  notes: z.string().trim().max(2000).optional().default(""),
+});
+export type SendOrderQuotationInput = z.infer<typeof sendOrderQuotationSchema>;
+
+export const respondOrderQuotationSchema = z.object({
+  orderId: z.string().uuid(),
+  versionNumber: z.number().int().positive(),
+  decision: z.enum(["accept", "request_changes", "reject"]),
+  note: z.string().trim().max(2000).optional().default(""),
+});
+export type RespondOrderQuotationInput = z.infer<typeof respondOrderQuotationSchema>;
+
+export const orderMessageSchema = z.object({
+  orderId: z.string().uuid(),
+  body: z.string().trim().min(1, "Enter a message.").max(2000),
+});
+export type OrderMessageInput = z.infer<typeof orderMessageSchema>;
+
+export const guestOtpRequestSchema = z.object({
+  orderNumber: z.string().trim().min(3, "Enter your order reference number.").max(60),
+  phone: z
+    .string()
+    .trim()
+    .regex(PHONE_REGEX, "Enter the registered mobile number.")
+    .refine(
+      (v) => /^\d{7,15}$/.test(v.replace(/\D/g, "")),
+      "Phone number must contain 7 to 15 digits.",
+    ),
+});
+export type GuestOtpRequestInput = z.infer<typeof guestOtpRequestSchema>;
+
+export const guestOtpVerifySchema = z.object({
+  orderNumber: z.string().trim().min(3, "Enter your order reference number.").max(60),
+  phone: z
+    .string()
+    .trim()
+    .regex(PHONE_REGEX, "Enter the registered mobile number.")
+    .refine(
+      (v) => /^\d{7,15}$/.test(v.replace(/\D/g, "")),
+      "Phone number must contain 7 to 15 digits.",
+    ),
+  otp: z
+    .string()
+    .trim()
+    .regex(/^\d{6}$/, "Enter the 6-digit verification code."),
+});
+export type GuestOtpVerifyInput = z.infer<typeof guestOtpVerifySchema>;
+
+export const guestLinkOtpRequestSchema = z.object({
+  phone: z
+    .string()
+    .trim()
+    .regex(PHONE_REGEX, "Enter your mobile number.")
+    .refine(
+      (v) => /^\d{7,15}$/.test(v.replace(/\D/g, "")),
+      "Phone number must contain 7 to 15 digits.",
+    ),
+});
+export type GuestLinkOtpRequestInput = z.infer<typeof guestLinkOtpRequestSchema>;
+
+export const guestLinkOtpVerifySchema = z.object({
+  phone: z
+    .string()
+    .trim()
+    .regex(PHONE_REGEX, "Enter your mobile number.")
+    .refine(
+      (v) => /^\d{7,15}$/.test(v.replace(/\D/g, "")),
+      "Phone number must contain 7 to 15 digits.",
+    ),
+  otp: z
+    .string()
+    .trim()
+    .regex(/^\d{6}$/, "Enter the 6-digit verification code."),
+});
+export type GuestLinkOtpVerifyInput = z.infer<typeof guestLinkOtpVerifySchema>;
+
+export const customerProfileUpdateSchema = z.object({
+  businessName: z.string().trim().min(1, "Enter your business or company name.").max(160),
+  contactPerson: z.string().trim().min(2, "Enter the contact person's name.").max(120),
+  phone: z
+    .string()
+    .trim()
+    .regex(PHONE_REGEX, "Enter a valid phone number.")
+    .refine(
+      (v) => /^\d{7,15}$/.test(v.replace(/\D/g, "")),
+      "Phone number must contain 7 to 15 digits.",
+    ),
+  gstin: z
+    .string()
+    .trim()
+    .toUpperCase()
+    .optional()
+    .default("")
+    .refine(
+      (v) => v === "" || /^[A-Z0-9]{15}$/.test(v),
+      "GSTIN must be 15 alphanumeric characters if provided.",
+    ),
+});
+export type CustomerProfileUpdateInput = z.infer<typeof customerProfileUpdateSchema>;
+
+export const customerAddressSchema = z.object({
+  id: z.string().uuid().optional(),
+  addressType: z.enum(["billing", "shipping"]),
+  line1: z.string().trim().min(2, "Enter street address / line 1.").max(300),
+  line2: z.string().trim().max(300).optional().default(""),
+  city: z.string().trim().max(120).optional().default(""),
+  state: z.string().trim().max(80).optional().default(""),
+  postalCode: z
+    .string()
+    .trim()
+    .max(12)
+    .optional()
+    .default("")
+    .refine((v) => v === "" || /^\d{6}$/.test(v), "PIN code must be 6 digits if provided."),
+  country: z.string().trim().max(80).optional().default("India"),
+  isDefault: z.boolean().optional().default(false),
+});
+export type CustomerAddressInput = z.infer<typeof customerAddressSchema>;
+
+export type OrderQuotationRevisionLine = {
+  id?: string | undefined;
+  productId?: string | undefined;
+  productName: string;
+  packaging: string;
+  quantity: number;
+  unit: string;
+  unitPricePaise: number;
+  gstRateBps: number;
+  lineSubtotalPaise: number;
+  lineTaxPaise: number;
+  lineTotalPaise: number;
+};
+
+export type OrderQuotationRevisionRecord = {
+  id: string;
+  orderId: string;
+  versionNumber: number;
+  status: QuotationRevisionStatus;
+  items: OrderQuotationRevisionLine[];
+  subtotalPaise: number;
+  packagingPaise: number;
+  otherChargesPaise: number;
+  discountPaise: number;
+  taxPaise: number;
+  freightPaise: number;
+  totalPaise: number;
+  paymentTerms: string;
+  validityDate: string | null;
+  expectedDeliveryDate: string | null;
+  notes: string;
+  sentByName: string;
+  customerResponseNote: string;
+  respondedAt: string | null;
+  createdAt: string;
+};
+
+export type OrderMessageRecord = {
+  id: string;
+  orderId: string;
+  senderRole: "admin" | "customer";
+  senderName: string;
+  body: string;
+  createdAt: string;
+};
+
+export type CustomerNotificationRecord = {
+  id: string;
+  orderId: string | null;
+  eventType: CustomerNotificationEvent;
+  channel: NotificationChannel;
+  recipient: string;
+  subject: string;
+  body: string;
+  status: "sent" | "skipped_not_configured" | "failed";
+  providerName: string;
+  errorMessage: string;
+  createdAt: string;
+};
+
+export type NotificationProviderStatus = {
+  whatsapp: { configured: boolean; provider: string; missingEnvVars: string[] };
+  sms: { configured: boolean; provider: string; missingEnvVars: string[] };
+  email: { configured: boolean; provider: string; missingEnvVars: string[] };
+};
+
+export type CustomerAddressRecord = {
+  id: string;
+  addressType: "billing" | "shipping";
+  line1: string;
+  line2: string;
+  city: string;
+  state: string;
+  postalCode: string;
+  country: string;
+  isDefault: boolean;
+  createdAt: string;
+};
+
+export const customerSignUpSchema = z.object({
+  businessName: z.string().trim().min(1, "Enter your business or company name.").max(160),
+  contactPerson: z.string().trim().min(2, "Enter your full name.").max(120),
+  phone: z
+    .string()
+    .trim()
+    .regex(PHONE_REGEX, "Enter a valid phone number.")
+    .refine(
+      (v) => /^\d{7,15}$/.test(v.replace(/\D/g, "")),
+      "Phone number must contain 7 to 15 digits.",
+    ),
+  email: z.string().trim().email("Enter a valid email address.").max(254),
+  gstin: z
+    .string()
+    .trim()
+    .toUpperCase()
+    .optional()
+    .default("")
+    .refine(
+      (v) => v === "" || /^[A-Z0-9]{15}$/.test(v),
+      "GSTIN must be 15 alphanumeric characters if provided.",
+    ),
+  password: z.string().min(8, "Password must be at least 8 characters.").max(128),
+});
+export type CustomerSignUpInput = z.infer<typeof customerSignUpSchema>;
+
+export const customerSignInSchema = z.object({
+  email: z.string().trim().email("Enter a valid email address.").max(254),
+  password: z.string().min(1, "Enter your password.").max(128),
+});
+export type CustomerSignInInput = z.infer<typeof customerSignInSchema>;
+
+export const updateOrderPricingSchema = z.object({
+  orderId: z.string().uuid(),
+  items: z
+    .array(
+      z.object({
+        id: z.string().uuid(),
+        unitPricePaise: z.number().int().min(0).max(1_000_000_000),
+        gstRateBps: z.number().int().min(0).max(10000),
+        packaging: z.string().trim().max(200).optional(),
+        quantity: z.number().finite().positive().max(10_000_000).optional(),
+      }),
+    )
+    .min(1)
+    .max(50),
+  discountPaise: z.number().int().min(0),
+  freightPaise: z.number().int().min(0),
+  expectedDeliveryDate: z.string().max(30).nullable().optional(),
+  notes: z.string().trim().max(2000).optional(),
+  status: z.enum(ORDER_STATUSES).optional(),
+});
+export type UpdateOrderPricingInput = z.infer<typeof updateOrderPricingSchema>;
 
 export const DOCUMENT_CATEGORIES = [
   "FSSAI",
@@ -60,9 +468,6 @@ export type DocumentCategory = (typeof DOCUMENT_CATEGORIES)[number];
 
 export const DISPATCH_STATUSES = ["Scheduled", "In Transit", "Delivered"] as const;
 export type DispatchStatus = (typeof DISPATCH_STATUSES)[number];
-
-export const GSTIN_REGEX = /^([0-9]{2}[A-Z]{5}[0-9]{4}[A-Z]{1}[1-9A-Z]{1}Z[0-9A-Z]{1})?$/;
-export const PHONE_REGEX = /^[+\d\s().-]{7,25}$/;
 
 export const ENQUIRY_REQUEST_TYPES = ["rfq", "direct_order"] as const;
 export type EnquiryRequestType = (typeof ENQUIRY_REQUEST_TYPES)[number];

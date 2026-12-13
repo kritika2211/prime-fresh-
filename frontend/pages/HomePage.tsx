@@ -1,70 +1,136 @@
-import { useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { ClipboardList, ShoppingBag } from "lucide-react";
 import { BUSINESS, MAPS_URL } from "@backend/utils/business";
 import { validateEnquiry } from "@frontend/services/workflow";
-import { fetchPublicSite, submitPublicRfq } from "@backend/routes/public.routes";
-import type { ProductDetail, QuantityUnit } from "@backend/models/types";
+import { submitPublicRfq } from "@backend/routes/public.routes";
+import { getCustomerAuthStateFn, syncCustomerCartFn } from "@backend/routes/customer.routes";
+import type {
+  CustomerOrderRecord,
+  CustomerPrincipal,
+} from "@backend/services/customer-portal.server";
+import { formatINR, type ProductDetail, type QuantityUnit } from "@backend/models/types";
+import {
+  DEFAULT_PRICING_LOGISTICS,
+  EX_FACTORY_PRICING_NOTE,
+  type DeliveryLocationInput,
+  type PricingLogisticsConfig,
+  type PublicStockSnapshot,
+} from "@backend/models/pricing";
+import {
+  buildPackCartItem,
+  loadCartFromStorage,
+  loadDeliveryLocation,
+  mapCategoryToFamily,
+  parseStoredCart,
+  reconcileCartWithCatalog,
+  removeCartItem,
+  replaceCartItem,
+  saveCartToStorage,
+  saveDeliveryLocation,
+  updateCartItemQuantity,
+  upsertCartItem,
+  type CartItem,
+} from "@frontend/services/cart";
+import { CatalogProductCard } from "@frontend/components/storefront/CatalogProductCard";
+import {
+  ProductDetailModal,
+  type StorefrontProductView,
+} from "@frontend/components/storefront/ProductDetailModal";
+import { OrderBasketDrawer } from "@frontend/components/storefront/OrderBasketDrawer";
+import { MyOrdersDrawer } from "@frontend/components/storefront/MyOrdersDrawer";
 
 type Cat = "Oils" | "Seeds" | "Cakes";
-type CatalogItem = {
-  id?: string;
-  name: string;
-  note: string;
-  cat: Cat;
-  imgUrl?: string;
-  best?: boolean;
-};
+type CatalogItem = StorefrontProductView;
+
+function makeFallbackProduct(
+  name: string,
+  note: string,
+  cat: Cat,
+  imgUrl?: string,
+  best?: boolean,
+): CatalogItem {
+  return {
+    id: "",
+    slug: name.toLowerCase().replace(/[^a-z0-9]+/g, "-"),
+    name,
+    note,
+    description: note,
+    cat,
+    imgUrl,
+    best,
+    moq: "",
+    applications: [],
+    datasheetUrl: "",
+    packaging: [],
+    specifications: [],
+  };
+}
 
 const DEFAULT_PRODUCTS: CatalogItem[] = [
-  { name: "Yellow Mustard Oil", note: "Our bestselling oil.", cat: "Oils", best: true },
-  { name: "Sesame Oil", note: "Available for bulk and private-label enquiries.", cat: "Oils" },
-  {
-    name: "Yellow Mustard Seeds",
-    note: "Available for bulk supply enquiries.",
-    cat: "Seeds",
-    imgUrl: "/images/yellow-mustard-seeds.jpg",
-  },
-  {
-    name: "Black Mustard Seeds",
-    note: "Available for bulk supply enquiries.",
-    cat: "Seeds",
-    imgUrl: "/images/black-mustard-seeds.jpg",
-  },
-  {
-    name: "Groundnut Seeds",
-    note: "One of our bestsellers.",
-    cat: "Seeds",
-    imgUrl: "/images/groundnut-seeds.jpg",
-  },
-  { name: "Sesame Seeds", note: "One of our bestsellers.", cat: "Seeds", imgUrl: "/images/sesame-seeds.jpg" },
-  {
-    name: "Black Sesame Seeds",
-    note: "Available for bulk supply enquiries.",
-    cat: "Seeds",
-    imgUrl: "/images/black-sesame-seeds.jpg",
-  },
-  {
-    name: "Yellow Mustard Cake",
-    note: "De-oiled cake, available for bulk enquiries.",
-    cat: "Cakes",
-    imgUrl: "/images/yellow-mustard-cake.jpg",
-  },
-  {
-    name: "Black Mustard Cake",
-    note: "De-oiled cake, available for bulk enquiries.",
-    cat: "Cakes",
-    imgUrl: "/images/black-mustard-cake.jpg",
-  },
+  makeFallbackProduct("Yellow Mustard Oil", "Our bestselling oil.", "Oils", undefined, true),
+  makeFallbackProduct(
+    "Black Mustard Oil",
+    "Cold-pressed & expeller black mustard oil for wholesale buyers.",
+    "Oils",
+  ),
+  makeFallbackProduct(
+    "Groundnut Oil",
+    "Pure groundnut oil for food brands and bulk distributors.",
+    "Oils",
+  ),
+  makeFallbackProduct(
+    "White Sesame Seed Oil",
+    "White sesame seed oil for bulk and private-label enquiries.",
+    "Oils",
+  ),
+  makeFallbackProduct(
+    "Yellow Mustard Seeds",
+    "Raw yellow mustard seeds for wholesale and milling supply.",
+    "Seeds",
+    "/images/yellow-mustard-seeds.jpg",
+  ),
+  makeFallbackProduct(
+    "Black Mustard Seeds",
+    "Raw black mustard seeds for bulk trade and oil mills.",
+    "Seeds",
+    "/images/black-mustard-seeds.jpg",
+  ),
+  makeFallbackProduct(
+    "Groundnut Seeds",
+    "One of our bestsellers.",
+    "Seeds",
+    "/images/groundnut-seeds.jpg",
+    true,
+  ),
+  makeFallbackProduct(
+    "White Sesame Seeds",
+    "One of our bestsellers.",
+    "Seeds",
+    "/images/sesame-seeds.jpg",
+    true,
+  ),
+  makeFallbackProduct(
+    "Black Sesame Seeds",
+    "Available for bulk supply enquiries.",
+    "Seeds",
+    "/images/black-sesame-seeds.jpg",
+  ),
+  makeFallbackProduct(
+    "Yellow Mustard Cake",
+    "De-oiled cake, available for bulk enquiries.",
+    "Cakes",
+    "/images/yellow-mustard-cake.jpg",
+  ),
+  makeFallbackProduct(
+    "Black Mustard Cake",
+    "De-oiled cake, available for bulk enquiries.",
+    "Cakes",
+    "/images/black-mustard-cake.jpg",
+  ),
 ];
 
 const DEFAULT_ORDER = new Map(DEFAULT_PRODUCTS.map((p, idx) => [p.name.toLowerCase(), idx]));
 const CAT_ORDER: Record<Cat, number> = { Oils: 0, Seeds: 1, Cakes: 2 };
-
-function mapCategoryToFamily(slug: string, name: string): Cat {
-  const s = `${slug} ${name}`.toLowerCase();
-  if (s.includes("cake")) return "Cakes";
-  if (s.includes("seed")) return "Seeds";
-  return "Oils";
-}
 
 function mapSupabaseProducts(remote: ProductDetail[]): CatalogItem[] {
   if (!remote.length) return DEFAULT_PRODUCTS;
@@ -81,11 +147,18 @@ function mapSupabaseProducts(remote: ProductDetail[]): CatalogItem[] {
         : undefined;
       return {
         id: p.id,
+        slug: p.slug,
         name: p.name,
         note: p.short_description || p.description || "",
+        description: p.description || p.short_description || "",
         cat: mapCategoryToFamily(p.category_slug, p.category_name),
         ...(imgUrl ? { imgUrl } : {}),
         best: isDefault ? key === "yellow mustard oil" : Boolean(p.is_featured),
+        moq: p.moq || "",
+        applications: p.applications ?? [],
+        datasheetUrl: p.datasheet_url || "",
+        packaging: p.packaging ?? [],
+        specifications: p.specifications ?? [],
       };
     });
   if (!mapped.length) return DEFAULT_PRODUCTS;
@@ -101,11 +174,14 @@ function mapSupabaseProducts(remote: ProductDetail[]): CatalogItem[] {
 }
 
 const INITIAL_QUOTE_FORM = {
-  name: "",
   company: "",
-  email: "",
+  name: "",
   phone: "",
+  email: "",
+  product: "Yellow Mustard Oil",
   quantity: "",
+  packagingPreference: "",
+  deliveryLocation: "",
 };
 
 function createRequestId(): string {
@@ -151,14 +227,15 @@ function parseQuantityInput(raw: string): { quantity: number; unit: QuantityUnit
   return { quantity, unit };
 }
 const CAT_LABEL: Record<Cat, string> = {
-  Oils: "Edible oils",
-  Seeds: "Edible seeds",
-  Cakes: "De-oiled cakes",
+  Oils: "Edible Oils",
+  Seeds: "Raw Seeds",
+  Cakes: "De-oiled Cakes",
 };
 const NAV = [
   ["Catalog", "#catalog"],
   ["Who We Serve", "#serve"],
   ["How It Works", "#how"],
+  ["Track Order", "/track"],
   ["Contact", "#contact"],
 ] as const;
 
@@ -204,7 +281,18 @@ function Address({ className = "" }: { className?: string }) {
   );
 }
 
-export function HomePage({ initialProducts = [] }: { initialProducts?: ProductDetail[] }) {
+const EMPTY_PRODUCTS: ProductDetail[] = [];
+const EMPTY_STOCK: PublicStockSnapshot[] = [];
+
+export function HomePage({
+  initialProducts = EMPTY_PRODUCTS,
+  initialPricingLogistics = DEFAULT_PRICING_LOGISTICS,
+  initialStockAvailability = EMPTY_STOCK,
+}: {
+  initialProducts?: ProductDetail[];
+  initialPricingLogistics?: PricingLogisticsConfig;
+  initialStockAvailability?: PublicStockSnapshot[];
+}) {
   const products = useMemo(() => mapSupabaseProducts(initialProducts), [initialProducts]);
   const [filter, setFilter] = useState<"All" | Cat>("All");
   const [q, setQ] = useState("");
@@ -218,6 +306,142 @@ export function HomePage({ initialProducts = [] }: { initialProducts?: ProductDe
   const [quoteLink, setQuoteLink] = useState("");
   const [quoteRef, setQuoteRef] = useState("");
   const [requestId, setRequestId] = useState(createRequestId);
+
+  // B2B Product Details, Order Basket & My Orders state
+  const [selectedProduct, setSelectedProduct] = useState<CatalogItem | null>(null);
+  const [basketOpen, setBasketOpen] = useState(false);
+  const [basketInitialStep, setBasketInitialStep] = useState<"basket" | "checkout">("basket");
+  const [ordersOpen, setOrdersOpen] = useState(false);
+  const [cartItems, setCartItems] = useState<CartItem[]>([]);
+  const [cartHydrated, setCartHydrated] = useState(false);
+  const [customer, setCustomer] = useState<CustomerPrincipal | null>(null);
+  const [deliveryLocation, setDeliveryLocation] = useState<DeliveryLocationInput>({});
+
+  // Hydrate persistent order basket & delivery location from localStorage on mount
+  useEffect(() => {
+    const stored = loadCartFromStorage();
+    const reconciled = reconcileCartWithCatalog(stored, initialProducts);
+    setCartItems(reconciled);
+    setDeliveryLocation(loadDeliveryLocation());
+    setCartHydrated(true);
+  }, [initialProducts]);
+
+  const handleDeliveryLocationChange = useCallback((next: DeliveryLocationInput) => {
+    setDeliveryLocation(next);
+    saveDeliveryLocation(next);
+  }, []);
+
+  // Check verified buyer session silently on mount
+  const refreshCustomerAuth = useCallback(async () => {
+    try {
+      const state = await getCustomerAuthStateFn();
+      if (state?.authenticated && state.customer) {
+        setCustomer(state.customer);
+        setCartItems((prev) => {
+          if (prev.length > 0) return prev;
+          const remoteCart = reconcileCartWithCatalog(
+            parseStoredCart(state.customer?.cartJson),
+            initialProducts,
+          );
+          if (remoteCart.length > 0) saveCartToStorage(remoteCart);
+          return remoteCart;
+        });
+      } else {
+        setCustomer(null);
+      }
+    } catch {
+      // Ignore if auth check unavailable in isolated unit tests
+    }
+  }, [initialProducts]);
+
+  useEffect(() => {
+    void refreshCustomerAuth();
+  }, [refreshCustomerAuth]);
+
+  // Persist cart changes across refreshes (localStorage + Supabase customer cart sync when signed in)
+  useEffect(() => {
+    if (!cartHydrated) return;
+    saveCartToStorage(cartItems);
+    if (customer) {
+      const serializable = cartItems.map((item) =>
+        Object.fromEntries(
+          Object.entries(item).filter(([, v]) => v !== undefined),
+        ) as Record<string, string | number | boolean | null>,
+      );
+      void syncCustomerCartFn({ data: { items: serializable } }).catch(() => null);
+    }
+  }, [cartItems, cartHydrated, customer?.id]);
+
+  const handleAddToCart = useCallback((item: CartItem) => {
+    setCartItems((prev) => upsertCartItem(prev, item));
+  }, []);
+
+  const handleBuyNow = useCallback((item: CartItem) => {
+    setCartItems((prev) => upsertCartItem(prev, item));
+    setBasketInitialStep("checkout");
+    setBasketOpen(true);
+  }, []);
+
+  const handleUpdateCartQty = useCallback((lineKey: string, nextVal: number) => {
+    setCartItems((prev) => updateCartItemQuantity(prev, lineKey, nextVal));
+  }, []);
+
+  const handleReplaceCartItem = useCallback((oldLineKey: string, nextItem: CartItem) => {
+    setCartItems((prev) => replaceCartItem(prev, oldLineKey, nextItem));
+  }, []);
+
+  const handleRemoveCartItem = useCallback((lineKey: string) => {
+    setCartItems((prev) => removeCartItem(prev, lineKey));
+  }, []);
+
+  const handleClearCart = useCallback(() => {
+    setCartItems([]);
+  }, []);
+
+  const handleReorder = useCallback(
+    (order: CustomerOrderRecord) => {
+      setCartItems((prev) => {
+        let next = [...prev];
+        for (const item of order.items) {
+          const matched = products.find(
+            (p) =>
+              (item.productId && p.id === item.productId) ||
+              p.name.toLowerCase() === item.productName.toLowerCase(),
+          );
+          const family = matched?.cat ?? "Oils";
+          const unitLower = item.unit.toLowerCase();
+          const baseUnit: QuantityUnit =
+            unitLower === "litres" ||
+            unitLower === "kg" ||
+            unitLower === "tonnes" ||
+            unitLower === "tins" ||
+            unitLower === "cans" ||
+            unitLower === "drums" ||
+            unitLower === "bags"
+              ? (unitLower as QuantityUnit)
+              : family === "Oils"
+                ? "litres"
+                : "kg";
+          const cartLine = buildPackCartItem({
+            productId: matched?.id ?? item.productId ?? "",
+            productName: matched?.name ?? item.productName,
+            categoryFamily: family,
+            imgUrl: matched?.imgUrl,
+            packagingMode: "bulk",
+            baseUnit,
+            directQuantity: Math.max(1, Number(item.quantity) || 1),
+          });
+          next = upsertCartItem(next, cartLine);
+        }
+        return next;
+      });
+      setOrdersOpen(false);
+      setBasketInitialStep("basket");
+      setBasketOpen(true);
+    },
+    [products],
+  );
+
   const list = useMemo(
     () =>
       products.filter(
@@ -233,21 +457,49 @@ export function HomePage({ initialProducts = [] }: { initialProducts?: ProductDe
         Skip to content
       </a>
       <header className="fixed inset-x-0 top-0 z-50 bg-background/70 backdrop-blur-md">
-        <div className="mx-auto flex max-w-6xl items-center justify-between px-6 py-4">
-          <a href="#" className="flex items-center gap-3">
-            <img src="/images/emblem.png" alt="" className="h-9 w-9" />
-            <span className="font-display text-2xl">Prime Fresh Oil Mills</span>
+        <div className="mx-auto flex max-w-6xl items-center justify-between gap-3 px-6 py-4">
+          <a href="#" className="flex items-center gap-3 min-w-0">
+            <img src="/images/emblem.png" alt="" className="h-9 w-9 shrink-0" />
+            <span className="truncate font-display text-2xl">Prime Fresh Oil Mills</span>
           </a>
-          <nav className="hidden gap-7 text-sm text-muted-foreground md:flex">
+          <nav className="hidden gap-7 text-sm text-muted-foreground lg:flex">
             {NAV.map(([l, h]) => (
               <a key={h} href={h} className="hover:text-foreground">
                 {l}
               </a>
             ))}
           </nav>
-          <a href="#quote" className={`${btnGold} hidden sm:inline-flex`}>
-            Request a Quote
-          </a>
+          <div className="flex shrink-0 items-center gap-2">
+            <button
+              type="button"
+              onClick={() => setOrdersOpen(true)}
+              aria-label="My Orders"
+              className="inline-flex items-center gap-1.5 rounded-lg border border-border px-3 py-2 text-xs sm:text-sm font-medium text-foreground transition hover:border-primary hover:text-primary cursor-pointer"
+            >
+              <ClipboardList className="h-4 w-4 text-primary" />
+              <span className="hidden sm:inline">My Orders</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setBasketInitialStep("basket");
+                setBasketOpen(true);
+              }}
+              aria-label={`Order Basket (${cartItems.length} items)`}
+              className="relative inline-flex items-center gap-1.5 rounded-lg border border-border px-3 py-2 text-xs sm:text-sm font-medium text-foreground transition hover:border-primary hover:text-primary cursor-pointer"
+            >
+              <ShoppingBag className="h-4 w-4 text-primary" />
+              <span className="hidden sm:inline">Basket</span>
+              {cartItems.length > 0 && (
+                <span className="inline-flex min-w-[20px] items-center justify-center rounded-full bg-gold px-1.5 py-0.5 text-[11px] font-semibold leading-none text-primary-foreground tabular-nums">
+                  {cartItems.length}
+                </span>
+              )}
+            </button>
+            <a href="#quote" className={`${btnGold} hidden md:inline-flex`}>
+              Request a Quote
+            </a>
+          </div>
         </div>
       </header>
 
@@ -400,48 +652,261 @@ export function HomePage({ initialProducts = [] }: { initialProducts?: ProductDe
                   onClick={() => setFilter(f)}
                   className={`rounded-full border px-4 py-1.5 text-sm transition ${filter === f ? "border-primary bg-primary text-primary-foreground" : "border-border text-muted-foreground hover:text-foreground"}`}
                 >
-                  {f === "All" ? "All products" : f}
+                  {f === "All" ? "All products" : CAT_LABEL[f]}
                 </button>
               ))}
             </div>
           </div>
-          <p className="mt-6 text-sm text-muted-foreground">{list.length} products shown</p>
-          <ul className="mt-6 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+          <div className="mt-5 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-primary/20 bg-primary/[0.04] px-4 py-2.5 text-xs text-muted-foreground">
+            <span>{EX_FACTORY_PRICING_NOTE}</span>
+            <span className="shrink-0 font-medium text-foreground">
+              {list.length} {list.length === 1 ? "product" : "products"} shown
+            </span>
+          </div>
+          <ul className="mt-6 grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
             {list.map((p) => (
               <li key={p.name}>
-                <a
-                  href="#quote"
-                  className="group flex h-full flex-col overflow-hidden rounded-2xl border border-border bg-card transition hover:border-primary/60"
-                >
-                  <div className="aspect-[4/3] overflow-hidden bg-muted">
-                    {p.imgUrl ? (
-                      <img
-                        src={p.imgUrl}
-                        alt={p.name}
-                        loading="lazy"
-                        className="h-full w-full object-cover transition duration-700 group-hover:scale-105"
-                      />
-                    ) : (
-                      <div className="flex h-full items-center justify-center bg-accent font-display text-5xl text-gold">
-                        {p.name.split(" ")[0]}
-                      </div>
-                    )}
-                  </div>
-                  <div className="flex flex-1 flex-col p-5">
-                    <div className="flex items-center justify-between text-xs text-muted-foreground">
-                      <span>{String(products.indexOf(p) + 1).padStart(2, "0")}</span>
-                      {p.best && <span className="eyebrow">Bestseller</span>}
-                    </div>
-                    <p className="mt-2 font-display text-2xl">{p.name}</p>
-                    <p className="mt-1 text-sm text-muted-foreground">{p.note}</p>
-                    <p className="mt-auto pt-4 text-xs uppercase tracking-widest text-muted-foreground">
-                      {CAT_LABEL[p.cat]}
-                    </p>
-                  </div>
-                </a>
+                <CatalogProductCard
+                  product={p}
+                  index={products.indexOf(p)}
+                  pricingConfig={initialPricingLogistics}
+                  onOpenDetails={setSelectedProduct}
+                  onAddToCart={handleAddToCart}
+                  onBuyNow={handleBuyNow}
+                />
               </li>
             ))}
           </ul>
+        </Section>
+
+        <Section
+          id="quote"
+          eyebrow="Bulk Orders"
+          title={
+            <>
+              Ordering in <em className="text-gold">Bulk?</em>
+            </>
+          }
+          intro="Need larger quantities, customised packaging or special business pricing? Request a customised quotation from our team."
+        >
+          <div id="bulk-orders" className="mt-12 grid gap-12 lg:grid-cols-[0.9fr_1.4fr]">
+            <div className="space-y-4 text-muted-foreground">
+              <p className="text-sm leading-relaxed text-foreground/90">
+                Submit your custom bulk requirement below without creating an account. Our Jaipur
+                mill desk will prepare a formal quotation that you can review, accept, reject, or
+                request revisions on directly online.
+              </p>
+              <ul className="space-y-2.5 text-sm">
+                <li>— Custom bulk rates for tanker loads, drums, tins &amp; bulk seed bags</li>
+                <li>— Private-label &amp; customised packaging options</li>
+                <li>— Transparent quotation review &amp; revision history</li>
+              </ul>
+              <div className="space-y-1.5 pt-3 text-sm">
+                <div>
+                  <a href={BUSINESS.phoneHref} className="text-foreground hover:text-primary">
+                    {BUSINESS.phone}
+                  </a>
+                </div>
+                <div>
+                  <a
+                    href={`mailto:${BUSINESS.email}`}
+                    className="text-foreground hover:text-primary"
+                  >
+                    {BUSINESS.email}
+                  </a>
+                </div>
+              </div>
+            </div>
+
+            <form
+              onSubmit={async (e) => {
+                e.preventDefault();
+                if (submittingRef.current || submitting) return;
+                const nextErrors = validateEnquiry(form);
+                if (!nextErrors["name"] && form.name.trim().length < 2) {
+                  nextErrors["name"] = "Enter the contact person's name (at least 2 characters).";
+                }
+                const phoneDigits = form.phone.replace(/\D/g, "");
+                if (!nextErrors["phone"] && (phoneDigits.length < 7 || phoneDigits.length > 15)) {
+                  nextErrors["phone"] = "Enter a valid mobile number (7 to 15 digits).";
+                }
+                if (!form.product.trim()) {
+                  nextErrors["product"] = "Select the product required.";
+                }
+                if (form.deliveryLocation.trim().length < 2) {
+                  nextErrors["deliveryLocation"] = "Enter the delivery city, state, or pincode.";
+                }
+                setErrors(nextErrors);
+                setSubmitError("");
+                if (Object.keys(nextErrors).length) return;
+
+                submittingRef.current = true;
+                setSubmitting(true);
+                setSent(false);
+                try {
+                  const { quantity, unit } = parseQuantityInput(form.quantity);
+                  const matchedProduct = products.find(
+                    (item) => item.name.toLowerCase() === form.product.trim().toLowerCase(),
+                  );
+                  const result = await submitPublicRfq({
+                    data: {
+                      requestId,
+                      requestType: "rfq",
+                      fullName: form.name.trim(),
+                      companyName: form.company.trim(),
+                      email: form.email.trim(),
+                      phone: form.phone.trim(),
+                      gstin: "",
+                      buyerCategory: "Other Commercial Buyer",
+                      productName: form.product.trim(),
+                      productId: matchedProduct?.id ?? "",
+                      quantity,
+                      unit,
+                      packagingPreference: form.packagingPreference.trim() || form.quantity.trim(),
+                      deliveryLocation: form.deliveryLocation.trim(),
+                      requirements: notes.trim(),
+                      websiteHoneypot: "",
+                    },
+                  });
+                  if (!result.ok) {
+                    setSubmitError(result.message);
+                    return;
+                  }
+                  setForm({ ...INITIAL_QUOTE_FORM });
+                  setNotes("");
+                  setErrors({});
+                  setSubmitError("");
+                  setQuoteRef(result.enquiryCode);
+                  setQuoteLink(`/quote/${result.enquiryCode}`);
+                  setSent(true);
+                  setRequestId(createRequestId());
+                } catch (err) {
+                  setSubmitError(formatSubmitError(err));
+                } finally {
+                  submittingRef.current = false;
+                  setSubmitting(false);
+                }
+              }}
+              className="grid gap-4 rounded-2xl border border-border bg-card p-6 sm:grid-cols-2"
+            >
+              <Field
+                label="Company name"
+                placeholder="e.g. Jaipur Agro Foods"
+                value={form.company}
+                {...(errors["company"] ? { error: errors["company"] } : {})}
+                onChange={(value) => setForm((prev) => ({ ...prev, company: value }))}
+              />
+              <Field
+                label="Contact person"
+                placeholder="Full name"
+                value={form.name}
+                {...(errors["name"] ? { error: errors["name"] } : {})}
+                onChange={(value) => setForm((prev) => ({ ...prev, name: value }))}
+              />
+              <Field
+                label="Mobile number"
+                type="tel"
+                placeholder="+91 98XXXXXXXX"
+                value={form.phone}
+                {...(errors["phone"] ? { error: errors["phone"] } : {})}
+                onChange={(value) => setForm((prev) => ({ ...prev, phone: value }))}
+              />
+              <Field
+                label="Email"
+                type="email"
+                placeholder="buyer@company.com"
+                value={form.email}
+                {...(errors["email"] ? { error: errors["email"] } : {})}
+                onChange={(value) => setForm((prev) => ({ ...prev, email: value }))}
+              />
+
+              <label className="text-sm text-muted-foreground">
+                Product required
+                <select
+                  value={form.product}
+                  onChange={(e) => setForm((prev) => ({ ...prev, product: e.target.value }))}
+                  className="mt-1.5 w-full rounded-lg border border-input bg-background px-3 py-2.5 text-foreground outline-none focus:border-primary"
+                >
+                  {products.map((prod) => (
+                    <option key={prod.name} value={prod.name}>
+                      {prod.name}
+                    </option>
+                  ))}
+                  <option value="Multiple / Custom Products">Multiple / Custom Products</option>
+                </select>
+                {errors["product"] && (
+                  <span className="mt-1 block text-xs text-destructive">{errors["product"]}</span>
+                )}
+              </label>
+
+              <Field
+                label="Quantity"
+                placeholder="e.g. 500 litres or 2 tonnes"
+                value={form.quantity}
+                {...(errors["quantity"] ? { error: errors["quantity"] } : {})}
+                onChange={(value) => setForm((prev) => ({ ...prev, quantity: value }))}
+              />
+
+              <Field
+                label="Packaging preference"
+                placeholder="e.g. 15L tins, 200L drums, 50kg bags"
+                value={form.packagingPreference}
+                onChange={(value) => setForm((prev) => ({ ...prev, packagingPreference: value }))}
+              />
+
+              <Field
+                label="Delivery location"
+                placeholder="City, State / PIN code"
+                value={form.deliveryLocation}
+                {...(errors["deliveryLocation"] ? { error: errors["deliveryLocation"] } : {})}
+                onChange={(value) => setForm((prev) => ({ ...prev, deliveryLocation: value }))}
+              />
+
+              <label className="text-sm text-muted-foreground sm:col-span-2">
+                Additional requirements
+                <textarea
+                  rows={3}
+                  value={notes}
+                  onChange={(e) => setNotes(e.target.value)}
+                  placeholder="Custom specifications, private labelling, recurring supply schedule, or delivery notes (optional)"
+                  className="mt-1.5 w-full rounded-lg border border-input bg-background px-3 py-2.5 text-foreground outline-none focus:border-primary"
+                />
+              </label>
+
+              <div className="sm:col-span-2">
+                <button
+                  type="submit"
+                  disabled={submitting}
+                  className={`${btnGold} disabled:cursor-not-allowed disabled:opacity-60`}
+                >
+                  {submitting ? "Sending..." : "Request a Bulk Quote"}
+                </button>
+                {submitError ? (
+                  <p className="mt-3 text-sm text-destructive" role="alert">
+                    {submitError}
+                  </p>
+                ) : sent ? (
+                  <p className="mt-3 text-sm text-foreground" role="status">
+                    Your quote request has been sent successfully! Our team will contact you
+                    shortly.
+                    {quoteRef ? (
+                      <>
+                        {" "}
+                        <span className="text-muted-foreground">(Ref: {quoteRef})</span>{" "}
+                        <a className="text-primary underline" href={quoteLink}>
+                          Open customer quote page
+                        </a>
+                      </>
+                    ) : null}
+                  </p>
+                ) : (
+                  <p className="mt-3 text-sm text-muted-foreground" role="status">
+                    No account required — we’ll prepare a customised quotation for your review.
+                  </p>
+                )}
+              </div>
+            </form>
+          </div>
         </Section>
 
         <section className="relative h-[60vh] overflow-hidden">
@@ -507,172 +972,6 @@ export function HomePage({ initialProducts = [] }: { initialProducts?: ProductDe
               ],
             ]}
           />
-        </Section>
-
-        <Section
-          id="quote"
-          eyebrow="Request a Quote"
-          title={
-            <>
-              Source with <em className="text-gold">Prime Fresh.</em>
-            </>
-          }
-          intro="Tell us what you need for Yellow Mustard Oil and our team will prepare a quotation."
-        >
-          <div className="mt-12 grid gap-12 lg:grid-cols-[1fr_1.3fr]">
-            <ul className="space-y-3 text-muted-foreground">
-              <li>— One request can cover several products</li>
-              <li>— Bulk supply and private-label enquiries welcome</li>
-              <li className="pt-4">
-                <a href={BUSINESS.phoneHref} className="text-foreground hover:text-primary">
-                  {BUSINESS.phone}
-                </a>
-              </li>
-              <li>
-                <a href={`mailto:${BUSINESS.email}`} className="text-foreground hover:text-primary">
-                  {BUSINESS.email}
-                </a>
-              </li>
-            </ul>
-            <form
-              onSubmit={async (e) => {
-                e.preventDefault();
-                if (submittingRef.current || submitting) return;
-                const nextErrors = validateEnquiry(form);
-                if (!nextErrors["name"] && form.name.trim().length < 2) {
-                  nextErrors["name"] = "Enter your full name (at least 2 characters).";
-                }
-                const phoneDigits = form.phone.replace(/\D/g, "");
-                if (!nextErrors["phone"] && (phoneDigits.length < 7 || phoneDigits.length > 15)) {
-                  nextErrors["phone"] = "Enter a valid phone number (7 to 15 digits).";
-                }
-                setErrors(nextErrors);
-                setSubmitError("");
-                if (Object.keys(nextErrors).length) return;
-
-                submittingRef.current = true;
-                setSubmitting(true);
-                setSent(false);
-                try {
-                  const { quantity, unit } = parseQuantityInput(form.quantity);
-                  const matchedProduct = products.find(
-                    (item) => item.name.toLowerCase() === "yellow mustard oil",
-                  );
-                  const result = await submitPublicRfq({
-                    data: {
-                      requestId,
-                      requestType: "rfq",
-                      fullName: form.name.trim(),
-                      companyName: form.company.trim(),
-                      email: form.email.trim(),
-                      phone: form.phone.trim(),
-                      gstin: "",
-                      buyerCategory: "Other Commercial Buyer",
-                      productName: "Yellow Mustard Oil",
-                      productId: matchedProduct?.id ?? "",
-                      quantity,
-                      unit,
-                      packagingPreference: form.quantity.trim(),
-                      deliveryLocation: "To be confirmed",
-                      requirements: notes.trim(),
-                      websiteHoneypot: "",
-                    },
-                  });
-                  if (!result.ok) {
-                    setSubmitError(result.message);
-                    return;
-                  }
-                  // Confirmed saved in Supabase: clear all form inputs & reset to default state
-                  setForm({ ...INITIAL_QUOTE_FORM });
-                  setNotes("");
-                  setErrors({});
-                  setSubmitError("");
-                  setQuoteRef(result.enquiryCode);
-                  setQuoteLink(`/quote/${result.enquiryCode}`);
-                  setSent(true);
-                  setRequestId(createRequestId());
-                } catch (err) {
-                  setSubmitError(formatSubmitError(err));
-                } finally {
-                  submittingRef.current = false;
-                  setSubmitting(false);
-                }
-              }}
-              className="grid gap-4 rounded-2xl border border-border bg-card p-6 sm:grid-cols-2"
-            >
-              {(
-                [
-                  ["name", "Name"],
-                  ["company", "Company"],
-                  ["email", "Business email"],
-                  ["phone", "Phone"],
-                ] as const
-              ).map(([key, label]) => (
-                <Field
-                  key={key}
-                  label={label}
-                  value={form[key]}
-                  {...(errors[key] ? { error: errors[key] } : {})}
-                  onChange={(value) => setForm((prev) => ({ ...prev, [key]: value }))}
-                />
-              ))}
-              <label className="text-sm text-muted-foreground sm:col-span-2">
-                Product
-                <input
-                  value="Yellow Mustard Oil"
-                  readOnly
-                  className="mt-1.5 w-full rounded-lg border border-input bg-background px-3 py-2.5 text-foreground"
-                />
-              </label>
-              <Field
-                label="Quantity"
-                value={form["quantity"]}
-                {...(errors["quantity"] ? { error: errors["quantity"] } : {})}
-                onChange={(value) => setForm((prev) => ({ ...prev, quantity: value }))}
-              />
-              <label className="text-sm text-muted-foreground sm:col-span-2">
-                Additional requirements (optional)
-                <textarea
-                  rows={3}
-                  value={notes}
-                  onChange={(e) => setNotes(e.target.value)}
-                  className="mt-1.5 w-full rounded-lg border border-input bg-background px-3 py-2.5 text-foreground"
-                />
-              </label>
-              <div className="sm:col-span-2">
-                <button
-                  type="submit"
-                  disabled={submitting}
-                  className={`${btnGold} disabled:cursor-not-allowed disabled:opacity-60`}
-                >
-                  {submitting ? "Sending..." : "Request a Quote"}
-                </button>
-                {submitError ? (
-                  <p className="mt-3 text-sm text-destructive" role="alert">
-                    {submitError}
-                  </p>
-                ) : sent ? (
-                  <p className="mt-3 text-sm text-foreground" role="status">
-                    Your quote request has been sent successfully! Our team will contact you
-                    shortly.
-                    {quoteRef ? (
-                      <>
-                        {" "}
-                        <span className="text-muted-foreground">(Ref: {quoteRef})</span>{" "}
-                        <a className="text-primary underline" href={quoteLink}>
-                          Open customer quote page
-                        </a>
-                      </>
-                    ) : null}
-                  </p>
-                ) : (
-                  <p className="mt-3 text-sm text-muted-foreground" role="status">
-                    We’ll validate your details and prepare your quotation.
-                  </p>
-                )}
-              </div>
-            </form>
-          </div>
         </Section>
 
         <Section
@@ -793,6 +1092,58 @@ export function HomePage({ initialProducts = [] }: { initialProducts?: ProductDe
           © {new Date().getFullYear()} {BUSINESS.legalName}. All rights reserved.
         </p>
       </footer>
+
+      <ProductDetailModal
+        product={selectedProduct}
+        pricingConfig={initialPricingLogistics}
+        stockAvailability={initialStockAvailability}
+        deliveryLocation={deliveryLocation}
+        onDeliveryLocationChange={handleDeliveryLocationChange}
+        onClose={() => setSelectedProduct(null)}
+        onAddToCart={handleAddToCart}
+        onOpenBasket={() => {
+          setBasketInitialStep("basket");
+          setBasketOpen(true);
+        }}
+      />
+
+      <OrderBasketDrawer
+        open={basketOpen}
+        initialStep={basketInitialStep}
+        onClose={() => setBasketOpen(false)}
+        items={cartItems}
+        products={products}
+        pricingConfig={initialPricingLogistics}
+        stockAvailability={initialStockAvailability}
+        deliveryLocation={deliveryLocation}
+        onDeliveryLocationChange={handleDeliveryLocationChange}
+        customer={customer}
+        onUpdateQty={handleUpdateCartQty}
+        onReplaceItem={handleReplaceCartItem}
+        onRemoveItem={handleRemoveCartItem}
+        onClearCart={handleClearCart}
+        onOrderSubmitted={(signedInNow) => {
+          if (signedInNow) void refreshCustomerAuth();
+        }}
+        onOpenMyOrders={() => setOrdersOpen(true)}
+      />
+
+      <MyOrdersDrawer
+        open={ordersOpen}
+        onClose={() => setOrdersOpen(false)}
+        customer={customer}
+        onReorder={handleReorder}
+        onAuthChange={(nextCustomer) => {
+          setCustomer(nextCustomer);
+          if (nextCustomer && cartItems.length === 0) {
+            const remoteCart = reconcileCartWithCatalog(
+              parseStoredCart(nextCustomer.cartJson),
+              initialProducts,
+            );
+            if (remoteCart.length > 0) setCartItems(remoteCart);
+          }
+        }}
+      />
     </div>
   );
 }
@@ -815,17 +1166,23 @@ function Field({
   label,
   value,
   error,
+  type = "text",
+  placeholder,
   onChange,
 }: {
   label: string;
   value?: string;
   error?: string | undefined;
+  type?: string | undefined;
+  placeholder?: string | undefined;
   onChange?: (value: string) => void;
 }) {
   return (
     <label className="text-sm text-muted-foreground">
       {label}
       <input
+        type={type}
+        placeholder={placeholder}
         value={value}
         onChange={(e) => onChange?.(e.target.value)}
         className="mt-1.5 w-full rounded-lg border border-input bg-background px-3 py-2.5 text-foreground outline-none focus:border-primary"

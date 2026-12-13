@@ -39,6 +39,7 @@ import {
   adminBtnSecondary,
   adminInput,
   downloadCsvFile,
+  formatStatusLabel,
 } from "./admin-ui";
 
 type EnquiriesPayload = Extract<
@@ -313,9 +314,46 @@ export function EnquiriesModule({
         <AdminAlert type={notice.type} message={notice.text} onDismiss={() => setNotice(null)} />
       )}
 
-      {/* Filter & Toolbar */}
-      <div className="flex flex-col gap-3 rounded-xl border border-border bg-card p-4">
-        <div className="flex flex-wrap items-center gap-3">
+      {/* Simple Quick Filters + Search */}
+      <div className="admin-card flex flex-col gap-3 rounded-xl p-3.5">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex flex-wrap items-center gap-1.5">
+            {(
+              [
+                ["All", "All Enquiries"],
+                ["New", "Waiting for Reply"],
+                ["Quotation Sent", "Quote Sent"],
+                ["Won", "Converted"],
+              ] as const
+            ).map(([val, label]) => (
+              <button
+                key={val}
+                type="button"
+                onClick={() => {
+                  setStatus(val);
+                  setPage(1);
+                }}
+                className={`rounded-lg px-2.5 py-1.5 text-xs font-medium transition cursor-pointer ${
+                  status === val
+                    ? "bg-primary/15 text-primary ring-1 ring-primary/30"
+                    : "text-muted-foreground hover:bg-white/[0.05] hover:text-foreground"
+                }`}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+          <div className="flex items-center gap-2">
+            <button type="button" onClick={() => void loadList()} className={adminBtnSecondary}>
+              <RefreshCw className="h-3.5 w-3.5" /> Refresh
+            </button>
+            <button type="button" onClick={exportCsv} className={adminBtnSecondary}>
+              <Download className="h-3.5 w-3.5" /> Export Excel/CSV
+            </button>
+          </div>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2.5">
           <form
             onSubmit={(e) => {
               e.preventDefault();
@@ -329,7 +367,7 @@ export function EnquiriesModule({
               type="search"
               value={search}
               onChange={(e) => setSearch(e.target.value)}
-              placeholder="Search ID, company, contact, product, city…"
+              placeholder="Search buyer name, phone, product, or city…"
               className={`${adminInput} pl-9`}
             />
           </form>
@@ -346,7 +384,7 @@ export function EnquiriesModule({
             <option value="All">All Statuses</option>
             {ENQUIRY_STATUSES.map((st) => (
               <option key={st} value={st}>
-                {st}
+                {formatStatusLabel(st)}
               </option>
             ))}
           </select>
@@ -380,13 +418,6 @@ export function EnquiriesModule({
             <option value="company">Company A–Z</option>
             <option value="quantity">Highest Quantity</option>
           </select>
-
-          <button type="button" onClick={() => void loadList()} className={adminBtnSecondary}>
-            <RefreshCw className="h-4 w-4" /> Refresh
-          </button>
-          <button type="button" onClick={exportCsv} className={adminBtnSecondary}>
-            <Download className="h-4 w-4" /> Export CSV
-          </button>
         </div>
       </div>
 
@@ -464,7 +495,7 @@ export function EnquiriesModule({
                             onClick={() => void loadDetail(row.id)}
                             className={adminBtnSecondary}
                           >
-                            Manage
+                            Open
                           </button>
                         </td>
                       </tr>
@@ -539,13 +570,17 @@ export function EnquiriesModule({
 
                 return (
                   <div className="space-y-6">
-                    {/* Quick Communication & Conversion Actions */}
+                    {/* Clear Step-by-Step Guide & Quick Actions */}
+                    <p className="rounded-lg border border-primary/20 bg-primary/[0.06] px-3 py-2 text-xs text-foreground/90">
+                      <strong>Simple flow:</strong> 1. Call or WhatsApp the buyer → 2. Click{" "}
+                      <strong>Send Price Offer</strong> to prepare their quote.
+                    </p>
                     <div className="flex flex-wrap gap-2">
                       <a
                         href={`tel:${enq.phone.replace(/[^+\d]/g, "")}`}
                         className={adminBtnSecondary}
                       >
-                        <Phone className="h-3.5 w-3.5" /> Call
+                        <Phone className="h-3.5 w-3.5" /> Call Buyer
                       </a>
                       <a
                         href={`https://wa.me/${waNumber}?text=${encodeURIComponent(
@@ -564,7 +599,7 @@ export function EnquiriesModule({
                           onClick={() => void handleConvert(enq, false)}
                           className={adminBtnSecondary}
                         >
-                          <UserCheck className="h-3.5 w-3.5" /> Convert to Customer
+                          <UserCheck className="h-3.5 w-3.5" /> Save as Buyer
                         </button>
                       )}
                       {canQuote && (
@@ -574,7 +609,7 @@ export function EnquiriesModule({
                           onClick={() => void handleConvert(enq, true)}
                           className={adminBtnPrimary}
                         >
-                          <FileText className="h-3.5 w-3.5" /> Create Quotation
+                          <FileText className="h-3.5 w-3.5" /> Send Price Offer
                         </button>
                       )}
                       {canConfirmOrder && enq.status !== "Won" && (

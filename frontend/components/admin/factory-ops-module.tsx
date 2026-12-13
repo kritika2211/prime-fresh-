@@ -55,7 +55,7 @@ function SchemaSetupNotice() {
         To activate Suppliers, Raw Material Purchases, Production Records, Expenses, Payment
         History, and GST Invoices, run{" "}
         <code className="rounded bg-black/30 px-1.5 py-0.5 text-xs">
-          sql/migrations/004_factory_operations_and_accounting.sql
+          database/migrations/004_factory_operations_and_accounting.sql
         </code>{" "}
         once in your Supabase SQL Editor, then refresh this page.
       </p>
@@ -66,9 +66,11 @@ function SchemaSetupNotice() {
 export function FactoryOpsModule({
   principal,
   section,
+  initialOpenForm,
 }: {
   principal: StaffPrincipal;
   section: "suppliers" | "purchases" | "production";
+  initialOpenForm?: boolean | undefined;
 }) {
   const [schemaPending, setSchemaPending] = useState(false);
   const [suppliers, setSuppliers] = useState<SupplierRow[]>([]);
@@ -77,7 +79,7 @@ export function FactoryOpsModule({
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState<{ type: "success" | "error"; text: string } | null>(null);
-  const [showForm, setShowForm] = useState(false);
+  const [showForm, setShowForm] = useState(Boolean(initialOpenForm));
   const [editingSupplier, setEditingSupplier] = useState<SupplierRow | null>(null);
 
   // Purchase line items
@@ -134,10 +136,11 @@ export function FactoryOpsModule({
   }
 
   useEffect(() => {
-    setShowForm(false);
+    setShowForm(Boolean(initialOpenForm));
+    setEditingSupplier(null);
     setNotice(null);
     void load();
-  }, [section]);
+  }, [section, initialOpenForm]);
 
   if (loading) return <AdminLoading label={`Loading ${section}…`} />;
   if (schemaPending) return <SchemaSetupNotice />;
@@ -409,7 +412,7 @@ export function FactoryOpsModule({
             onSubmit={handleCreatePurchase}
             className="space-y-5 rounded-2xl border border-border bg-card p-6"
           >
-            <h3 className="text-base font-semibold">Record Raw Material Purchase</h3>
+            <h3 className="text-base font-semibold">Record Purchase</h3>
             {suppliers.length === 0 ? (
               <p className="text-sm text-amber-300">
                 Add at least one supplier in the Suppliers tab before recording a purchase.
@@ -739,7 +742,7 @@ export function FactoryOpsModule({
           onSubmit={handleCreateBatch}
           className="space-y-5 rounded-2xl border border-border bg-card p-6"
         >
-          <h3 className="text-base font-semibold">Record Production Batch</h3>
+          <h3 className="text-base font-semibold">Record Production</h3>
           <div className="grid gap-4 sm:grid-cols-2">
             <label className="text-xs font-medium">
               Date

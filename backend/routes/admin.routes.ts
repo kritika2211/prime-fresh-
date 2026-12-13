@@ -7,11 +7,15 @@ import {
   ORDER_STATUSES,
   PAYMENT_STATUSES,
   QUOTATION_STATUSES,
+  orderMessageSchema,
   quotationLineSchema,
+  sendOrderQuotationSchema,
+  updateOrderPricingSchema,
   type BusinessProfile,
   type HomepageCms,
   type IntegrationsConfig,
 } from "@backend/models/types";
+import { pricingLogisticsConfigSchema } from "@backend/models/pricing";
 
 async function wrap<T>(
   fn: () => Promise<T>,
@@ -375,6 +379,7 @@ export const updateAdminOrderFn = createServerFn({ method: "POST" })
       deliveryAddress: z.string().trim().max(500).optional(),
       expectedDeliveryDate: z.string().max(30).nullable().optional(),
       notes: z.string().trim().max(2000).optional(),
+      customerConfirmed: z.boolean().optional(),
     }),
   )
   .handler(async ({ data }) =>
@@ -383,6 +388,41 @@ export const updateAdminOrderFn = createServerFn({ method: "POST" })
       return salesController.updateOrder(data);
     }),
   );
+
+export const updateAdminOrderPricingFn = createServerFn({ method: "POST" })
+  .validator(updateOrderPricingSchema)
+  .handler(async ({ data }) =>
+    wrap(async () => {
+      const { salesController } = await import("@backend/controllers/sales.controller");
+      return salesController.updateOrderPricing(data);
+    }),
+  );
+
+export const sendAdminOrderQuotationFn = createServerFn({ method: "POST" })
+  .validator(sendOrderQuotationSchema)
+  .handler(async ({ data }) =>
+    wrap(async () => {
+      const { salesController } = await import("@backend/controllers/sales.controller");
+      return salesController.sendOrderQuotation(data);
+    }),
+  );
+
+export const addAdminOrderMessageFn = createServerFn({ method: "POST" })
+  .validator(orderMessageSchema)
+  .handler(async ({ data }) =>
+    wrap(async () => {
+      const { salesController } = await import("@backend/controllers/sales.controller");
+      return salesController.addAdminOrderMessage(data);
+    }),
+  );
+
+export const fetchNotificationProviderStatusFn = createServerFn({ method: "POST" }).handler(
+  async () =>
+    wrap(async () => {
+      const { salesController } = await import("@backend/controllers/sales.controller");
+      return salesController.getNotificationProviderStatus();
+    }),
+);
 
 // ============================================================================
 // FACTORY & CATALOG ROUTES (PRODUCTS, STOCK, DELIVERIES)
@@ -564,6 +604,7 @@ export const saveAdminDispatchFn = createServerFn({ method: "POST" })
       deliveryNotes: z.string().trim().max(1000),
       documentUrl: z.string().trim().max(300),
       status: z.enum(DISPATCH_STATUSES),
+      deductStock: z.boolean().optional(),
     }),
   )
   .handler(async ({ data }) =>
@@ -828,6 +869,23 @@ export const saveAdminSettingsFn = createServerFn({ method: "POST" })
     wrap(async () => {
       const { systemController } = await import("@backend/controllers/system.controller");
       return systemController.saveSettings(data);
+    }),
+  );
+
+export const fetchAdminPricingLogisticsFn = createServerFn({ method: "POST" }).handler(
+  async () =>
+    wrap(async () => {
+      const { factoryController } = await import("@backend/controllers/factory.controller");
+      return factoryController.getPricingLogistics();
+    }),
+);
+
+export const saveAdminPricingLogisticsFn = createServerFn({ method: "POST" })
+  .validator(pricingLogisticsConfigSchema)
+  .handler(async ({ data }) =>
+    wrap(async () => {
+      const { factoryController } = await import("@backend/controllers/factory.controller");
+      return factoryController.savePricingLogistics(data);
     }),
   );
 

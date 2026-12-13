@@ -11,6 +11,7 @@
 import { Route as rootRouteImport } from './routes/__root'
 import { Route as IndexRouteImport } from './routes/index'
 import { Route as AdminRouteImport } from './routes/admin'
+import { Route as TrackRouteImport } from './routes/track'
 import { Route as QuoteIdRouteImport } from './routes/quote.$id'
 
 const IndexRoute = IndexRouteImport.update({
@@ -23,6 +24,11 @@ const AdminRoute = AdminRouteImport.update({
   path: '/admin',
   getParentRoute: () => rootRouteImport,
 } as any)
+const TrackRoute = TrackRouteImport.update({
+  id: '/track',
+  path: '/track',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const QuoteIdRoute = QuoteIdRouteImport.update({
   id: '/quote/$id',
   path: '/quote/$id',
@@ -32,30 +38,34 @@ const QuoteIdRoute = QuoteIdRouteImport.update({
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
   '/admin': typeof AdminRoute
+  '/track': typeof TrackRoute
   '/quote/$id': typeof QuoteIdRoute
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
   '/admin': typeof AdminRoute
+  '/track': typeof TrackRoute
   '/quote/$id': typeof QuoteIdRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
   '/': typeof IndexRoute
   '/admin': typeof AdminRoute
+  '/track': typeof TrackRoute
   '/quote/$id': typeof QuoteIdRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
-  fullPaths: '/' | '/admin' | '/quote/$id'
+  fullPaths: '/' | '/admin' | '/track' | '/quote/$id'
   fileRoutesByTo: FileRoutesByTo
-  to: '/' | '/admin' | '/quote/$id'
-  id: '__root__' | '/' | '/admin' | '/quote/$id'
+  to: '/' | '/admin' | '/track' | '/quote/$id'
+  id: '__root__' | '/' | '/admin' | '/track' | '/quote/$id'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
   AdminRoute: typeof AdminRoute
+  TrackRoute: typeof TrackRoute
   QuoteIdRoute: typeof QuoteIdRoute
 }
 
@@ -75,6 +85,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AdminRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/track': {
+      id: '/track'
+      path: '/track'
+      fullPath: '/track'
+      preLoaderRoute: typeof TrackRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/quote/$id': {
       id: '/quote/$id'
       path: '/quote/$id'
@@ -88,6 +105,7 @@ declare module '@tanstack/react-router' {
 const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
   AdminRoute: AdminRoute,
+  TrackRoute: TrackRoute,
   QuoteIdRoute: QuoteIdRoute,
 }
 export const routeTree = rootRouteImport

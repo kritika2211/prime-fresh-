@@ -48,13 +48,18 @@ export const respondToPublicQuoteFn = createServerFn({ method: "POST" })
   .validator(
     z.object({
       reference: z.string().trim().min(1).max(120),
-      decision: z.enum(["accepted", "rejected"]),
+      decision: z.enum(["accepted", "rejected", "changes_requested"]),
+      note: z.string().trim().max(2000).optional().default(""),
     }),
   )
   .handler(async ({ data }) => {
     const { publicController } = await import("@backend/controllers/public.controller");
     try {
-      const quote = await publicController.respondToQuote(data.reference, data.decision);
+      const quote = await publicController.respondToQuote(
+        data.reference,
+        data.decision,
+        data.note,
+      );
       return { ok: true as const, quote };
     } catch (err) {
       return {

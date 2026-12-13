@@ -1,18 +1,5 @@
-import { useEffect, useState, type ComponentType } from "react";
-import {
-  BarChart3,
-  ChevronLeft,
-  ChevronRight,
-  ExternalLink,
-  Factory,
-  Home,
-  IndianRupee,
-  LogOut,
-  Menu,
-  Settings,
-  Users,
-  X,
-} from "lucide-react";
+import { useEffect, useRef, useState } from "react";
+import { ArrowLeft, ChevronDown, ExternalLink } from "lucide-react";
 import { getAdminAuthState, staffSignOut } from "@backend/routes/admin.routes";
 import {
   MODULE_REQUIRED_PERMISSION,
@@ -25,6 +12,7 @@ import { AdminLoading } from "@frontend/components/admin/admin-ui";
 import {
   DashboardModule,
   type DashboardFocusTarget,
+  type DashboardNavDestination,
 } from "@frontend/components/admin/dashboard-module";
 import { EnquiriesModule } from "@frontend/components/admin/enquiries-module";
 import { CustomersModule } from "@frontend/components/admin/customers-module";
@@ -34,6 +22,7 @@ import {
 } from "@frontend/components/admin/quotations-module";
 import { OrdersModule } from "@frontend/components/admin/orders-module";
 import { ProductsModule } from "@frontend/components/admin/products-module";
+import { PricingLogisticsModule } from "@frontend/components/admin/pricing-logistics-module";
 import { OperationsModule } from "@frontend/components/admin/operations-module";
 import { FactoryOpsModule } from "@frontend/components/admin/factory-ops-module";
 import { MoneyModule } from "@frontend/components/admin/money-module";
@@ -41,87 +30,34 @@ import { CmsModule } from "@frontend/components/admin/cms-module";
 import { BusinessModule } from "@frontend/components/admin/business-module";
 import { SystemModule } from "@frontend/components/admin/system-module";
 
-type MainSectionKey = "home" | "sales" | "factory" | "money" | "reports" | "settings";
-
-type MainNavItem = {
-  key: Exclude<MainSectionKey, "settings">;
-  label: string;
-  subtitle: string;
-  icon: ComponentType<{ className?: string }>;
-  modules: AdminModuleKey[];
-};
-
-const MAIN_SECTIONS: MainNavItem[] = [
-  {
-    key: "home",
-    label: "Home",
-    subtitle: "Overall business position, urgent items & recent activity",
-    icon: Home,
-    modules: ["dashboard"],
-  },
-  {
-    key: "sales",
-    label: "Buyers & Sales",
-    subtitle: "Customer enquiries, buyers, price offers & confirmed orders",
-    icon: Users,
-    modules: ["enquiries", "customers", "quotations", "orders"],
-  },
-  {
-    key: "factory",
-    label: "Factory & Stock",
-    subtitle: "Available stock, deliveries, finished products & packaging",
-    icon: Factory,
-    modules: ["inventory", "dispatch", "products", "categories", "packaging"],
-  },
-  {
-    key: "money",
-    label: "Money",
-    subtitle: "Customer payments received & balances still to collect",
-    icon: IndianRupee,
-    modules: ["orders"],
-  },
-  {
-    key: "reports",
-    label: "Business Reports",
-    subtitle: "Sales overview, stock summary, payments & buyer performance",
-    icon: BarChart3,
-    modules: ["reports"],
-  },
-];
-
-const SALES_TABS: {
-  key: "enquiries" | "customers" | "quotations" | "orders";
-  label: string;
-}[] = [
-  { key: "enquiries", label: "Enquiries" },
-  { key: "customers", label: "Buyers" },
-  { key: "quotations", label: "Price Offers" },
-  { key: "orders", label: "Orders" },
-];
-
-type FactoryTabKey =
-  | "inventory"
-  | "production"
-  | "purchases"
-  | "suppliers"
+type AdminView =
+  | "home"
+  | "enquiries"
+  | "orders"
+  | "stock"
+  | "payments"
+  | "customers"
+  | "quotations"
   | "dispatch"
-  | "catalog";
+  | "purchases"
+  | "production"
+  | "suppliers"
+  | "catalog"
+  | "pricing"
+  | "reports"
+  | "settings";
 
-const CATALOG_SUBTABS: {
-  key: "products" | "categories" | "packaging";
-  label: string;
-}[] = [
-  { key: "products", label: "Finished Products" },
+type CatalogSubTab = "products" | "categories" | "packaging";
+type SettingsTabKey = "business" | "documents" | "website" | "staff" | "audit";
+type WebsiteSubTab = "homepage" | "pages" | "media" | "testimonials" | "faqs" | "seo";
+
+const CATALOG_SUBTABS: { key: CatalogSubTab; label: string }[] = [
+  { key: "products", label: "Products" },
   { key: "categories", label: "Categories" },
   { key: "packaging", label: "Packaging" },
 ];
 
-type SettingsTabKey = "business" | "documents" | "website" | "staff" | "audit";
-
-const WEBSITE_SUBTABS: {
-  key: "homepage" | "pages" | "media" | "testimonials" | "faqs" | "seo";
-  label: string;
-}[] = [
+const WEBSITE_SUBTABS: { key: WebsiteSubTab; label: string }[] = [
   { key: "homepage", label: "Homepage" },
   { key: "pages", label: "Pages" },
   { key: "media", label: "Media" },
@@ -143,32 +79,48 @@ const SETTINGS_MODULES: AdminModuleKey[] = [
   "seo",
 ];
 
-function initialsOf(name: string): string {
-  const parts = name.trim().split(/\s+/).filter(Boolean);
-  if (parts.length === 0) return "PF";
-  if (parts.length === 1) return parts[0]!.slice(0, 2).toUpperCase();
-  return `${parts[0]![0] ?? ""}${parts[parts.length - 1]![0] ?? ""}`.toUpperCase();
+const VIEW_LABELS: Record<Exclude<AdminView, "home">, string> = {
+  enquiries: "Enquiries",
+  orders: "Orders",
+  stock: "Stock",
+  payments: "Payments",
+  customers: "Customers",
+  quotations: "Quotations",
+  dispatch: "Deliveries",
+  purchases: "Purchases",
+  production: "Production Records",
+  suppliers: "Suppliers",
+  catalog: "Products & Packaging",
+  pricing: "Pricing & Delivery",
+  reports: "Reports",
+  settings: "Settings",
+};
+
+function formattedToday(): string {
+  return new Date().toLocaleDateString("en-IN", {
+    weekday: "long",
+    day: "numeric",
+    month: "long",
+    year: "numeric",
+  });
+}
+
+function firstNameOf(fullName: string): string {
+  const first = fullName.trim().split(/\s+/)[0];
+  return first || "Owner";
 }
 
 export function AdminPage() {
   const [auth, setAuth] = useState<Awaited<ReturnType<typeof getAdminAuthState>> | null>(null);
   const [loadingAuth, setLoadingAuth] = useState(true);
-  const [section, setSection] = useState<MainSectionKey>("home");
-  const [salesTab, setSalesTab] = useState<"enquiries" | "customers" | "quotations" | "orders">(
-    "enquiries",
-  );
-  const [factoryTab, setFactoryTab] = useState<FactoryTabKey>("inventory");
-  const [catalogSubTab, setCatalogSubTab] = useState<"products" | "categories" | "packaging">(
-    "products",
-  );
+  const [view, setView] = useState<AdminView>("home");
+  const [catalogSubTab, setCatalogSubTab] = useState<CatalogSubTab>("products");
   const [settingsTab, setSettingsTab] = useState<SettingsTabKey>("business");
-  const [websiteSubTab, setWebsiteSubTab] = useState<
-    "homepage" | "pages" | "media" | "testimonials" | "faqs" | "seo"
-  >("homepage");
-  const [collapsed, setCollapsed] = useState(false);
-  const [mobileMenu, setMobileMenu] = useState(false);
+  const [websiteSubTab, setWebsiteSubTab] = useState<WebsiteSubTab>("homepage");
   const [quotePrefill, setQuotePrefill] = useState<QuotationDraftPrefill | null>(null);
   const [focusTarget, setFocusTarget] = useState<DashboardFocusTarget | null>(null);
+  const [moreOpen, setMoreOpen] = useState(false);
+  const moreRef = useRef<HTMLDivElement | null>(null);
 
   async function refreshAuth() {
     setLoadingAuth(true);
@@ -191,44 +143,74 @@ export function AdminPage() {
     void refreshAuth();
   }, []);
 
-  function navigateToModule(mod: AdminModuleKey | "money", focus?: DashboardFocusTarget) {
-    setMobileMenu(false);
+  useEffect(() => {
+    if (!moreOpen) return;
+    function onPointerDown(e: MouseEvent) {
+      if (moreRef.current && !moreRef.current.contains(e.target as Node)) {
+        setMoreOpen(false);
+      }
+    }
+    function onKeyDown(e: KeyboardEvent) {
+      if (e.key === "Escape") setMoreOpen(false);
+    }
+    document.addEventListener("mousedown", onPointerDown);
+    document.addEventListener("keydown", onKeyDown);
+    return () => {
+      document.removeEventListener("mousedown", onPointerDown);
+      document.removeEventListener("keydown", onKeyDown);
+    };
+  }, [moreOpen]);
+
+  function openView(nextView: AdminView, focus?: DashboardFocusTarget) {
+    setMoreOpen(false);
+    setFocusTarget(focus ?? null);
+    setView(nextView);
+  }
+
+  function navigateFromDashboard(mod: DashboardNavDestination, focus?: DashboardFocusTarget) {
+    setMoreOpen(false);
     setFocusTarget(focus ?? null);
     if (mod === "dashboard") {
-      setSection("home");
+      setView("home");
+    } else if (mod === "enquiries") {
+      setView("enquiries");
+    } else if (mod === "orders") {
+      setView("orders");
+    } else if (mod === "inventory") {
+      setView("stock");
     } else if (mod === "money") {
-      setSection("money");
-    } else if (
-      mod === "enquiries" ||
-      mod === "customers" ||
-      mod === "quotations" ||
-      mod === "orders"
-    ) {
-      setSection("sales");
-      setSalesTab(mod);
-    } else if (mod === "inventory" || mod === "dispatch") {
-      setSection("factory");
-      setFactoryTab(mod);
+      setView("payments");
+    } else if (mod === "customers") {
+      setView("customers");
+    } else if (mod === "quotations") {
+      setView("quotations");
+    } else if (mod === "dispatch") {
+      setView("dispatch");
+    } else if (mod === "purchases") {
+      setView("purchases");
+    } else if (mod === "production") {
+      setView("production");
+    } else if (mod === "suppliers") {
+      setView("suppliers");
     } else if (mod === "products" || mod === "categories" || mod === "packaging") {
-      setSection("factory");
-      setFactoryTab("catalog");
+      setView("catalog");
       setCatalogSubTab(mod);
     } else if (mod === "reports") {
-      setSection("reports");
+      setView("reports");
     } else if (mod === "settings") {
-      setSection("settings");
+      setView("settings");
       setSettingsTab("business");
     } else if (mod === "documents") {
-      setSection("settings");
+      setView("settings");
       setSettingsTab("documents");
     } else if (mod === "staff") {
-      setSection("settings");
+      setView("settings");
       setSettingsTab("staff");
     } else if (mod === "audit") {
-      setSection("settings");
+      setView("settings");
       setSettingsTab("audit");
     } else {
-      setSection("settings");
+      setView("settings");
       setSettingsTab("website");
       setWebsiteSubTab(mod);
     }
@@ -236,8 +218,10 @@ export function AdminPage() {
 
   if (loadingAuth || !auth) {
     return (
-      <div className="flex min-h-screen items-center justify-center bg-background p-6">
-        <AdminLoading label="Checking staff session…" />
+      <div className="admin-shell flex min-h-screen items-center justify-center p-6">
+        <div className="w-full max-w-xs">
+          <AdminLoading label="Opening Prime Fresh…" />
+        </div>
       </div>
     );
   }
@@ -256,537 +240,360 @@ export function AdminPage() {
   const canAccess = (mod: AdminModuleKey) =>
     hasPermission(principal.permissions, MODULE_REQUIRED_PERMISSION[mod]);
 
-  const visibleMainSections = MAIN_SECTIONS.filter((item) => item.modules.some(canAccess));
-  const hasSettingsAccess = SETTINGS_MODULES.some(canAccess);
-
-  const allowedSectionKeys: MainSectionKey[] = [
-    ...visibleMainSections.map((s) => s.key),
-    ...(hasSettingsAccess ? (["settings"] as const) : []),
-  ];
-  const currentSection: MainSectionKey = allowedSectionKeys.includes(section)
-    ? section
-    : (allowedSectionKeys[0] ?? "home");
-
-  const visibleSalesTabs = SALES_TABS.filter((t) => canAccess(t.key));
-  const activeSalesTab = visibleSalesTabs.some((t) => t.key === salesTab)
-    ? salesTab
-    : (visibleSalesTabs[0]?.key ?? "enquiries");
-
   const visibleCatalogSubTabs = CATALOG_SUBTABS.filter((t) => canAccess(t.key));
-  const activeCatalogSubTab = visibleCatalogSubTabs.some((t) => t.key === catalogSubTab)
+  const activeCatalogSubTab: CatalogSubTab = visibleCatalogSubTabs.some(
+    (t) => t.key === catalogSubTab,
+  )
     ? catalogSubTab
     : (visibleCatalogSubTabs[0]?.key ?? "products");
 
-  const visibleFactoryTabs: { key: FactoryTabKey; label: string }[] = [
-    ...(canAccess("inventory")
-      ? [
-          { key: "inventory" as const, label: "Stock" },
-          { key: "production" as const, label: "Production" },
-          { key: "purchases" as const, label: "Purchases" },
-          { key: "suppliers" as const, label: "Suppliers" },
-        ]
-      : []),
-    ...(canAccess("dispatch") ? [{ key: "dispatch" as const, label: "Deliveries" }] : []),
-    ...(visibleCatalogSubTabs.length > 0
-      ? [{ key: "catalog" as const, label: "Products & Packaging" }]
-      : []),
-  ];
-  const activeFactoryTab = visibleFactoryTabs.some((t) => t.key === factoryTab)
-    ? factoryTab
-    : (visibleFactoryTabs[0]?.key ?? "inventory");
-
   const visibleWebsiteSubTabs = WEBSITE_SUBTABS.filter((t) => canAccess(t.key));
-  const activeWebsiteSubTab = visibleWebsiteSubTabs.some((t) => t.key === websiteSubTab)
+  const activeWebsiteSubTab: WebsiteSubTab = visibleWebsiteSubTabs.some(
+    (t) => t.key === websiteSubTab,
+  )
     ? websiteSubTab
     : (visibleWebsiteSubTabs[0]?.key ?? "homepage");
 
   const visibleSettingsTabs: { key: SettingsTabKey; label: string }[] = [
-    ...(canAccess("settings")
-      ? [{ key: "business" as const, label: "Business Information" }]
-      : []),
-    ...(canAccess("documents")
-      ? [{ key: "documents" as const, label: "GST & Compliance Documents" }]
-      : []),
-    ...(visibleWebsiteSubTabs.length > 0
-      ? [{ key: "website" as const, label: "Website Management" }]
-      : []),
-    ...(canAccess("staff") ? [{ key: "staff" as const, label: "Staff & Permissions" }] : []),
-    ...(canAccess("audit") ? [{ key: "audit" as const, label: "Activity History" }] : []),
+    ...(canAccess("settings") ? [{ key: "business" as const, label: "Business & GST" }] : []),
+    ...(canAccess("documents") ? [{ key: "documents" as const, label: "Documents" }] : []),
+    ...(visibleWebsiteSubTabs.length > 0 ? [{ key: "website" as const, label: "Website" }] : []),
+    ...(canAccess("staff") ? [{ key: "staff" as const, label: "Staff & Access" }] : []),
+    ...(canAccess("audit") ? [{ key: "audit" as const, label: "Activity Log" }] : []),
   ];
-  const activeSettingsTab = visibleSettingsTabs.some((t) => t.key === settingsTab)
+  const activeSettingsTab: SettingsTabKey = visibleSettingsTabs.some((t) => t.key === settingsTab)
     ? settingsTab
     : (visibleSettingsTabs[0]?.key ?? "business");
 
-  const currentHeader =
-    currentSection === "settings"
-      ? {
-          title: "Settings",
-          subtitle: "Business information, compliance documents, website, staff & activity history",
-        }
-      : {
-          title: MAIN_SECTIONS.find((s) => s.key === currentSection)?.label ?? "Home",
-          subtitle: MAIN_SECTIONS.find((s) => s.key === currentSection)?.subtitle ?? "",
-        };
+  const secondaryItems: { key: Exclude<AdminView, "home">; label: string }[] = [
+    ...(canAccess("customers") ? [{ key: "customers" as const, label: "Customers" }] : []),
+    ...(canAccess("quotations") ? [{ key: "quotations" as const, label: "Quotations" }] : []),
+    ...(canAccess("dispatch") ? [{ key: "dispatch" as const, label: "Deliveries" }] : []),
+    ...(canAccess("inventory")
+      ? [
+          { key: "purchases" as const, label: "Purchases" },
+          { key: "production" as const, label: "Production Records" },
+          { key: "suppliers" as const, label: "Suppliers" },
+        ]
+      : []),
+    ...(visibleCatalogSubTabs.length > 0
+      ? [
+          { key: "pricing" as const, label: "Pricing & Delivery" },
+          { key: "catalog" as const, label: "Products & Packaging" },
+        ]
+      : []),
+    ...(canAccess("reports") ? [{ key: "reports" as const, label: "Reports" }] : []),
+    ...(SETTINGS_MODULES.some(canAccess) ? [{ key: "settings" as const, label: "Settings" }] : []),
+  ];
 
   async function handleLogout() {
     await staffSignOut();
-    setSection("home");
+    setView("home");
     setFocusTarget(null);
+    setMoreOpen(false);
     void refreshAuth();
   }
 
-  const renderNavItems = (isMobile = false) => {
-    const rail = collapsed && !isMobile;
-    return (
-      <nav aria-label="Main navigation" className="flex-1 overflow-y-auto px-3 py-5">
-        <ul className="space-y-1.5">
-          {visibleMainSections.map((item) => {
-            const Icon = item.icon;
-            const isActive = currentSection === item.key;
-            return (
-              <li key={item.key}>
-                <button
-                  type="button"
-                  title={rail ? item.label : undefined}
-                  onClick={() => {
-                    setSection(item.key);
-                    setFocusTarget(null);
-                    setMobileMenu(false);
-                  }}
-                  className={`group relative flex w-full items-center gap-3 rounded-xl px-3.5 py-2.5 text-sm font-medium transition ${
-                    isActive
-                      ? "bg-primary/15 text-primary"
-                      : "text-foreground/80 hover:bg-white/[0.05] hover:text-foreground"
-                  } ${rail ? "justify-center px-0" : ""}`}
-                >
-                  {isActive && !rail && (
-                    <span
-                      aria-hidden="true"
-                      className="absolute left-0 top-2 bottom-2 w-[3px] rounded-r-full bg-primary"
-                    />
-                  )}
-                  <Icon
-                    className={`h-[18px] w-[18px] shrink-0 ${
-                      isActive ? "text-primary" : "text-muted-foreground group-hover:text-foreground"
-                    }`}
-                  />
-                  {!rail && <span className="truncate">{item.label}</span>}
-                </button>
-              </li>
-            );
-          })}
-        </ul>
-      </nav>
-    );
-  };
-
   return (
-    <div className="flex min-h-screen bg-background text-foreground">
-      {/* Minimal Desktop Sidebar */}
-      <aside
-        className={`hidden lg:flex flex-col bg-[var(--sidebar)] text-[var(--sidebar-foreground)] border-r border-border transition-all duration-200 shrink-0 ${
-          collapsed ? "w-[74px]" : "w-64"
-        }`}
-      >
+    <div className="admin-shell min-h-screen flex flex-col">
+      {/* Simple, Calm Top Bar */}
+      <header className="sticky top-0 z-30 border-b border-border/80 bg-background/90 backdrop-blur-md">
         <div
-          className={`flex items-center border-b border-border px-4 py-4 ${
-            collapsed ? "justify-center" : "justify-between gap-2"
+          className={`mx-auto flex w-full items-center justify-between gap-4 px-5 py-4 sm:px-8 ${
+            view === "home" ? "max-w-5xl" : "max-w-6xl"
           }`}
         >
-          <div className="flex items-center gap-2.5 min-w-0">
-            <img
-              src="/images/emblem.png"
-              alt="Prime Fresh Oil Mills"
-              className="h-8 w-8 shrink-0 rounded-full bg-background/60 p-1"
-            />
-            {!collapsed && (
-              <div className="min-w-0">
-                <p className="truncate font-display text-lg leading-none text-foreground">
-                  Prime Fresh
-                </p>
-                <p className="truncate text-[10px] uppercase tracking-[0.2em] text-primary mt-1">
-                  Factory Desk
-                </p>
-              </div>
-            )}
+          <div className="min-w-0">
+            <button
+              type="button"
+              onClick={() => openView("home")}
+              className="flex items-center gap-2.5 text-left cursor-pointer group"
+            >
+              <img
+                src="/images/emblem.png"
+                alt="Prime Fresh"
+                className="h-7 w-7 shrink-0 rounded-full bg-card p-0.5 ring-1 ring-primary/25"
+              />
+              <span className="brand-serif text-xl sm:text-2xl tracking-tight text-foreground group-hover:text-primary transition-colors">
+                Prime Fresh
+              </span>
+            </button>
+            <p className="mt-0.5 text-sm text-muted-foreground">
+              Welcome, {firstNameOf(principal.fullName)}
+            </p>
           </div>
-          {!collapsed && (
-            <button
-              type="button"
-              aria-label="Collapse sidebar"
-              onClick={() => setCollapsed(true)}
-              className="rounded-lg p-1.5 text-muted-foreground transition hover:bg-white/[0.06] hover:text-foreground"
-            >
-              <ChevronLeft className="h-4 w-4" />
-            </button>
-          )}
-        </div>
 
-        {collapsed && (
-          <div className="flex justify-center border-b border-border py-2">
+          <div className="flex items-center gap-3 sm:gap-5 shrink-0">
+            <span className="hidden md:inline text-sm text-muted-foreground">
+              {formattedToday()}
+            </span>
+
+            {/* Quiet secondary menu keeps all existing tools accessible without cluttering the dashboard */}
+            <div ref={moreRef} className="relative">
+              <button
+                type="button"
+                aria-expanded={moreOpen}
+                aria-haspopup="menu"
+                onClick={() => setMoreOpen((v) => !v)}
+                className="inline-flex items-center gap-1 rounded-lg border border-border px-3 py-1.5 text-sm font-medium text-muted-foreground transition hover:border-primary/40 hover:text-foreground cursor-pointer"
+              >
+                <span>More</span>
+                <ChevronDown
+                  className={`h-3.5 w-3.5 transition-transform ${moreOpen ? "rotate-180" : ""}`}
+                />
+              </button>
+
+              {moreOpen && (
+                <div
+                  role="menu"
+                  className="absolute right-0 mt-2 w-56 rounded-xl border border-border bg-card p-1.5 shadow-2xl z-50"
+                >
+                  {secondaryItems.map((item) => (
+                    <button
+                      key={item.key}
+                      type="button"
+                      role="menuitem"
+                      onClick={() => openView(item.key)}
+                      className={`flex w-full items-center justify-between rounded-lg px-3 py-2 text-left text-sm transition cursor-pointer ${
+                        view === item.key
+                          ? "bg-primary/15 font-medium text-primary"
+                          : "text-foreground/85 hover:bg-white/[0.05] hover:text-foreground"
+                      }`}
+                    >
+                      <span>{item.label}</span>
+                    </button>
+                  ))}
+
+                  <div className="my-1.5 border-t border-border/80" />
+
+                  <a
+                    href="/"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    role="menuitem"
+                    onClick={() => setMoreOpen(false)}
+                    className="flex w-full items-center justify-between rounded-lg px-3 py-2 text-sm text-muted-foreground transition hover:bg-white/[0.05] hover:text-foreground"
+                  >
+                    <span>Open Website</span>
+                    <ExternalLink className="h-3.5 w-3.5" />
+                  </a>
+                </div>
+              )}
+            </div>
+
             <button
               type="button"
-              aria-label="Expand sidebar"
-              onClick={() => setCollapsed(false)}
-              className="rounded-lg p-1.5 text-muted-foreground transition hover:bg-white/[0.06] hover:text-foreground"
+              onClick={handleLogout}
+              className="rounded-lg px-2.5 py-1.5 text-sm font-medium text-muted-foreground transition hover:bg-white/[0.05] hover:text-foreground cursor-pointer"
             >
-              <ChevronRight className="h-4 w-4" />
+              Sign out
             </button>
+          </div>
+        </div>
+      </header>
+
+      {/* Main Content */}
+      <main
+        key={view}
+        className={`admin-view-enter mx-auto w-full flex-1 px-5 py-8 sm:px-8 sm:py-10 ${
+          view === "home" ? "max-w-5xl" : "max-w-6xl"
+        }`}
+      >
+        {/* Mobile date line on Home */}
+        {view === "home" && (
+          <p className="mb-6 text-sm text-muted-foreground md:hidden">{formattedToday()}</p>
+        )}
+
+        {/* Back bar on every focused sub-screen */}
+        {view !== "home" && (
+          <div className="mb-6 flex flex-wrap items-center justify-between gap-3 border-b border-border/70 pb-4">
+            <div className="flex flex-wrap items-center gap-3">
+              <button
+                type="button"
+                onClick={() => openView("home")}
+                className="inline-flex items-center gap-1.5 rounded-lg border border-border bg-card px-3.5 py-2 text-sm font-medium text-foreground transition hover:border-primary/40 hover:text-primary cursor-pointer"
+              >
+                <ArrowLeft className="h-4 w-4" />
+                <span>Back to Dashboard</span>
+              </button>
+              <h1 className="text-xl sm:text-2xl font-semibold tracking-tight text-foreground">
+                {VIEW_LABELS[view]}
+              </h1>
+            </div>
           </div>
         )}
 
-        {renderNavItems(false)}
+        {/* MAIN DASHBOARD */}
+        {view === "home" && (
+          <DashboardModule principal={principal} onNavigate={navigateFromDashboard} />
+        )}
 
-        <div className="border-t border-border p-3 space-y-1.5">
-          {hasSettingsAccess && (
-            <button
-              type="button"
-              title={collapsed ? "Settings" : undefined}
-              onClick={() => {
-                setSection("settings");
-                setFocusTarget(null);
-              }}
-              className={`flex w-full items-center gap-2.5 rounded-xl px-3 py-2 text-xs font-medium transition ${
-                currentSection === "settings"
-                  ? "bg-primary/15 text-primary"
-                  : "text-muted-foreground hover:bg-white/[0.05] hover:text-foreground"
-              } ${collapsed ? "justify-center px-0" : ""}`}
-            >
-              <Settings className="h-4 w-4 shrink-0" />
-              {!collapsed && <span>Settings</span>}
-            </button>
-          )}
-
-          {!collapsed && (
-            <div className="flex items-center gap-2.5 rounded-xl bg-background/40 px-2.5 py-2">
-              <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-primary/15 text-xs font-semibold text-primary">
-                {initialsOf(principal.fullName)}
-              </div>
-              <div className="min-w-0">
-                <p className="truncate text-xs font-semibold text-foreground">
-                  {principal.fullName}
-                </p>
-                <p className="truncate text-[11px] text-muted-foreground">{principal.roleName}</p>
-              </div>
-            </div>
-          )}
-
-          <button
-            type="button"
-            title={collapsed ? "Sign Out" : undefined}
-            onClick={handleLogout}
-            className={`flex w-full items-center gap-2.5 rounded-xl px-3 py-2 text-xs font-medium text-muted-foreground transition hover:bg-destructive/10 hover:text-destructive ${
-              collapsed ? "justify-center px-0" : ""
-            }`}
-          >
-            <LogOut className="h-4 w-4 shrink-0" />
-            {!collapsed && <span>Sign Out</span>}
-          </button>
-        </div>
-      </aside>
-
-      {/* Mobile Sidebar Overlay */}
-      {mobileMenu && (
-        <div className="fixed inset-0 z-50 flex lg:hidden">
-          <div
-            className="fixed inset-0 bg-black/60 backdrop-blur-xs"
-            onClick={() => setMobileMenu(false)}
+        {/* FOCUSED SCREENS */}
+        {view === "enquiries" && canAccess("enquiries") && (
+          <EnquiriesModule
+            principal={principal}
+            initialEnquiryId={focusTarget?.enquiryId}
+            initialStatus={focusTarget?.enquiryStatus}
+            onStartQuotation={(ctx) => {
+              setQuotePrefill(ctx);
+              openView("quotations");
+            }}
           />
-          <aside className="relative flex w-72 max-w-[85vw] flex-col border-r border-border bg-[var(--sidebar)] text-foreground shadow-2xl">
-            <div className="flex items-center justify-between border-b border-border px-4 py-4">
-              <div className="flex items-center gap-2.5">
-                <img
-                  src="/images/emblem.png"
-                  alt=""
-                  className="h-7 w-7 rounded-full bg-background/60 p-1"
-                />
-                <span className="font-display text-lg">Prime Fresh</span>
+        )}
+
+        {view === "orders" && canAccess("orders") && (
+          <OrdersModule
+            principal={principal}
+            highlightOrderId={focusTarget?.orderId}
+            initialOpenForm={focusTarget?.openForm}
+            onOpenDispatch={(orderId) =>
+              openView("dispatch", orderId ? { preselectOrderId: orderId, openForm: true } : undefined)
+            }
+            onRecordPayment={(orderId) => openView("payments", { orderId })}
+          />
+        )}
+
+        {view === "stock" && canAccess("inventory") && (
+          <OperationsModule
+            principal={principal}
+            section="inventory"
+            highlightItemName={focusTarget?.stockItemName}
+            initialOpenForm={focusTarget?.openForm}
+          />
+        )}
+
+        {view === "payments" && canAccess("orders") && (
+          <MoneyModule principal={principal} highlightOrderId={focusTarget?.orderId} />
+        )}
+
+        {/* SECONDARY SCREENS (accessible via "More") */}
+        {view === "customers" && canAccess("customers") && (
+          <CustomersModule
+            principal={principal}
+            initialOpenForm={focusTarget?.openForm}
+            onStartQuotation={(customerId) => {
+              setQuotePrefill({ customerId });
+              openView("quotations");
+            }}
+            onOpenOrders={(orderId) => openView("orders", orderId ? { orderId } : undefined)}
+            onCollectPayment={(orderId) => openView("payments", orderId ? { orderId } : undefined)}
+          />
+        )}
+
+        {view === "quotations" && canAccess("quotations") && (
+          <QuotationsModule
+            principal={principal}
+            prefill={quotePrefill}
+            initialOpenForm={focusTarget?.openForm}
+            onPrefillConsumed={() => setQuotePrefill(null)}
+            onOrderCreated={() => openView("orders")}
+          />
+        )}
+
+        {view === "dispatch" && canAccess("dispatch") && (
+          <OperationsModule
+            principal={principal}
+            section="dispatch"
+            initialOpenForm={focusTarget?.openForm}
+            preselectOrderId={focusTarget?.preselectOrderId}
+          />
+        )}
+
+        {(view === "purchases" || view === "production" || view === "suppliers") &&
+          canAccess("inventory") && (
+            <FactoryOpsModule
+              principal={principal}
+              section={view}
+              initialOpenForm={focusTarget?.openForm}
+            />
+          )}
+
+        {view === "pricing" && canAccess("products") && (
+          <PricingLogisticsModule principal={principal} />
+        )}
+
+        {view === "catalog" && visibleCatalogSubTabs.length > 0 && (
+          <div className="space-y-5">
+            {visibleCatalogSubTabs.length > 1 && (
+              <div className="flex flex-wrap gap-2">
+                {visibleCatalogSubTabs.map((sub) => (
+                  <button
+                    key={sub.key}
+                    type="button"
+                    onClick={() => setCatalogSubTab(sub.key)}
+                    className={`rounded-lg border px-3.5 py-1.5 text-sm font-medium transition cursor-pointer ${
+                      activeCatalogSubTab === sub.key
+                        ? "border-primary/40 bg-primary/15 text-primary"
+                        : "border-border bg-card text-muted-foreground hover:text-foreground"
+                    }`}
+                  >
+                    {sub.label}
+                  </button>
+                ))}
               </div>
-              <button
-                type="button"
-                aria-label="Close navigation"
-                onClick={() => setMobileMenu(false)}
-                className="rounded-lg p-1.5 text-muted-foreground hover:bg-white/[0.06] hover:text-foreground"
-              >
-                <X className="h-5 w-5" />
-              </button>
-            </div>
-            {renderNavItems(true)}
-            <div className="border-t border-border p-4 space-y-2.5">
-              {hasSettingsAccess && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    setSection("settings");
-                    setFocusTarget(null);
-                    setMobileMenu(false);
-                  }}
-                  className={`flex w-full items-center gap-2.5 rounded-xl px-3 py-2 text-sm font-medium ${
-                    currentSection === "settings"
-                      ? "bg-primary/15 text-primary"
-                      : "text-muted-foreground hover:bg-white/[0.05] hover:text-foreground"
-                  }`}
-                >
-                  <Settings className="h-4 w-4" /> Settings
-                </button>
-              )}
-              <button
-                type="button"
-                onClick={handleLogout}
-                className="flex w-full items-center justify-center gap-2 rounded-xl border border-border bg-background/60 px-3 py-2 text-xs font-medium text-muted-foreground hover:border-destructive/50 hover:text-destructive"
-              >
-                <LogOut className="h-4 w-4" /> Sign Out ({principal.fullName})
-              </button>
-            </div>
-          </aside>
-        </div>
-      )}
-
-      {/* Main Content Area */}
-      <div className="flex min-w-0 flex-1 flex-col">
-        <header className="sticky top-0 z-30 flex items-center justify-between gap-4 border-b border-border bg-background/85 px-5 py-4 backdrop-blur-md sm:px-8">
-          <div className="flex items-center gap-3 min-w-0">
-            <button
-              type="button"
-              aria-label="Open menu"
-              onClick={() => setMobileMenu(true)}
-              className="rounded-lg border border-border bg-card p-2 text-foreground lg:hidden"
-            >
-              <Menu className="h-4 w-4" />
-            </button>
-            <div className="min-w-0">
-              <h1 className="truncate font-display text-2xl sm:text-[28px] leading-tight text-foreground">
-                {currentHeader.title}
-              </h1>
-              {currentHeader.subtitle && (
-                <p className="mt-0.5 truncate text-xs text-muted-foreground hidden sm:block">
-                  {currentHeader.subtitle}
-                </p>
-              )}
-            </div>
+            )}
+            <ProductsModule principal={principal} section={activeCatalogSubTab} />
           </div>
+        )}
 
-          <a
-            href="/"
-            target="_blank"
-            rel="noopener noreferrer"
-            className="inline-flex shrink-0 items-center gap-1.5 rounded-lg border border-border bg-card px-3.5 py-2 text-xs font-medium text-foreground transition hover:border-primary/60 hover:text-primary"
-          >
-            <span>View Website</span>
-            <ExternalLink className="h-3.5 w-3.5" />
-          </a>
-        </header>
+        {view === "reports" && canAccess("reports") && (
+          <BusinessModule
+            principal={principal}
+            section="reports"
+            focusPayments={focusTarget?.reportSection === "payments"}
+          />
+        )}
 
-        <main className="mx-auto w-full max-w-6xl flex-1 px-5 py-7 sm:px-8 sm:py-9">
-          {/* 1. HOME */}
-          {currentSection === "home" && (
-            <DashboardModule onNavigate={navigateToModule} />
-          )}
-
-          {/* 2. BUYERS & SALES */}
-          {currentSection === "sales" && (
-            <div className="space-y-6">
-              {visibleSalesTabs.length > 1 && (
-                <SectionTabs
-                  tabs={visibleSalesTabs}
-                  active={activeSalesTab}
-                  onChange={(tab) => {
-                    setSalesTab(tab);
-                    setFocusTarget(null);
-                  }}
-                />
-              )}
-              {activeSalesTab === "enquiries" && (
-                <EnquiriesModule
-                  principal={principal}
-                  initialEnquiryId={focusTarget?.enquiryId}
-                  initialStatus={focusTarget?.enquiryStatus}
-                  onStartQuotation={(ctx) => {
-                    setQuotePrefill(ctx);
-                    setSalesTab("quotations");
-                  }}
-                />
-              )}
-              {activeSalesTab === "customers" && (
-                <CustomersModule
-                  principal={principal}
-                  onStartQuotation={(customerId) => {
-                    setQuotePrefill({ customerId });
-                    setSalesTab("quotations");
-                  }}
-                />
-              )}
-              {activeSalesTab === "quotations" && (
-                <QuotationsModule
-                  principal={principal}
-                  prefill={quotePrefill}
-                  onPrefillConsumed={() => setQuotePrefill(null)}
-                  onOrderCreated={() => {
-                    setSalesTab("orders");
-                    setFocusTarget(null);
-                  }}
-                />
-              )}
-              {activeSalesTab === "orders" && (
-                <OrdersModule
-                  principal={principal}
-                  highlightOrderId={focusTarget?.orderId}
-                  onOpenDispatch={() => {
-                    setSection("factory");
-                    setFactoryTab("dispatch");
-                    setFocusTarget(null);
-                  }}
-                />
-              )}
-            </div>
-          )}
-
-          {/* 3. FACTORY & STOCK */}
-          {currentSection === "factory" && (
-            <div className="space-y-6">
-              {visibleFactoryTabs.length > 1 && (
-                <SectionTabs
-                  tabs={visibleFactoryTabs}
-                  active={activeFactoryTab}
-                  onChange={(tab) => {
-                    setFactoryTab(tab);
-                    setFocusTarget(null);
-                  }}
-                />
-              )}
-              {(activeFactoryTab === "inventory" || activeFactoryTab === "dispatch") && (
-                <OperationsModule
-                  principal={principal}
-                  section={activeFactoryTab}
-                  highlightItemName={focusTarget?.stockItemName}
-                />
-              )}
-              {(activeFactoryTab === "suppliers" ||
-                activeFactoryTab === "purchases" ||
-                activeFactoryTab === "production") && (
-                <FactoryOpsModule principal={principal} section={activeFactoryTab} />
-              )}
-              {activeFactoryTab === "catalog" && (
-                <div className="space-y-5">
-                  {visibleCatalogSubTabs.length > 1 && (
-                    <div className="flex flex-wrap gap-2">
-                      {visibleCatalogSubTabs.map((sub) => (
-                        <button
-                          key={sub.key}
-                          type="button"
-                          onClick={() => setCatalogSubTab(sub.key)}
-                          className={`rounded-full border px-3.5 py-1.5 text-xs font-medium transition ${
-                            activeCatalogSubTab === sub.key
-                              ? "border-primary bg-primary/15 text-primary"
-                              : "border-border bg-card text-muted-foreground hover:text-foreground"
-                          }`}
-                        >
-                          {sub.label}
-                        </button>
-                      ))}
-                    </div>
-                  )}
-                  <ProductsModule principal={principal} section={activeCatalogSubTab} />
+        {view === "settings" && visibleSettingsTabs.length > 0 && (
+          <div className="space-y-5">
+            {visibleSettingsTabs.length > 1 && (
+              <div className="flex flex-wrap gap-2">
+                {visibleSettingsTabs.map((tab) => (
+                  <button
+                    key={tab.key}
+                    type="button"
+                    onClick={() => setSettingsTab(tab.key)}
+                    className={`rounded-lg border px-3.5 py-1.5 text-sm font-medium transition cursor-pointer ${
+                      activeSettingsTab === tab.key
+                        ? "border-primary/40 bg-primary/15 text-primary"
+                        : "border-border bg-card text-muted-foreground hover:text-foreground"
+                    }`}
+                  >
+                    {tab.label}
+                  </button>
+                ))}
+              </div>
+            )}
+            {activeSettingsTab === "business" && <SystemModule section="settings" />}
+            {activeSettingsTab === "documents" && (
+              <BusinessModule principal={principal} section="documents" />
+            )}
+            {activeSettingsTab === "staff" && <SystemModule section="staff" />}
+            {activeSettingsTab === "audit" && <SystemModule section="audit" />}
+            {activeSettingsTab === "website" && (
+              <div className="space-y-4">
+                <div className="flex flex-wrap gap-2">
+                  {visibleWebsiteSubTabs.map((sub) => (
+                    <button
+                      key={sub.key}
+                      type="button"
+                      onClick={() => setWebsiteSubTab(sub.key)}
+                      className={`rounded-lg border px-3 py-1.5 text-xs font-medium transition cursor-pointer ${
+                        activeWebsiteSubTab === sub.key
+                          ? "border-primary/40 bg-primary/15 text-primary"
+                          : "border-border bg-card text-muted-foreground hover:text-foreground"
+                      }`}
+                    >
+                      {sub.label}
+                    </button>
+                  ))}
                 </div>
-              )}
-            </div>
-          )}
-
-          {/* 4. MONEY */}
-          {currentSection === "money" && (
-            <MoneyModule
-              principal={principal}
-              highlightOrderId={focusTarget?.orderId}
-            />
-          )}
-
-          {/* 5. BUSINESS REPORTS */}
-          {currentSection === "reports" && (
-            <BusinessModule
-              principal={principal}
-              section="reports"
-              focusPayments={focusTarget?.reportSection === "payments"}
-            />
-          )}
-
-          {/* 6. SETTINGS */}
-          {currentSection === "settings" && (
-            <div className="space-y-6">
-              {visibleSettingsTabs.length > 1 && (
-                <SectionTabs
-                  tabs={visibleSettingsTabs}
-                  active={activeSettingsTab}
-                  onChange={setSettingsTab}
-                />
-              )}
-              {activeSettingsTab === "business" && <SystemModule section="settings" />}
-              {activeSettingsTab === "documents" && (
-                <BusinessModule principal={principal} section="documents" />
-              )}
-              {activeSettingsTab === "staff" && <SystemModule section="staff" />}
-              {activeSettingsTab === "audit" && <SystemModule section="audit" />}
-              {activeSettingsTab === "website" && (
-                <div className="space-y-5">
-                  <div className="flex flex-wrap gap-2">
-                    {visibleWebsiteSubTabs.map((sub) => (
-                      <button
-                        key={sub.key}
-                        type="button"
-                        onClick={() => setWebsiteSubTab(sub.key)}
-                        className={`rounded-full border px-3.5 py-1.5 text-xs font-medium transition ${
-                          activeWebsiteSubTab === sub.key
-                            ? "border-primary bg-primary/15 text-primary"
-                            : "border-border bg-card text-muted-foreground hover:text-foreground"
-                        }`}
-                      >
-                        {sub.label}
-                      </button>
-                    ))}
-                  </div>
-                  <CmsModule principal={principal} section={activeWebsiteSubTab} />
-                </div>
-              )}
-            </div>
-          )}
-        </main>
-      </div>
-    </div>
-  );
-}
-
-function SectionTabs<T extends string>({
-  tabs,
-  active,
-  onChange,
-}: {
-  tabs: { key: T; label: string }[];
-  active: T;
-  onChange: (key: T) => void;
-}) {
-  return (
-    <div
-      role="tablist"
-      className="flex flex-wrap items-center gap-1.5 border-b border-border pb-3"
-    >
-      {tabs.map((tab) => {
-        const isActive = tab.key === active;
-        return (
-          <button
-            key={tab.key}
-            role="tab"
-            type="button"
-            aria-selected={isActive}
-            onClick={() => onChange(tab.key)}
-            className={`rounded-lg px-3.5 py-2 text-sm font-medium transition ${
-              isActive
-                ? "bg-primary/15 text-primary"
-                : "text-muted-foreground hover:bg-white/[0.04] hover:text-foreground"
-            }`}
-          >
-            {tab.label}
-          </button>
-        );
-      })}
+                <CmsModule principal={principal} section={activeWebsiteSubTab} />
+              </div>
+            )}
+          </div>
+        )}
+      </main>
     </div>
   );
 }

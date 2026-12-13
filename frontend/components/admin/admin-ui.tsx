@@ -1,44 +1,138 @@
 import type { ReactNode } from "react";
-import { AlertCircle, CheckCircle2, Loader2 } from "lucide-react";
+import { AlertCircle, CheckCircle2, Loader2, X } from "lucide-react";
+
+export const adminCard =
+  "admin-card rounded-xl";
 
 export const adminInput =
-  "w-full rounded-lg border border-input bg-background px-3.5 py-2 text-sm text-foreground placeholder:text-muted-foreground/60 outline-none transition focus:border-primary focus:ring-2 focus:ring-primary/15";
+  "w-full rounded-lg border border-input bg-[#0F0E0C] px-3 py-2 text-sm text-foreground placeholder:text-muted-foreground/50 outline-none transition duration-150 hover:border-white/20 focus:border-primary/70 focus:ring-2 focus:ring-primary/20";
 
 export const adminBtnPrimary =
-  "inline-flex items-center justify-center gap-1.5 rounded-lg bg-primary px-4 py-2 text-sm font-semibold text-primary-foreground shadow-sm transition hover:brightness-105 disabled:opacity-50";
+  "inline-flex items-center justify-center gap-1.5 rounded-lg bg-primary px-3.5 py-2 text-[13px] font-semibold text-primary-foreground shadow-[inset_0_1px_0_rgba(255,255,255,0.28),0_1px_2px_rgba(0,0,0,0.4)] transition duration-150 hover:brightness-105 active:scale-[0.98] disabled:pointer-events-none disabled:opacity-50 cursor-pointer";
 
 export const adminBtnSecondary =
-  "inline-flex items-center justify-center gap-1.5 rounded-lg border border-border bg-card px-3.5 py-2 text-sm font-medium text-foreground transition hover:border-primary/50 hover:bg-secondary/60 disabled:opacity-50";
+  "inline-flex items-center justify-center gap-1.5 rounded-lg border border-white/[0.1] bg-white/[0.04] px-3 py-2 text-[13px] font-medium text-foreground shadow-[inset_0_1px_0_rgba(255,255,255,0.04)] transition duration-150 hover:border-white/[0.18] hover:bg-white/[0.08] active:scale-[0.98] disabled:pointer-events-none disabled:opacity-50 cursor-pointer";
 
 export const adminBtnDanger =
-  "inline-flex items-center justify-center gap-1.5 rounded-lg border border-destructive/30 bg-destructive/10 px-3.5 py-2 text-sm font-medium text-destructive transition hover:bg-destructive hover:text-destructive-foreground disabled:opacity-50";
+  "inline-flex items-center justify-center gap-1.5 rounded-lg border border-rose-500/30 bg-rose-500/10 px-3 py-2 text-[13px] font-medium text-rose-300 transition duration-150 hover:bg-rose-500 hover:text-white active:scale-[0.98] disabled:pointer-events-none disabled:opacity-50 cursor-pointer";
 
-const STATUS_STYLES: Record<string, string> = {
-  New: "bg-amber-500/15 text-amber-300 border-amber-500/25",
-  Contacted: "bg-sky-500/15 text-sky-300 border-sky-500/25",
-  "Requirement Confirmed": "bg-indigo-500/15 text-indigo-300 border-indigo-500/25",
-  "Quotation Sent": "bg-purple-500/15 text-purple-300 border-purple-500/25",
-  Negotiation: "bg-orange-500/15 text-orange-300 border-orange-500/25",
-  Won: "bg-emerald-500/15 text-emerald-300 border-emerald-500/25",
-  Lost: "bg-rose-500/15 text-rose-300 border-rose-500/25",
-  Draft: "bg-zinc-500/15 text-zinc-300 border-zinc-500/25",
-  Sent: "bg-sky-500/15 text-sky-300 border-sky-500/25",
-  Accepted: "bg-emerald-500/15 text-emerald-300 border-emerald-500/25",
-  Rejected: "bg-rose-500/15 text-rose-300 border-rose-500/25",
-  Expired: "bg-zinc-500/15 text-zinc-400 border-zinc-500/25",
-  Pending: "bg-amber-500/15 text-amber-300 border-amber-500/25",
-  Confirmed: "bg-sky-500/15 text-sky-300 border-sky-500/25",
-  Processing: "bg-indigo-500/15 text-indigo-300 border-indigo-500/25",
-  "Ready for Dispatch": "bg-purple-500/15 text-purple-300 border-purple-500/25",
-  Dispatched: "bg-teal-500/15 text-teal-300 border-teal-500/25",
-  "In Transit": "bg-teal-500/15 text-teal-300 border-teal-500/25",
-  Scheduled: "bg-sky-500/15 text-sky-300 border-sky-500/25",
-  Delivered: "bg-emerald-500/15 text-emerald-300 border-emerald-500/25",
-  Completed: "bg-emerald-500/15 text-emerald-300 border-emerald-500/25",
-  Cancelled: "bg-rose-500/15 text-rose-300 border-rose-500/25",
-  Unpaid: "bg-rose-500/15 text-rose-300 border-rose-500/25",
-  Partial: "bg-amber-500/15 text-amber-300 border-amber-500/25",
-  Paid: "bg-emerald-500/15 text-emerald-300 border-emerald-500/25",
+const STATUS_META: Record<string, { pill: string; dot: string }> = {
+  New: {
+    pill: "bg-amber-500/12 text-amber-200 border-amber-400/25",
+    dot: "bg-amber-400",
+  },
+  Contacted: {
+    pill: "bg-sky-500/12 text-sky-200 border-sky-400/25",
+    dot: "bg-sky-400",
+  },
+  "Requirement Confirmed": {
+    pill: "bg-indigo-500/12 text-indigo-200 border-indigo-400/25",
+    dot: "bg-indigo-400",
+  },
+  "Quotation Sent": {
+    pill: "bg-purple-500/12 text-purple-200 border-purple-400/25",
+    dot: "bg-purple-400",
+  },
+  Negotiation: {
+    pill: "bg-orange-500/12 text-orange-200 border-orange-400/25",
+    dot: "bg-orange-400",
+  },
+  Won: {
+    pill: "bg-emerald-500/12 text-emerald-200 border-emerald-400/25",
+    dot: "bg-emerald-400",
+  },
+  Lost: {
+    pill: "bg-rose-500/12 text-rose-200 border-rose-400/25",
+    dot: "bg-rose-400",
+  },
+  Draft: {
+    pill: "bg-zinc-500/15 text-zinc-300 border-zinc-400/20",
+    dot: "bg-zinc-400",
+  },
+  Sent: {
+    pill: "bg-sky-500/12 text-sky-200 border-sky-400/25",
+    dot: "bg-sky-400",
+  },
+  Accepted: {
+    pill: "bg-emerald-500/12 text-emerald-200 border-emerald-400/25",
+    dot: "bg-emerald-400",
+  },
+  Rejected: {
+    pill: "bg-rose-500/12 text-rose-200 border-rose-400/25",
+    dot: "bg-rose-400",
+  },
+  Expired: {
+    pill: "bg-zinc-500/15 text-zinc-400 border-zinc-400/20",
+    dot: "bg-zinc-500",
+  },
+  "Request Received": {
+    pill: "bg-amber-500/12 text-amber-200 border-amber-400/25",
+    dot: "bg-amber-400",
+  },
+  "Under Review": {
+    pill: "bg-sky-500/12 text-sky-200 border-sky-400/25",
+    dot: "bg-sky-400",
+  },
+  "Price Confirmation Pending": {
+    pill: "bg-orange-500/12 text-orange-200 border-orange-400/25",
+    dot: "bg-orange-400",
+  },
+  "Awaiting Customer Confirmation": {
+    pill: "bg-primary/15 text-primary border-primary/35",
+    dot: "bg-primary",
+  },
+  Pending: {
+    pill: "bg-amber-500/12 text-amber-200 border-amber-400/25",
+    dot: "bg-amber-400",
+  },
+  Confirmed: {
+    pill: "bg-sky-500/12 text-sky-200 border-sky-400/25",
+    dot: "bg-sky-400",
+  },
+  Processing: {
+    pill: "bg-indigo-500/12 text-indigo-200 border-indigo-400/25",
+    dot: "bg-indigo-400",
+  },
+  "Ready for Dispatch": {
+    pill: "bg-purple-500/12 text-purple-200 border-purple-400/25",
+    dot: "bg-purple-400",
+  },
+  Dispatched: {
+    pill: "bg-teal-500/12 text-teal-200 border-teal-400/25",
+    dot: "bg-teal-400",
+  },
+  "In Transit": {
+    pill: "bg-teal-500/12 text-teal-200 border-teal-400/25",
+    dot: "bg-teal-400",
+  },
+  Scheduled: {
+    pill: "bg-sky-500/12 text-sky-200 border-sky-400/25",
+    dot: "bg-sky-400",
+  },
+  Delivered: {
+    pill: "bg-emerald-500/12 text-emerald-200 border-emerald-400/25",
+    dot: "bg-emerald-400",
+  },
+  Completed: {
+    pill: "bg-emerald-500/12 text-emerald-200 border-emerald-400/25",
+    dot: "bg-emerald-400",
+  },
+  Cancelled: {
+    pill: "bg-rose-500/12 text-rose-200 border-rose-400/25",
+    dot: "bg-rose-400",
+  },
+  Unpaid: {
+    pill: "bg-rose-500/12 text-rose-200 border-rose-400/25",
+    dot: "bg-rose-400",
+  },
+  Partial: {
+    pill: "bg-amber-500/12 text-amber-200 border-amber-400/25",
+    dot: "bg-amber-400",
+  },
+  Paid: {
+    pill: "bg-emerald-500/12 text-emerald-200 border-emerald-400/25",
+    dot: "bg-emerald-400",
+  },
 };
 
 const STATUS_LABELS: Record<string, string> = {
@@ -59,12 +153,24 @@ export function formatStatusLabel(status: string): string {
   return STATUS_LABELS[status] ?? status;
 }
 
+export function cleanAlertText(text: string): string {
+  return text
+    .replace(/\bNew RFQ\b/g, "New Enquiry")
+    .replace(/\bWebsite RFQ\b/g, "Website Enquiry")
+    .replace(/\s+for\s+To be confirmed\.?$/i, "")
+    .trim();
+}
+
 export function StatusBadge({ status }: { status: string }) {
-  const cls = STATUS_STYLES[status] ?? "bg-secondary text-foreground border-border";
+  const meta = STATUS_META[status] ?? {
+    pill: "bg-white/[0.06] text-foreground border-white/[0.12]",
+    dot: "bg-muted-foreground",
+  };
   return (
     <span
-      className={`inline-flex items-center rounded-full border px-2.5 py-0.5 text-xs font-medium whitespace-nowrap ${cls}`}
+      className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-[11px] font-medium tracking-wide whitespace-nowrap ${meta.pill}`}
     >
+      <span aria-hidden="true" className={`h-1.5 w-1.5 shrink-0 rounded-full ${meta.dot}`} />
       {formatStatusLabel(status)}
     </span>
   );
@@ -83,23 +189,28 @@ export function AdminAlert({
   return (
     <div
       role={type === "error" ? "alert" : "status"}
-      className={`mb-6 flex items-center justify-between gap-3 rounded-xl border px-4 py-3 text-sm ${
+      className={`mb-5 flex items-center justify-between gap-3 rounded-xl border px-4 py-3 text-[13px] ${
         type === "error"
-          ? "border-destructive/30 bg-destructive/10 text-destructive"
-          : "border-emerald-500/30 bg-emerald-500/10 text-emerald-300"
+          ? "border-rose-500/30 bg-rose-500/10 text-rose-200"
+          : "border-emerald-500/30 bg-emerald-500/10 text-emerald-200"
       }`}
     >
       <div className="flex items-center gap-2.5">
         {type === "error" ? (
-          <AlertCircle className="h-4 w-4 shrink-0" />
+          <AlertCircle className="h-4 w-4 shrink-0 text-rose-400" />
         ) : (
-          <CheckCircle2 className="h-4 w-4 shrink-0" />
+          <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-400" />
         )}
-        <span>{message}</span>
+        <span className="font-medium">{message}</span>
       </div>
       {onDismiss && (
-        <button type="button" onClick={onDismiss} className="text-xs font-semibold underline">
-          Dismiss
+        <button
+          type="button"
+          onClick={onDismiss}
+          aria-label="Dismiss message"
+          className="rounded-md p-1 opacity-75 transition hover:bg-white/10 hover:opacity-100"
+        >
+          <X className="h-3.5 w-3.5" />
         </button>
       )}
     </div>
@@ -108,8 +219,10 @@ export function AdminAlert({
 
 export function AdminLoading({ label = "Loading data…" }: { label?: string }) {
   return (
-    <div className="flex items-center justify-center gap-2.5 rounded-2xl border border-border bg-card/70 p-14 text-sm text-muted-foreground">
-      <Loader2 className="h-4 w-4 animate-spin text-primary" />
+    <div className="admin-card flex flex-col items-center justify-center gap-3 rounded-xl py-16 text-[13px] text-muted-foreground">
+      <div className="flex h-9 w-9 items-center justify-center rounded-full border border-primary/25 bg-primary/10">
+        <Loader2 className="h-4 w-4 animate-spin text-primary" />
+      </div>
       <span>{label}</span>
     </div>
   );
@@ -119,16 +232,25 @@ export function AdminEmpty({
   title,
   description,
   action,
+  icon,
 }: {
   title: string;
   description: string;
   action?: ReactNode;
+  icon?: ReactNode;
 }) {
   return (
-    <div className="rounded-2xl border border-dashed border-border bg-card/50 px-8 py-12 text-center">
-      <h3 className="text-base font-semibold text-foreground">{title}</h3>
-      <p className="mx-auto mt-1.5 max-w-md text-sm text-muted-foreground">{description}</p>
-      {action && <div className="mt-5">{action}</div>}
+    <div className="rounded-xl border border-dashed border-white/[0.12] bg-white/[0.015] px-6 py-10 text-center">
+      {icon && (
+        <div className="mx-auto mb-3 flex h-10 w-10 items-center justify-center rounded-xl border border-white/[0.08] bg-white/[0.04] text-muted-foreground">
+          {icon}
+        </div>
+      )}
+      <h3 className="text-sm font-semibold text-foreground">{title}</h3>
+      <p className="mx-auto mt-1 max-w-md text-xs leading-relaxed text-muted-foreground">
+        {description}
+      </p>
+      {action && <div className="mt-4 flex justify-center">{action}</div>}
     </div>
   );
 }

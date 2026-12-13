@@ -9,6 +9,14 @@ import { sbRecordAuditLog } from "@backend/services/supabase-auth.server";
 import { generateQuotationPdfBytes } from "@backend/services/pdf.server";
 import { sbRemoveStorageObject } from "@backend/services/supabase-uploads.server";
 import {
+  getPricingLogisticsConfig,
+  getPublicStockAvailability,
+} from "@backend/services/pricing-logistics.server";
+import {
+  getBulkOrderWorkflowMap,
+  notifyOrderStatusTransition,
+} from "@backend/services/order-workflow.server";
+import {
   calculateQuotationTotals,
   formatDateIN,
   type BusinessProfile,
@@ -153,29 +161,41 @@ function mapPageRow(row: Record<string, unknown>): WebsitePageRow {
 
 export async function sbGetPublicSiteData() {
   const sb = getSupabaseAdmin();
-  const [business, homepage, integrations, catRes, products, testRes, faqRes, docRes] =
-    await Promise.all([
-      readSetting<BusinessProfile>("business_profile", DEFAULT_BUSINESS_PROFILE),
-      readSetting<HomepageCms>("homepage_cms", DEFAULT_HOMEPAGE_CMS),
-      readSetting<IntegrationsConfig>("integrations", DEFAULT_INTEGRATIONS),
-      sb
-        .from("product_categories")
-        .select("*")
-        .eq("is_active", true)
-        .order("sort_order", { ascending: true }),
-      hydrateProducts(true),
-      sb
-        .from("testimonials")
-        .select("*")
-        .eq("is_published", true)
-        .order("sort_order", { ascending: true }),
-      sb.from("faqs").select("*").eq("is_published", true).order("sort_order", { ascending: true }),
-      sb
-        .from("documents")
-        .select("*")
-        .eq("is_confidential", false)
-        .order("created_at", { ascending: false }),
-    ]);
+  const [
+    business,
+    homepage,
+    integrations,
+    pricingLogistics,
+    stockAvailability,
+    catRes,
+    products,
+    testRes,
+    faqRes,
+    docRes,
+  ] = await Promise.all([
+    readSetting<BusinessProfile>("business_profile", DEFAULT_BUSINESS_PROFILE),
+    readSetting<HomepageCms>("homepage_cms", DEFAULT_HOMEPAGE_CMS),
+    readSetting<IntegrationsConfig>("integrations", DEFAULT_INTEGRATIONS),
+    getPricingLogisticsConfig(),
+    getPublicStockAvailability(),
+    sb
+      .from("product_categories")
+      .select("*")
+      .eq("is_active", true)
+      .order("sort_order", { ascending: true }),
+    hydrateProducts(true),
+    sb
+      .from("testimonials")
+      .select("*")
+      .eq("is_published", true)
+      .order("sort_order", { ascending: true }),
+    sb.from("faqs").select("*").eq("is_published", true).order("sort_order", { ascending: true }),
+    sb
+      .from("documents")
+      .select("*")
+      .eq("is_confidential", false)
+      .order("created_at", { ascending: false }),
+  ]);
 
   const categories: ProductCategoryRow[] = ((catRes.data ?? []) as Record<string, unknown>[]).map(
     (c) => ({
@@ -193,6 +213,8 @@ export async function sbGetPublicSiteData() {
   return {
     business,
     homepage,
+    pricingLogistics,
+    stockAvailability,
     maps: integrations.maps,
     analytics: integrations.analytics.enabled ? integrations.analytics : null,
     categories,
@@ -320,12 +342,17 @@ export async function sbSubmitPublicEnquiry(input: PublicEnquiryInput) {
 
   if (error || !inserted) throw new Error(error?.message || "Failed to save enquiry.");
 
+  const deliverySuffix =
+    input.deliveryLocation && !/^to be confirmed$/i.test(input.deliveryLocation.trim())
+      ? ` · Delivery: ${input.deliveryLocation}`
+      : "";
+
   await sb.from("notifications").insert({
     title:
       reqType === "direct_order"
-        ? `New Direct Order Request ${enquiryCode} — ${input.companyName}`
-        : `New RFQ ${enquiryCode} — ${input.companyName}`,
-    body: `${input.productName} (${input.quantity} ${input.unit}) for ${input.deliveryLocation}`,
+        ? `New Direct Order ${enquiryCode} — ${input.companyName}`
+        : `New Enquiry ${enquiryCode} — ${input.companyName}`,
+    body: `${input.productName} (${input.quantity} ${input.unit})${deliverySuffix}`,
     kind: reqType === "direct_order" ? "order_request" : "enquiry",
     entity_type: "enquiry",
     entity_id: inserted.id,
@@ -410,6 +437,8 @@ export async function sbGetAdminDashboard() {
     title: String(n["title"]),
     body: String(n["body"] ?? ""),
     kind: String(n["kind"] ?? "info"),
+    entity_type: String(n["entity_type"] ?? ""),
+    entity_id: String(n["entity_id"] ?? ""),
     is_read: boolNum(n["is_read"]),
     created_at: String(n["created_at"]),
   }));
@@ -938,7 +967,7 @@ export async function sbGetAdminCustomerDetail(id: string) {
       .order("created_at", { ascending: false }),
     sb
       .from("orders")
-      .select("id, order_number, status, payment_status, total_paise, created_at")
+      .select("id, order_number, status, payment_status, total_paise, paid_paise, created_at")
       .eq("customer_id", id)
       .order("created_at", { ascending: false }),
   ]);
@@ -989,6 +1018,7 @@ export async function sbGetAdminCustomerDetail(id: string) {
       status: string;
       payment_status: string;
       total_paise: number;
+      paid_paise: number;
       created_at: string;
     }[],
   };
@@ -1324,7 +1354,9 @@ export async function sbListAdminOrders(filters?: {
   const sb = getSupabaseAdmin();
   let q = sb
     .from("orders")
-    .select("*, customers(business_name), quotations(quotation_number)")
+    .select(
+      "*, customers(business_name, contact_person, phone, email, gstin, auth_user_id), quotations(quotation_number)",
+    )
     .order("created_at", { ascending: false });
   if (filters?.status && filters.status !== "All") q = q.eq("status", filters.status);
 
@@ -1333,28 +1365,56 @@ export async function sbListAdminOrders(filters?: {
     sb.from("order_items").select("*"),
     sb.from("dispatches").select("id, order_id, dispatch_number, transporter_name, lr_number, status"),
   ]);
+  const orderRows = (orders ?? []) as Record<string, unknown>[];
+  const workflowMap = await getBulkOrderWorkflowMap(orderRows.map((o) => String(o["id"])));
   const search = filters?.search?.trim().toLowerCase() ?? "";
 
-  return ((orders ?? []) as Record<string, unknown>[])
+  return orderRows
     .map((r) => {
-      const cust = r["customers"] as { business_name?: string } | null;
+      const cust = r["customers"] as {
+        business_name?: string;
+        contact_person?: string;
+        phone?: string;
+        email?: string;
+        gstin?: string;
+        auth_user_id?: string | null;
+      } | null;
       const qt = r["quotations"] as { quotation_number?: string } | null;
       const id = String(r["id"]);
+      const wf = workflowMap.get(id);
       return {
         id,
         order_number: String(r["order_number"]),
         customer_id: String(r["customer_id"]),
         customer_name: cust?.business_name ?? "",
+        customer_contact: cust?.contact_person ?? "",
+        customer_phone: cust?.phone ?? "",
+        customer_email: cust?.email ?? "",
+        customer_gstin: cust?.gstin ?? "",
+        is_guest_order: !cust?.auth_user_id,
         quotation_id: (r["quotation_id"] as string | null) ?? null,
         quotation_number: qt?.quotation_number ?? null,
         status: r["status"] as OrderStatus,
         payment_status: r["payment_status"] as PaymentStatus,
+        pricing_confirmed:
+          r["pricing_confirmed"] !== undefined && r["pricing_confirmed"] !== null
+            ? Boolean(r["pricing_confirmed"])
+            : Number(r["total_paise"] ?? 0) > 0,
+        customer_confirmed_at: (r["customer_confirmed_at"] as string | null) ?? null,
+        current_quotation_version:
+          Number(r["current_quotation_version"] ?? 0) || (wf?.currentQuotationVersion ?? 0),
+        approved_quotation_version:
+          r["approved_quotation_version"] !== undefined && r["approved_quotation_version"] !== null
+            ? Number(r["approved_quotation_version"])
+            : (wf?.approvedQuotationVersion ?? null),
+        source: String(r["source"] ?? "Admin"),
         paid_paise: Number(r["paid_paise"]),
         subtotal_paise: Number(r["subtotal_paise"]),
         discount_paise: Number(r["discount_paise"]),
         tax_paise: Number(r["tax_paise"]),
         freight_paise: Number(r["freight_paise"]),
         total_paise: Number(r["total_paise"]),
+        billing_address: String(r["billing_address"] ?? "") || wf?.billingAddress || "",
         delivery_address: String(r["delivery_address"] ?? ""),
         expected_delivery_date: (r["expected_delivery_date"] as string | null) ?? null,
         notes: String(r["notes"] ?? ""),
@@ -1365,6 +1425,7 @@ export async function sbListAdminOrders(filters?: {
           .map((i) => ({
             id: String(i["id"]),
             order_id: id,
+            product_id: (i["product_id"] as string | null) ?? null,
             product_name: String(i["product_name"]),
             packaging: String(i["packaging"] ?? ""),
             quantity: Number(i["quantity"]),
@@ -1381,6 +1442,9 @@ export async function sbListAdminOrders(filters?: {
           lr_number: string;
           status: string;
         }[]).filter((d) => d.order_id === id),
+        revisions: wf?.revisions ?? [],
+        messages: wf?.messages ?? [],
+        notifications: wf?.notifications ?? [],
       };
     })
     .filter(
@@ -1556,6 +1620,7 @@ export async function sbUpdateAdminOrder(
     deliveryAddress?: string | undefined;
     expectedDeliveryDate?: string | null | undefined;
     notes?: string | undefined;
+    customerConfirmed?: boolean | undefined;
   },
 ) {
   const sb = getSupabaseAdmin();
@@ -1566,7 +1631,8 @@ export async function sbUpdateAdminOrder(
     .single();
   if (!order) throw new Error("Order not found.");
 
-  const patch: Record<string, unknown> = { updated_at: new Date().toISOString() };
+  const now = new Date().toISOString();
+  const patch: Record<string, unknown> = { updated_at: now };
   if (input.status !== undefined) patch["status"] = input.status;
   if (input.paymentStatus !== undefined) patch["payment_status"] = input.paymentStatus;
   if (input.paidPaise !== undefined) {
@@ -1586,9 +1652,120 @@ export async function sbUpdateAdminOrder(
   if (input.deliveryAddress !== undefined) patch["delivery_address"] = input.deliveryAddress.trim();
   if (input.expectedDeliveryDate !== undefined) patch["expected_delivery_date"] = input.expectedDeliveryDate || null;
   if (input.notes !== undefined) patch["notes"] = input.notes.trim();
+  if (input.customerConfirmed) {
+    patch["customer_confirmed_at"] = now;
+    if (input.status === undefined) patch["status"] = "Confirmed";
+  }
 
-  await sb.from("orders").update(patch).eq("id", input.id);
-  await sbRecordAuditLog(actor, "update_order", "order", input.id, { status: input.status });
+  const { error } = await sb.from("orders").update(patch).eq("id", input.id);
+  if (error) throw new Error(error.message);
+  await sbRecordAuditLog(actor, "update_order", "order", input.id, {
+    status: patch["status"] ?? input.status,
+    customerConfirmed: input.customerConfirmed,
+  });
+  const effectiveStatus = (patch["status"] as OrderStatus | undefined) ?? input.status;
+  if (effectiveStatus) {
+    await notifyOrderStatusTransition(input.id, effectiveStatus);
+  }
+}
+
+export async function sbUpdateAdminOrderPricing(
+  actor: StaffPrincipal,
+  input: {
+    orderId: string;
+    items: {
+      id: string;
+      unitPricePaise: number;
+      gstRateBps: number;
+      packaging?: string | undefined;
+      quantity?: number | undefined;
+    }[];
+    discountPaise: number;
+    freightPaise: number;
+    expectedDeliveryDate?: string | null | undefined;
+    notes?: string | undefined;
+    status?: OrderStatus | undefined;
+  },
+) {
+  const sb = getSupabaseAdmin();
+  const [{ data: order }, { data: existingItems }] = await Promise.all([
+    sb.from("orders").select("id, order_number, paid_paise, status").eq("id", input.orderId).single(),
+    sb.from("order_items").select("*").eq("order_id", input.orderId),
+  ]);
+  if (!order) throw new Error("Order not found.");
+
+  const byId = new Map(
+    ((existingItems ?? []) as Record<string, unknown>[]).map((row) => [String(row["id"]), row]),
+  );
+
+  const calcInputs: QuotationLineInput[] = input.items.map((line) => {
+    const existing = byId.get(line.id);
+    if (!existing) throw new Error("Order item not found.");
+    return {
+      productId: (existing["product_id"] as string | null) ?? "",
+      productName: String(existing["product_name"]),
+      packaging: line.packaging !== undefined ? line.packaging.trim() : String(existing["packaging"] ?? ""),
+      quantity: line.quantity !== undefined ? line.quantity : Number(existing["quantity"]),
+      unit: String(existing["unit"]),
+      unitPricePaise: line.unitPricePaise,
+      gstRateBps: line.gstRateBps,
+    };
+  });
+
+  const calc = calculateQuotationTotals(calcInputs, input.discountPaise, input.freightPaise);
+  const now = new Date().toISOString();
+
+  for (let i = 0; i < input.items.length; i++) {
+    const reqLine = input.items[i]!;
+    const calcLine = calc.items[i]!;
+    const { error: itemErr } = await sb
+      .from("order_items")
+      .update({
+        packaging: calcLine.packaging,
+        quantity: calcLine.quantity,
+        unit_price_paise: calcLine.unitPricePaise,
+        gst_rate_bps: calcLine.gstRateBps,
+        line_total_paise: calcLine.lineTotalPaise,
+      })
+      .eq("id", reqLine.id)
+      .eq("order_id", input.orderId);
+    if (itemErr) throw new Error(itemErr.message);
+  }
+
+  const paidPaise = Number(order.paid_paise ?? 0);
+  const nextPayStatus: PaymentStatus =
+    calc.totalPaise === 0
+      ? "Unpaid"
+      : paidPaise >= calc.totalPaise
+        ? "Paid"
+        : paidPaise > 0
+          ? "Partial"
+          : "Unpaid";
+
+  const patch: Record<string, unknown> = {
+    subtotal_paise: calc.subtotalPaise,
+    discount_paise: calc.discountPaise,
+    tax_paise: calc.taxPaise,
+    freight_paise: calc.freightPaise,
+    total_paise: calc.totalPaise,
+    payment_status: nextPayStatus,
+    pricing_confirmed: calc.totalPaise > 0,
+    updated_at: now,
+  };
+  if (input.status !== undefined) patch["status"] = input.status;
+  if (input.expectedDeliveryDate !== undefined) patch["expected_delivery_date"] = input.expectedDeliveryDate || null;
+  if (input.notes !== undefined) patch["notes"] = input.notes.trim();
+
+  const { error: updErr } = await sb.from("orders").update(patch).eq("id", input.orderId);
+  if (updErr) throw new Error(updErr.message);
+
+  await sbRecordAuditLog(actor, "update_order_pricing", "order", input.orderId, {
+    orderNumber: order.order_number,
+    totalPaise: calc.totalPaise,
+    status: patch["status"] ?? order.status,
+  });
+
+  return { totalPaise: calc.totalPaise };
 }
 
 // ============================================================================
@@ -1999,15 +2176,17 @@ export async function sbSaveAdminDispatch(
     deliveryNotes: string;
     documentUrl: string;
     status: DispatchStatus;
+    deductStock?: boolean | undefined;
   },
 ) {
   const sb = getSupabaseAdmin();
   let dispatchId = input.id;
+  const wh = input.warehouse.trim() || "Jaipur Main Mill";
   if (dispatchId) {
     await sb
       .from("dispatches")
       .update({
-        warehouse: input.warehouse.trim(),
+        warehouse: wh,
         transporter_name: input.transporterName.trim(),
         vehicle_number: input.vehicleNumber.trim(),
         lr_number: input.lrNumber.trim(),
@@ -2028,7 +2207,7 @@ export async function sbSaveAdminDispatch(
       .insert({
         dispatch_number: num,
         order_id: input.orderId,
-        warehouse: input.warehouse.trim(),
+        warehouse: wh,
         transporter_name: input.transporterName.trim(),
         vehicle_number: input.vehicleNumber.trim(),
         lr_number: input.lrNumber.trim(),
@@ -2058,8 +2237,72 @@ export async function sbSaveAdminDispatch(
       .eq("id", input.orderId);
   }
 
-  await sbRecordAuditLog(actor, "save_dispatch", "dispatch", dispatchId, { status: input.status });
-  return { id: dispatchId };
+  // Automatically deduct dispatched items from stock AT MOST ONCE per order (never double-count!)
+  let stockDeductedCount = 0;
+  if (
+    input.deductStock !== false &&
+    (input.status === "In Transit" || input.status === "Delivered")
+  ) {
+    const { data: ord } = await sb
+      .from("orders")
+      .select("order_number")
+      .eq("id", input.orderId)
+      .maybeSingle();
+    const orderRef = String(ord?.order_number ?? "");
+    if (orderRef) {
+      const { count: alreadyDeducted } = await sb
+        .from("stock_movements")
+        .select("id", { count: "exact", head: true })
+        .eq("movement_type", "dispatch")
+        .eq("reference", orderRef);
+
+      if ((alreadyDeducted ?? 0) === 0) {
+        const { data: orderItems } = await sb
+          .from("order_items")
+          .select("product_id, product_name, quantity, unit")
+          .eq("order_id", input.orderId);
+
+        for (const item of (orderItems ?? []) as Record<string, unknown>[]) {
+          const qty = Number(item["quantity"] ?? 0);
+          if (!(qty > 0)) continue;
+          try {
+            await sbRecordStockMovement(actor, {
+              warehouse: wh,
+              productId: (item["product_id"] as string | null) ?? null,
+              productName: String(item["product_name"]),
+              itemType: "product",
+              unit: String(item["unit"] ?? "kg"),
+              quantityDelta: -Math.abs(qty),
+              movementType: "dispatch",
+              reference: orderRef,
+              notes: `Dispatched for order ${orderRef}`,
+            });
+            stockDeductedCount += 1;
+          } catch {
+            // Do not block dispatch if stock item wasn't pre-entered or has different unit
+          }
+        }
+      }
+    }
+  }
+
+  await sbRecordAuditLog(actor, "save_dispatch", "dispatch", dispatchId, {
+    status: input.status,
+    stockDeductedCount,
+  });
+  const dispatchNote = [
+    input.transporterName?.trim() ? `Transporter: ${input.transporterName.trim()}` : "",
+    input.vehicleNumber?.trim() ? `Vehicle: ${input.vehicleNumber.trim()}` : "",
+    input.lrNumber?.trim() ? `LR: ${input.lrNumber.trim()}` : "",
+  ]
+    .filter(Boolean)
+    .join(" · ");
+  if (input.status === "In Transit") {
+    await notifyOrderStatusTransition(input.orderId, "Dispatched", dispatchNote);
+  } else if (input.status === "Delivered") {
+    await notifyOrderStatusTransition(input.orderId, "Delivered", dispatchNote);
+  }
+  return { id: dispatchId, stockDeductedCount };
 }
 
 // ============================================================================
@@ -2574,16 +2817,46 @@ export async function sbMarkNotificationsRead(actor: StaffPrincipal) {
   await sbRecordAuditLog(actor, "mark_notifications_read", "notification", "all");
 }
 
+export type PublicQuoteItemSummary = {
+  productName: string;
+  packaging: string;
+  quantity: number;
+  unit: string;
+  unitPricePaise: number;
+  gstRateBps: number;
+  lineTotalPaise: number;
+};
+
+export type PublicQuoteHistoryEntry = {
+  quotationNumber: string;
+  status: string;
+  totalPaise: number;
+  createdAt: string;
+  notes: string;
+};
+
 export type PublicQuoteSummary = {
   id: string;
+  quotationNumber: string | null;
   company: string;
+  contactPerson: string;
+  deliveryLocation: string;
+  packagingPreference: string;
   product: string;
   quantity: string;
-  status: "new" | "quoted" | "accepted" | "rejected";
+  status: "new" | "quoted" | "changes_requested" | "accepted" | "rejected";
   unitPrice: number;
+  discountRupees: number;
+  gstRupees: number;
   packagingCharge: number;
   transportCharge: number;
   total: number;
+  paymentTerms: string;
+  validityDate: string | null;
+  notes: string;
+  customerChangeNote: string;
+  items: PublicQuoteItemSummary[];
+  history: PublicQuoteHistoryEntry[];
 };
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -2595,6 +2868,7 @@ function mapPublicQuoteStatus(
   if (quotationStatus === "Accepted" || enquiryStatus === "Won") return "accepted";
   if (quotationStatus === "Rejected" || quotationStatus === "Expired" || enquiryStatus === "Lost")
     return "rejected";
+  if (enquiryStatus === "Negotiation") return "changes_requested";
   if (quotationStatus === "Sent" || enquiryStatus === "Quotation Sent") return "quoted";
   return "new";
 }
@@ -2605,97 +2879,188 @@ export async function sbGetPublicQuoteByRef(ref: string): Promise<PublicQuoteSum
   const sb = getSupabaseAdmin();
 
   let enquiry: Record<string, unknown> | null = null;
+  let allQuotes: Record<string, unknown>[] = [];
   let quotation: Record<string, unknown> | null = null;
 
-  // 1. Try lookup in enquiries by enquiry_code (or UUID)
+  // 1. Lookup in enquiries by enquiry_code (or UUID)
   const enqQuery = sb
     .from("enquiries")
-    .select("id, enquiry_code, company_name, product_name, quantity, unit, packaging_preference, status");
+    .select(
+      "id, enquiry_code, full_name, company_name, product_name, quantity, unit, packaging_preference, delivery_location, requirements, status",
+    );
   const { data: enqData } = UUID_RE.test(clean)
     ? await enqQuery.eq("id", clean).maybeSingle()
-    : await enqQuery.eq("enquiry_code", clean).maybeSingle();
+    : await enqQuery.ilike("enquiry_code", clean).maybeSingle();
 
   if (enqData) {
     enquiry = enqData as Record<string, unknown>;
     const { data: qRows } = await sb
       .from("quotations")
-      .select("id, quotation_number, status, subtotal_paise, discount_paise, tax_paise, freight_paise, total_paise")
+      .select("*")
       .eq("enquiry_id", String(enquiry["id"]))
       .neq("status", "Draft")
-      .order("created_at", { ascending: false })
-      .limit(1);
-    quotation = ((qRows ?? [])[0] as Record<string, unknown> | undefined) ?? null;
+      .order("created_at", { ascending: false });
+    allQuotes = (qRows ?? []) as Record<string, unknown>[];
+    quotation = allQuotes[0] ?? null;
   } else {
-    // 2. Try lookup in quotations by quotation_number (or UUID)
-    const qtQuery = sb
-      .from("quotations")
-      .select(
-        "id, quotation_number, enquiry_id, customer_id, status, subtotal_paise, discount_paise, tax_paise, freight_paise, total_paise",
-      );
+    // 2. Lookup in quotations by quotation_number (or UUID)
+    const qtQuery = sb.from("quotations").select("*");
     const { data: qtData } = UUID_RE.test(clean)
       ? await qtQuery.eq("id", clean).maybeSingle()
-      : await qtQuery.eq("quotation_number", clean).maybeSingle();
+      : await qtQuery.ilike("quotation_number", clean).maybeSingle();
     if (!qtData) return null;
     quotation = qtData as Record<string, unknown>;
+    allQuotes = [quotation];
     if (quotation["enquiry_id"]) {
       const { data: linkedEnq } = await sb
         .from("enquiries")
-        .select("id, enquiry_code, company_name, product_name, quantity, unit, packaging_preference, status")
+        .select(
+          "id, enquiry_code, full_name, company_name, product_name, quantity, unit, packaging_preference, delivery_location, requirements, status",
+        )
         .eq("id", String(quotation["enquiry_id"]))
         .maybeSingle();
       enquiry = (linkedEnq as Record<string, unknown> | null) ?? null;
+      if (enquiry) {
+        const { data: siblingRows } = await sb
+          .from("quotations")
+          .select("*")
+          .eq("enquiry_id", String(enquiry["id"]))
+          .neq("status", "Draft")
+          .order("created_at", { ascending: false });
+        if (siblingRows && siblingRows.length > 0) {
+          allQuotes = siblingRows as Record<string, unknown>[];
+        }
+      }
     }
-    if (!enquiry && quotation["customer_id"]) {
-      const [{ data: cust }, { data: items }] = await Promise.all([
-        sb.from("customers").select("company_name").eq("id", String(quotation["customer_id"])).maybeSingle(),
-        sb.from("quotation_items").select("product_name, quantity, unit").eq("quotation_id", String(quotation["id"])).limit(1),
-      ]);
-      const firstItem = ((items ?? [])[0] as Record<string, unknown> | undefined) ?? null;
-      return {
-        id: String(quotation["quotation_number"]),
-        company: String((cust as Record<string, unknown> | null)?.["company_name"] ?? "Customer"),
-        product: String(firstItem?.["product_name"] ?? "Prime Fresh Product"),
-        quantity: firstItem ? `${firstItem["quantity"]} ${firstItem["unit"]}` : "Bulk",
-        status: mapPublicQuoteStatus(String(quotation["status"]), null),
-        unitPrice: Math.round(Number(quotation["subtotal_paise"] ?? 0) - Number(quotation["discount_paise"] ?? 0)) / 100,
-        packagingCharge: Number(quotation["tax_paise"] ?? 0) / 100,
-        transportCharge: Number(quotation["freight_paise"] ?? 0) / 100,
-        total: Number(quotation["total_paise"] ?? 0) / 100,
-      };
+  }
+
+  let items: PublicQuoteItemSummary[] = [];
+  if (quotation) {
+    const { data: qItems } = await sb
+      .from("quotation_items")
+      .select("*")
+      .eq("quotation_id", String(quotation["id"]));
+    items = ((qItems ?? []) as Record<string, unknown>[]).map((i) => ({
+      productName: String(i["product_name"] ?? ""),
+      packaging: String(i["packaging"] ?? ""),
+      quantity: Number(i["quantity"] ?? 0),
+      unit: String(i["unit"] ?? ""),
+      unitPricePaise: Number(i["unit_price_paise"] ?? 0),
+      gstRateBps: Number(i["gst_rate_bps"] ?? 0),
+      lineTotalPaise: Number(i["line_total_paise"] ?? 0),
+    }));
+  }
+
+  let customerChangeNote = "";
+  if (enquiry) {
+    const { data: notesRows } = await sb
+      .from("enquiry_notes")
+      .select("note, author_name")
+      .eq("enquiry_id", String(enquiry["id"]))
+      .order("created_at", { ascending: false })
+      .limit(5);
+    const changeNote = ((notesRows ?? []) as Record<string, unknown>[]).find((n) =>
+      String(n["note"] ?? "").startsWith("[Customer Change Request]"),
+    );
+    if (changeNote) {
+      customerChangeNote = String(changeNote["note"]).replace(/^\[Customer Change Request\]\s*/, "");
     }
+  }
+
+  const history: PublicQuoteHistoryEntry[] = allQuotes.map((q) => ({
+    quotationNumber: String(q["quotation_number"] ?? ""),
+    status: String(q["status"] ?? "Sent"),
+    totalPaise: Number(q["total_paise"] ?? 0),
+    createdAt: String(q["created_at"] ?? ""),
+    notes: String(q["notes"] ?? ""),
+  }));
+
+  if (!enquiry && quotation) {
+    const { data: cust } = await sb
+      .from("customers")
+      .select("business_name, contact_person")
+      .eq("id", String(quotation["customer_id"]))
+      .maybeSingle();
+    const firstItem = items[0];
+    const subtotalPaise = Number(quotation["subtotal_paise"] ?? 0);
+    const discountPaise = Number(quotation["discount_paise"] ?? 0);
+    const taxPaise = Number(quotation["tax_paise"] ?? 0);
+    const freightPaise = Number(quotation["freight_paise"] ?? 0);
+    return {
+      id: String(quotation["quotation_number"]),
+      quotationNumber: String(quotation["quotation_number"]),
+      company: String((cust as Record<string, unknown> | null)?.["business_name"] ?? "Customer"),
+      contactPerson: String((cust as Record<string, unknown> | null)?.["contact_person"] ?? ""),
+      deliveryLocation: "",
+      packagingPreference: firstItem?.packaging ?? "",
+      product: firstItem?.productName ?? "Prime Fresh Product",
+      quantity: firstItem ? `${firstItem.quantity} ${firstItem.unit}` : "Bulk",
+      status: mapPublicQuoteStatus(String(quotation["status"]), null),
+      unitPrice: Math.round(subtotalPaise - discountPaise) / 100,
+      discountRupees: discountPaise / 100,
+      gstRupees: taxPaise / 100,
+      packagingCharge: 0,
+      transportCharge: freightPaise / 100,
+      total: Number(quotation["total_paise"] ?? 0) / 100,
+      paymentTerms: String(quotation["payment_terms"] ?? ""),
+      validityDate: (quotation["validity_date"] as string | null) ?? null,
+      notes: String(quotation["notes"] ?? ""),
+      customerChangeNote: "",
+      items,
+      history,
+    };
   }
 
   if (!enquiry) return null;
 
-  const qtyText = String(enquiry["packaging_preference"] ?? "").trim()
-    || `${enquiry["quantity"]} ${enquiry["unit"]}`;
+  const qtyText = `${enquiry["quantity"]} ${enquiry["unit"]}`;
+  const subtotalPaise = quotation ? Number(quotation["subtotal_paise"] ?? 0) : 0;
+  const discountPaise = quotation ? Number(quotation["discount_paise"] ?? 0) : 0;
+  const taxPaise = quotation ? Number(quotation["tax_paise"] ?? 0) : 0;
+  const freightPaise = quotation ? Number(quotation["freight_paise"] ?? 0) : 0;
 
   return {
     id: String(enquiry["enquiry_code"]),
+    quotationNumber: quotation ? String(quotation["quotation_number"] ?? "") : null,
     company: String(enquiry["company_name"] || "Customer"),
+    contactPerson: String(enquiry["full_name"] || ""),
+    deliveryLocation: String(enquiry["delivery_location"] || ""),
+    packagingPreference: String(enquiry["packaging_preference"] || ""),
     product: String(enquiry["product_name"] || "Yellow Mustard Oil"),
     quantity: qtyText,
     status: mapPublicQuoteStatus(
       quotation ? String(quotation["status"]) : null,
       String(enquiry["status"]),
     ),
-    unitPrice: quotation
-      ? Math.round(Number(quotation["subtotal_paise"] ?? 0) - Number(quotation["discount_paise"] ?? 0)) / 100
-      : 0,
-    packagingCharge: quotation ? Number(quotation["tax_paise"] ?? 0) / 100 : 0,
-    transportCharge: quotation ? Number(quotation["freight_paise"] ?? 0) / 100 : 0,
+    unitPrice: quotation ? Math.round(subtotalPaise - discountPaise) / 100 : 0,
+    discountRupees: discountPaise / 100,
+    gstRupees: taxPaise / 100,
+    packagingCharge: 0,
+    transportCharge: freightPaise / 100,
     total: quotation ? Number(quotation["total_paise"] ?? 0) / 100 : 0,
+    paymentTerms: quotation ? String(quotation["payment_terms"] ?? "") : "",
+    validityDate: quotation ? ((quotation["validity_date"] as string | null) ?? null) : null,
+    notes: quotation ? String(quotation["notes"] ?? "") : String(enquiry["requirements"] ?? ""),
+    customerChangeNote,
+    items,
+    history,
   };
 }
 
 export async function sbRespondToPublicQuote(
   ref: string,
-  decision: "accepted" | "rejected",
+  decision: "accepted" | "rejected" | "changes_requested",
+  note = "",
 ): Promise<PublicQuoteSummary> {
   const clean = ref.trim();
+  const cleanNote = note.trim();
+  if (decision === "changes_requested" && cleanNote.length < 3) {
+    throw new Error("Please describe the pricing or packaging changes you are requesting.");
+  }
   const sb = getSupabaseAdmin();
 
   let quotationId: string | null = null;
+  let quotationNumber = "";
   let enquiryId: string | null = null;
   let companyName = "Customer";
   let refLabel = clean;
@@ -2703,7 +3068,7 @@ export async function sbRespondToPublicQuote(
   const enqQuery = sb.from("enquiries").select("id, enquiry_code, company_name");
   const { data: enqData } = UUID_RE.test(clean)
     ? await enqQuery.eq("id", clean).maybeSingle()
-    : await enqQuery.eq("enquiry_code", clean).maybeSingle();
+    : await enqQuery.ilike("enquiry_code", clean).maybeSingle();
 
   if (enqData) {
     const e = enqData as Record<string, unknown>;
@@ -2712,26 +3077,30 @@ export async function sbRespondToPublicQuote(
     refLabel = String(e["enquiry_code"]);
     const { data: qRows } = await sb
       .from("quotations")
-      .select("id, status")
+      .select("id, quotation_number, status")
       .eq("enquiry_id", enquiryId)
       .eq("status", "Sent")
       .order("created_at", { ascending: false })
       .limit(1);
     const activeQ = (qRows ?? [])[0] as Record<string, unknown> | undefined;
-    if (activeQ) quotationId = String(activeQ["id"]);
+    if (activeQ) {
+      quotationId = String(activeQ["id"]);
+      quotationNumber = String(activeQ["quotation_number"] ?? "");
+    }
   } else {
     const qtQuery = sb.from("quotations").select("id, quotation_number, enquiry_id, status");
     const { data: qtData } = UUID_RE.test(clean)
       ? await qtQuery.eq("id", clean).maybeSingle()
-      : await qtQuery.eq("quotation_number", clean).maybeSingle();
+      : await qtQuery.ilike("quotation_number", clean).maybeSingle();
     if (qtData) {
       const q = qtData as Record<string, unknown>;
       if (String(q["status"]) !== "Sent") {
         throw new Error("This quotation is no longer awaiting a response.");
       }
       quotationId = String(q["id"]);
+      quotationNumber = String(q["quotation_number"] ?? "");
       enquiryId = q["enquiry_id"] ? String(q["enquiry_id"]) : null;
-      refLabel = String(q["quotation_number"]);
+      refLabel = quotationNumber;
     }
   }
 
@@ -2739,37 +3108,81 @@ export async function sbRespondToPublicQuote(
     throw new Error("No active sent quotation was found for this reference.");
   }
 
-  const nextQtStatus = decision === "accepted" ? "Accepted" : "Rejected";
-  const nextEnqStatus = decision === "accepted" ? "Won" : "Lost";
+  const now = new Date().toISOString();
 
-  await sb
-    .from("quotations")
-    .update({ status: nextQtStatus, updated_at: new Date().toISOString() })
-    .eq("id", quotationId);
+  if (decision === "changes_requested") {
+    if (enquiryId) {
+      await sb
+        .from("enquiries")
+        .update({ status: "Negotiation", updated_at: now })
+        .eq("id", enquiryId);
+      await sb.from("enquiry_notes").insert({
+        enquiry_id: enquiryId,
+        author_id: null,
+        author_name: `${companyName} (Customer)`,
+        note: `[Customer Change Request] ${quotationNumber ? `(${quotationNumber}) ` : ""}${cleanNote}`,
+      });
+    }
+    await sb.from("notifications").insert({
+      title: `Changes Requested on Quotation — ${refLabel}`,
+      body: `${companyName} requested changes: ${cleanNote}`,
+      kind: "quotation",
+      entity_type: "quotation",
+      entity_id: quotationId,
+    });
+    await sb.from("audit_logs").insert({
+      actor_id: null,
+      actor_email: "customer@public-quote",
+      action: "customer_request_quotation_changes",
+      entity_type: "quotation",
+      entity_id: quotationId,
+      details_json: { reference: refLabel, quotationNumber, note: cleanNote },
+    });
+  } else {
+    const nextQtStatus = decision === "accepted" ? "Accepted" : "Rejected";
+    const nextEnqStatus = decision === "accepted" ? "Won" : "Lost";
 
-  if (enquiryId) {
     await sb
-      .from("enquiries")
-      .update({ status: nextEnqStatus, updated_at: new Date().toISOString() })
-      .eq("id", enquiryId);
+      .from("quotations")
+      .update({ status: nextQtStatus, updated_at: now })
+      .eq("id", quotationId);
+
+    if (enquiryId) {
+      await sb
+        .from("enquiries")
+        .update({
+          status: nextEnqStatus,
+          ...(decision === "rejected" && cleanNote ? { lost_reason: cleanNote } : {}),
+          updated_at: now,
+        })
+        .eq("id", enquiryId);
+      if (cleanNote) {
+        await sb.from("enquiry_notes").insert({
+          enquiry_id: enquiryId,
+          author_id: null,
+          author_name: `${companyName} (Customer)`,
+          note: `[Customer ${nextQtStatus}] ${cleanNote}`,
+        });
+      }
+    }
+
+    await sb.from("notifications").insert({
+      title: `Quotation ${nextQtStatus} — ${refLabel}`,
+      body: `${companyName} ${decision} quotation ${quotationNumber || refLabel}.${cleanNote ? ` Note: ${cleanNote}` : ""}`,
+      kind: "quotation",
+      entity_type: "quotation",
+      entity_id: quotationId,
+    });
+
+    await sb.from("audit_logs").insert({
+      actor_id: null,
+      actor_email: "customer@public-quote",
+      action: decision === "accepted" ? "customer_accept_quotation" : "customer_reject_quotation",
+      entity_type: "quotation",
+      entity_id: quotationId,
+      details_json: { reference: refLabel, decision, note: cleanNote },
+    });
   }
-
-  await sb.from("notifications").insert({
-    title: `Quotation ${nextQtStatus} — ${refLabel}`,
-    body: `${companyName} ${decision} quotation ${refLabel} from the customer quote page.`,
-    kind: "quotation",
-    entity_type: "quotation",
-    entity_id: quotationId,
-  });
-
-  await sb.from("audit_logs").insert({
-    actor_id: null,
-    actor_email: "customer@public-quote",
-    action: decision === "accepted" ? "customer_accept_quotation" : "customer_reject_quotation",
-    entity_type: "quotation",
-    entity_id: quotationId,
-    details_json: { reference: refLabel, decision },
-  });
 
   const updated = await sbGetPublicQuoteByRef(clean);
   if (!updated) throw new Error("Could not load updated quotation.");

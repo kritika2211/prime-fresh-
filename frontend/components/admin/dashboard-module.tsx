@@ -1,33 +1,23 @@
 import { useEffect, useState } from "react";
 import {
-  AlertTriangle,
-  ArrowUpRight,
-  Bell,
-  Boxes,
-  CalendarClock,
-  CheckCheck,
-  ClipboardList,
-  FileText,
-  IndianRupee,
-  ShoppingCart,
-  TrendingUp,
-  Truck,
-} from "lucide-react";
-import {
-  fetchAdminDashboard,
+  fetchAdminEnquiries,
   fetchAdminInventory,
   fetchAdminOrders,
-  markNotificationsReadFn,
 } from "@backend/routes/admin.routes";
-import type { AdminModuleKey } from "@backend/middlewares/rbac";
-import { formatDateIN, formatINR } from "@backend/models/types";
 import {
-  AdminAlert,
-  AdminLoading,
-  StatusBadge,
-  adminBtnPrimary,
-  adminBtnSecondary,
-} from "./admin-ui";
+  MODULE_REQUIRED_PERMISSION,
+  hasPermission,
+  type AdminModuleKey,
+} from "@backend/middlewares/rbac";
+import { formatDateIN, formatINR, type StaffPrincipal } from "@backend/models/types";
+import { AdminAlert, AdminLoading } from "./admin-ui";
+
+export type DashboardNavDestination =
+  | AdminModuleKey
+  | "money"
+  | "purchases"
+  | "production"
+  | "suppliers";
 
 export type DashboardFocusTarget = {
   enquiryId?: string;
@@ -35,12 +25,14 @@ export type DashboardFocusTarget = {
   orderId?: string;
   stockItemName?: string;
   reportSection?: "payments";
+  openForm?: boolean;
+  preselectOrderId?: string;
 };
 
-type DashboardData = Extract<
-  Awaited<ReturnType<typeof fetchAdminDashboard>>,
+type EnquiryRow = Extract<
+  Awaited<ReturnType<typeof fetchAdminEnquiries>>,
   { ok: true }
->["data"];
+>["data"]["rows"][number];
 
 type OrderRow = Extract<
   Awaited<ReturnType<typeof fetchAdminOrders>>,
@@ -52,483 +44,396 @@ type InventoryData = Extract<
   { ok: true }
 >["data"];
 
-function currentMonthKey(): string {
-  const now = new Date();
-  const year = now.getFullYear();
-  const month = String(now.getMonth() + 1).padStart(2, "0");
-  return `${year}-${month}`;
+function formatDashboardINR(paise: number): string {
+  const rupees = (paise || 0) / 100;
+  const hasDecimals = Math.round(paise || 0) % 100 !== 0;
+  return new Intl.NumberFormat("en-IN", {
+    style: "currency",
+    currency: "INR",
+    minimumFractionDigits: hasDecimals ? 2 : 0,
+    maximumFractionDigits: hasDecimals ? 2 : 0,
+  }).format(rupees);
 }
 
-function currentMonthLabel(): string {
-  return new Date().toLocaleDateString("en-IN", { month: "long", year: "numeric" });
+function currencySizeClass(formatted: string): string {
+  if (formatted.length > 11) return "text-lg sm:text-xl";
+  if (formatted.length > 8) return "text-xl sm:text-2xl";
+  return "text-2xl sm:text-3xl";
+}
+
+function orderAttentionReason(order: OrderRow): string {
+  if (
+    !order.pricing_confirmed ||
+    order.status === "Pending" ||
+    order.status === "Request Received" ||
+    order.status === "Under Review" ||
+    order.status === "Price Confirmation Pending"
+  ) {
+    return "Waiting for confirmation";
+  }
+  if (order.status === "Awaiting Customer Confirmation") {
+    return "Waiting for customer confirmation";
+  }
+  if (order.status === "Ready for Dispatch") {
+    return "Ready for dispatch";
+  }
+  return "Waiting to dispatch";
 }
 
 export function DashboardModule({
+  principal,
   onNavigate,
 }: {
-  onNavigate: (mod: AdminModuleKey | "money", focus?: DashboardFocusTarget) => void;
+  principal: StaffPrincipal;
+  onNavigate: (mod: DashboardNavDestination, focus?: DashboardFocusTarget) => void;
 }) {
-  const [data, setData] = useState<DashboardData | null>(null);
+  const [newEnquiries, setNewEnquiries] = useState<EnquiryRow[]>([]);
+  const [newEnquiriesTotal, setNewEnquiriesTotal] = useState(0);
   const [orders, setOrders] = useState<OrderRow[]>([]);
   const [inventory, setInventory] = useState<InventoryData | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
 
-  async function load() {
-    setLoading(true);
-    setError("");
-    const [dashRes, ordersRes, invRes] = await Promise.all([
-      fetchAdminDashboard(),
-      fetchAdminOrders({ data: {} }).catch(() => null),
-      fetchAdminInventory().catch(() => null),
-    ]);
-    if (dashRes.ok) {
-      setData(dashRes.data);
-    } else {
-      setError(dashRes.message);
-    }
-    setOrders(ordersRes && ordersRes.ok ? ordersRes.data : []);
-    setInventory(invRes && invRes.ok ? invRes.data : null);
-    setLoading(false);
-  }
+  const canViewEnquiries = hasPermission(
+    principal.permissions,
+    MODULE_REQUIRED_PERMISSION.enquiries,
+  );
+  const canViewOrders = hasPermission(principal.permissions, MODULE_REQUIRED_PERMISSION.orders);
+  const canViewStock = hasPermission(principal.permissions, MODULE_REQUIRED_PERMISSION.inventory);
 
   useEffect(() => {
+    let cancelled = false;
+    async function load() {
+      setLoading(true);
+      setError("");
+      const [enqRes, ordersRes, invRes] = await Promise.all([
+        canViewEnquiries
+          ? fetchAdminEnquiries({ data: { status: "New", pageSize: 20 } }).catch(() => null)
+          : Promise.resolve(null),
+        canViewOrders ? fetchAdminOrders({ data: {} }).catch(() => null) : Promise.resolve(null),
+        canViewStock ? fetchAdminInventory().catch(() => null) : Promise.resolve(null),
+      ]);
+      if (cancelled) return;
+
+      if (enqRes && !enqRes.ok && ordersRes && !ordersRes.ok) {
+        setError(enqRes.message || "Could not load today's records.");
+      }
+
+      if (enqRes && enqRes.ok) {
+        setNewEnquiries(enqRes.data.rows);
+        setNewEnquiriesTotal(enqRes.data.total);
+      }
+      if (ordersRes && ordersRes.ok) {
+        setOrders(ordersRes.data);
+      }
+      if (invRes && invRes.ok) {
+        setInventory(invRes.data);
+      }
+      setLoading(false);
+    }
     void load();
-  }, []);
+    return () => {
+      cancelled = true;
+    };
+  }, [canViewEnquiries, canViewOrders, canViewStock]);
 
-  async function handleMarkRead() {
-    const res = await markNotificationsReadFn();
-    if (res.ok) void load();
-  }
+  if (loading) return <AdminLoading label="Loading today's register…" />;
+  if (error) return <AdminAlert type="error" message={error} />;
 
-  if (loading) return <AdminLoading label="Loading business summary…" />;
-  if (error || !data) {
-    return <AdminAlert type="error" message={error || "Failed to load dashboard."} />;
-  }
+  // Real counts strictly from database records
+  const activeOrders = orders.filter((o) => o.status !== "Delivered" && o.status !== "Cancelled");
 
-  const activeOrders = orders.filter((o) => o.status !== "Delivered");
-  const lowStockItems = (inventory?.items ?? []).filter((item) => item.isLowStock);
-
-  const outstandingOrders = orders.filter(
-    (o) => o.payment_status !== "Paid" && o.total_paise - o.paid_paise > 0,
+  const ordersNeedingAttention = orders.filter(
+    (o) =>
+      o.status === "Pending" ||
+      o.status === "Request Received" ||
+      o.status === "Under Review" ||
+      o.status === "Price Confirmation Pending" ||
+      o.status === "Awaiting Customer Confirmation" ||
+      o.status === "Confirmed" ||
+      o.status === "Processing" ||
+      o.status === "Ready for Dispatch",
   );
-  const totalPaymentsToCollectPaise = outstandingOrders.reduce(
+
+  const pendingPaymentOrders = orders.filter(
+    (o) =>
+      o.status !== "Cancelled" &&
+      o.pricing_confirmed &&
+      o.payment_status !== "Paid" &&
+      o.total_paise - o.paid_paise > 0,
+  );
+  const pendingPaymentsTotalPaise = pendingPaymentOrders.reduce(
     (sum, o) => sum + Math.max(0, o.total_paise - o.paid_paise),
     0,
   );
 
-  const monthKey = currentMonthKey();
-  const thisMonthOrders = orders.filter(
-    (o) => String(o.created_at ?? "").slice(0, 7) === monthKey,
-  );
-  const thisMonthValuePaise = thisMonthOrders.reduce((sum, o) => sum + o.total_paise, 0);
-
-  const recentOrders = orders.slice(0, 5);
-
-  const summaryCards = [
-    {
-      label: "Customer Enquiries to Respond",
-      value: data.metrics.newEnquiries,
-      detail: `${data.metrics.totalEnquiries} total enquiries received`,
-      icon: ClipboardList,
-      alert: false,
-      onClick: () =>
-        onNavigate("enquiries", data.metrics.newEnquiries > 0 ? { enquiryStatus: "New" } : undefined),
-    },
-    {
-      label: "Orders Being Processed",
-      value: activeOrders.length,
-      detail: `${orders.length} total orders recorded`,
-      icon: ShoppingCart,
-      alert: false,
-      onClick: () => onNavigate("orders"),
-    },
-    {
-      label: "Items Running Low",
-      value: lowStockItems.length,
-      detail:
-        lowStockItems.length > 0
-          ? "Below your minimum stock level"
-          : `${inventory?.items.length ?? 0} stock items tracked`,
-      icon: Boxes,
-      alert: lowStockItems.length > 0,
-      onClick: () => onNavigate("inventory"),
-    },
-    {
-      label: "Deliveries to Send",
-      value: data.metrics.ordersAwaitingDispatch,
-      detail: "Orders waiting to be delivered",
-      icon: Truck,
-      alert: false,
-      onClick: () => onNavigate("dispatch"),
-    },
-    {
-      label: "Payments to Collect",
-      value: formatINR(totalPaymentsToCollectPaise),
-      detail:
-        outstandingOrders.length > 0
-          ? `${outstandingOrders.length} ${outstandingOrders.length === 1 ? "order" : "orders"} with balance pending`
-          : "All recorded orders paid",
-      icon: IndianRupee,
-      alert: false,
-      onClick: () => onNavigate("money"),
-    },
-    {
-      label: "Orders Placed This Month",
-      value: formatINR(thisMonthValuePaise),
-      detail: `${thisMonthOrders.length} ${thisMonthOrders.length === 1 ? "order" : "orders"} in ${currentMonthLabel()}`,
-      icon: TrendingUp,
-      alert: false,
-      onClick: () => onNavigate("reports"),
-    },
-  ];
+  const stockItems = inventory?.items ?? [];
+  const lowStockCount = stockItems.filter((item) => item.isLowStock).length;
 
   const hasAttentionItems =
-    lowStockItems.length > 0 ||
-    outstandingOrders.length > 0 ||
-    data.pendingFollowUps.length > 0 ||
-    data.unreadNotifications > 0;
+    newEnquiries.length > 0 ||
+    ordersNeedingAttention.length > 0 ||
+    pendingPaymentOrders.length > 0;
+
+  const pendingPaymentsDisplay = formatDashboardINR(pendingPaymentsTotalPaise);
 
   return (
-    <div className="space-y-8">
-      {/* Quick Owner Actions */}
-      <div className="flex flex-wrap items-center justify-between gap-4">
-        <p className="text-sm text-muted-foreground">
-          Live business overview — click any number or row to open full details.
-        </p>
-        <div className="flex flex-wrap items-center gap-2.5">
+    <div className="space-y-12">
+      {/* 1. Four Essential Summary Items */}
+      <section aria-label="Today's summary">
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
+          {/* New Enquiries */}
           <button
             type="button"
-            onClick={() => onNavigate("quotations")}
-            className={adminBtnPrimary}
+            disabled={!canViewEnquiries}
+            onClick={() =>
+              onNavigate("enquiries", newEnquiriesTotal > 0 ? { enquiryStatus: "New" } : undefined)
+            }
+            className="min-w-0 overflow-hidden rounded-xl border border-border bg-card/70 p-5 text-left transition hover:border-primary/40 hover:bg-card disabled:opacity-60 cursor-pointer"
           >
-            <FileText className="h-4 w-4" /> New Price Offer
-          </button>
-          <button
-            type="button"
-            onClick={() => onNavigate("inventory")}
-            className={adminBtnSecondary}
-          >
-            <Boxes className="h-4 w-4" /> Update Stock
-          </button>
-        </div>
-      </div>
-
-      {/* 6 Core Business Questions (Clean 3x2 Grid) */}
-      <div className="grid gap-5 sm:grid-cols-2 xl:grid-cols-3">
-        {summaryCards.map((card) => {
-          const Icon = card.icon;
-          return (
-            <button
-              key={card.label}
-              type="button"
-              onClick={card.onClick}
-              className={`group rounded-2xl border bg-card p-6 text-left transition hover:border-primary/45 ${
-                card.alert ? "border-amber-500/45" : "border-border"
+            <p className="text-sm font-medium text-muted-foreground">New Enquiries</p>
+            <p
+              className={`mt-3 text-2xl sm:text-3xl font-semibold leading-tight tracking-tight tabular-nums ${
+                newEnquiriesTotal > 0 ? "text-primary" : "text-foreground"
               }`}
             >
-              <div className="flex items-center justify-between gap-3">
-                <span className="text-xs font-medium text-muted-foreground">{card.label}</span>
-                <span
-                  className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-xl transition ${
-                    card.alert
-                      ? "bg-amber-500/15 text-amber-300"
-                      : "bg-primary/12 text-primary group-hover:bg-primary/20"
-                  }`}
-                >
-                  <Icon className="h-4 w-4" />
-                </span>
-              </div>
-              <p className="mt-4 font-display text-3xl sm:text-4xl leading-none text-foreground tabular-nums">
-                {card.value}
-              </p>
-              <div className="mt-3 flex items-center justify-between text-xs text-muted-foreground">
-                <span className="truncate">{card.detail}</span>
-                <ArrowUpRight className="h-3.5 w-3.5 shrink-0 opacity-0 transition group-hover:opacity-100 group-hover:text-primary" />
-              </div>
-            </button>
-          );
-        })}
-      </div>
+              {newEnquiriesTotal}
+            </p>
+            <p className="mt-2 text-sm text-muted-foreground">
+              {newEnquiriesTotal > 0 ? "Waiting for reply" : "None waiting"}
+            </p>
+          </button>
 
-      {/* Urgent Warnings & Action Items */}
-      {hasAttentionItems && (
-        <section className="rounded-2xl border border-border bg-card p-6 space-y-5">
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <div>
-              <h2 className="text-sm font-semibold text-foreground">Needs Your Attention</h2>
-              <p className="mt-0.5 text-xs text-muted-foreground">
-                Stock shortages, pending customer payments, and follow-ups due
-              </p>
-            </div>
-            {data.unreadNotifications > 0 && (
-              <button
-                type="button"
-                onClick={handleMarkRead}
-                className="inline-flex items-center gap-1.5 text-xs font-medium text-primary hover:underline"
-              >
-                <CheckCheck className="h-3.5 w-3.5" /> Mark alerts read ({data.unreadNotifications})
-              </button>
-            )}
-          </div>
+          {/* Active Orders */}
+          <button
+            type="button"
+            disabled={!canViewOrders}
+            onClick={() => onNavigate("orders")}
+            className="min-w-0 overflow-hidden rounded-xl border border-border bg-card/70 p-5 text-left transition hover:border-primary/40 hover:bg-card disabled:opacity-60 cursor-pointer"
+          >
+            <p className="text-sm font-medium text-muted-foreground">Active Orders</p>
+            <p className="mt-3 text-2xl sm:text-3xl font-semibold leading-tight tracking-tight tabular-nums text-foreground">
+              {activeOrders.length}
+            </p>
+            <p className="mt-2 text-sm text-muted-foreground">
+              {ordersNeedingAttention.length > 0
+                ? `${ordersNeedingAttention.length} to confirm or send`
+                : "No active orders"}
+            </p>
+          </button>
 
-          <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
-            {/* Urgent Stock Shortages */}
-            {lowStockItems.length > 0 && (
-              <div className="rounded-xl border border-amber-500/35 bg-amber-500/10 p-4 space-y-2.5">
-                <div className="flex items-center justify-between">
-                  <p className="flex items-center gap-1.5 text-xs font-semibold text-amber-300">
-                    <AlertTriangle className="h-3.5 w-3.5" /> Urgent Stock Shortages (
-                    {lowStockItems.length})
-                  </p>
-                  <button
-                    type="button"
-                    onClick={() => onNavigate("inventory")}
-                    className="text-[11px] font-medium text-amber-200 underline"
-                  >
-                    View Stock
-                  </button>
-                </div>
-                <ul className="space-y-1.5 text-xs">
-                  {lowStockItems.slice(0, 4).map((item) => (
-                    <li key={item.id}>
-                      <button
-                        type="button"
-                        onClick={() =>
-                          onNavigate("inventory", { stockItemName: item.product_name })
-                        }
-                        className="w-full rounded-lg px-2 py-1.5 text-left text-amber-100/95 transition hover:bg-amber-500/15"
-                      >
-                        <strong>{item.product_name}</strong> ({item.warehouse}) — {item.quantity}{" "}
-                        {item.unit} available (min {item.reorderLevel})
-                      </button>
-                    </li>
-                  ))}
-                </ul>
-              </div>
-            )}
+          {/* Pending Payments */}
+          <button
+            type="button"
+            disabled={!canViewOrders}
+            onClick={() => onNavigate("money")}
+            title={formatINR(pendingPaymentsTotalPaise)}
+            className="min-w-0 overflow-hidden rounded-xl border border-border bg-card/70 p-5 text-left transition hover:border-primary/40 hover:bg-card disabled:opacity-60 cursor-pointer"
+          >
+            <p className="text-sm font-medium text-muted-foreground">Pending Payments</p>
+            <p
+              className={`mt-3 break-words font-semibold leading-tight tracking-tight tabular-nums ${currencySizeClass(pendingPaymentsDisplay)} ${
+                pendingPaymentsTotalPaise > 0 ? "text-primary" : "text-foreground"
+              }`}
+            >
+              {pendingPaymentsDisplay}
+            </p>
+            <p className="mt-2 text-sm text-muted-foreground">
+              {pendingPaymentOrders.length > 0
+                ? `${pendingPaymentOrders.length} ${pendingPaymentOrders.length === 1 ? "order" : "orders"} unpaid`
+                : "All orders paid"}
+            </p>
+          </button>
 
-            {/* Customers with Pending Payments */}
-            {outstandingOrders.length > 0 && (
-              <div className="rounded-xl border border-border bg-background/50 p-4 space-y-2.5">
-                <div className="flex items-center justify-between">
-                  <p className="flex items-center gap-1.5 text-xs font-semibold text-foreground">
-                    <IndianRupee className="h-3.5 w-3.5 text-primary" /> Payments Pending (
-                    {outstandingOrders.length})
-                  </p>
-                  <button
-                    type="button"
-                    onClick={() => onNavigate("money")}
-                    className="text-[11px] font-medium text-primary hover:underline"
-                  >
-                    Open Money
-                  </button>
-                </div>
-                <ul className="space-y-1.5 text-xs">
-                  {outstandingOrders.slice(0, 4).map((o) => (
-                    <li key={o.id}>
-                      <button
-                        type="button"
-                        onClick={() => onNavigate("money", { orderId: o.id })}
-                        className="flex w-full items-center justify-between gap-2 rounded-lg px-2 py-1.5 text-left transition hover:bg-white/[0.04]"
-                      >
-                        <span className="truncate">
-                          <strong className="text-foreground">{o.customer_name}</strong>{" "}
-                          <span className="text-muted-foreground">({o.order_number})</span>
-                        </span>
-                        <span className="shrink-0 font-semibold tabular-nums text-primary">
-                          {formatINR(o.total_paise - o.paid_paise)}
-                        </span>
-                      </button>
-                    </li>
-                  ))}
-                </ul>
-              </div>
-            )}
+          {/* Available Stock */}
+          <button
+            type="button"
+            disabled={!canViewStock}
+            onClick={() => onNavigate("inventory")}
+            className="min-w-0 overflow-hidden rounded-xl border border-border bg-card/70 p-5 text-left transition hover:border-primary/40 hover:bg-card disabled:opacity-60 cursor-pointer"
+          >
+            <p className="text-sm font-medium text-muted-foreground">Available Stock</p>
+            <p className="mt-3 text-2xl sm:text-3xl font-semibold leading-tight tracking-tight tabular-nums text-foreground">
+              {stockItems.length} {stockItems.length === 1 ? "item" : "items"}
+            </p>
+            <p
+              className={`mt-2 text-sm ${
+                lowStockCount > 0 ? "text-amber-300 font-medium" : "text-muted-foreground"
+              }`}
+            >
+              {lowStockCount > 0
+                ? `${lowStockCount} running low`
+                : stockItems.length > 0
+                  ? "Stock levels okay"
+                  : "No stock recorded"}
+            </p>
+          </button>
+        </div>
+      </section>
 
-            {/* Follow-ups or New Alerts */}
-            {(data.pendingFollowUps.length > 0 || data.unreadNotifications > 0) && (
-              <div className="rounded-xl border border-border bg-background/50 p-4 space-y-3">
-                {data.pendingFollowUps.length > 0 && (
-                  <div className="space-y-2">
-                    <div className="flex items-center justify-between">
-                      <p className="flex items-center gap-1.5 text-xs font-semibold text-foreground">
-                        <CalendarClock className="h-3.5 w-3.5 text-primary" /> Follow-Ups Due (
-                        {data.pendingFollowUps.length})
-                      </p>
-                      <button
-                        type="button"
-                        onClick={() => onNavigate("enquiries")}
-                        className="text-[11px] font-medium text-primary hover:underline"
-                      >
-                        Open
-                      </button>
-                    </div>
-                    <ul className="space-y-1.5 text-xs">
-                      {data.pendingFollowUps.slice(0, 3).map((f) => (
-                        <li key={f.id} className="px-1">
-                          <p className="font-medium text-foreground">{f.company_name}</p>
-                          <p className="text-muted-foreground">
-                            {f.summary} · Due {formatDateIN(f.scheduled_at)}
-                          </p>
-                        </li>
-                      ))}
-                    </ul>
-                  </div>
-                )}
-
-                {data.unreadNotifications > 0 && (
-                  <div className="space-y-2">
-                    <p className="flex items-center gap-1.5 text-xs font-semibold text-primary">
-                      <Bell className="h-3.5 w-3.5" /> Recent Alerts ({data.unreadNotifications})
-                    </p>
-                    <ul className="space-y-1.5 text-xs">
-                      {data.notifications
-                        .filter((n) => !n.is_read)
-                        .slice(0, 3)
-                        .map((n) => (
-                          <li key={n.id} className="px-1">
-                            <p className="font-medium text-foreground">{n.title}</p>
-                            <p className="text-muted-foreground">{n.body}</p>
-                          </li>
-                        ))}
-                    </ul>
-                  </div>
-                )}
-              </div>
-            )}
-          </div>
-        </section>
-      )}
-
-      {/* Actionable Recent Customer Activity Tables */}
-      <div className="grid gap-6 lg:grid-cols-2">
-        {/* Recent Customer Enquiries */}
-        <section className="overflow-hidden rounded-2xl border border-border bg-card">
-          <div className="flex items-center justify-between border-b border-border px-6 py-4">
-            <div>
-              <h2 className="text-sm font-semibold text-foreground">Recent Customer Enquiries</h2>
-              <p className="mt-0.5 text-xs text-muted-foreground">
-                Click any enquiry to view details and respond
-              </p>
-            </div>
+      {/* 2. Four Essential Actions */}
+      <section aria-label="Essential actions">
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
+          {canViewEnquiries && (
             <button
               type="button"
               onClick={() => onNavigate("enquiries")}
-              className="text-xs font-medium text-primary hover:underline"
+              className="rounded-xl bg-primary px-5 py-3.5 text-center text-base font-semibold text-primary-foreground transition hover:brightness-105 cursor-pointer"
             >
-              View all
+              View Enquiries
             </button>
-          </div>
-
-          {data.recentEnquiries.length === 0 ? (
-            <p className="px-6 py-12 text-center text-sm text-muted-foreground">
-              No customer enquiries received yet.
-            </p>
-          ) : (
-            <div className="overflow-x-auto">
-              <table className="w-full text-left text-sm">
-                <thead className="border-b border-border bg-background/40 text-[11px] font-medium uppercase tracking-wider text-muted-foreground">
-                  <tr>
-                    <th className="px-6 py-3">Customer</th>
-                    <th className="px-4 py-3">Product</th>
-                    <th className="px-6 py-3 text-right">Status</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-border">
-                  {data.recentEnquiries.slice(0, 5).map((e) => (
-                    <tr
-                      key={e.id}
-                      onClick={() => onNavigate("enquiries", { enquiryId: e.id })}
-                      className="cursor-pointer transition hover:bg-white/[0.03]"
-                    >
-                      <td className="px-6 py-3.5">
-                        <p className="font-medium text-foreground">
-                          {e.company_name || e.full_name}
-                        </p>
-                        <p className="text-xs text-muted-foreground">{e.enquiry_code}</p>
-                      </td>
-                      <td className="px-4 py-3.5">
-                        <p className="text-foreground">{e.product_name}</p>
-                        <p className="text-xs text-muted-foreground">
-                          {e.quantity} {e.unit}
-                        </p>
-                      </td>
-                      <td className="px-6 py-3.5 text-right">
-                        <StatusBadge status={e.status} />
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
           )}
-        </section>
-
-        {/* Recent Orders */}
-        <section className="overflow-hidden rounded-2xl border border-border bg-card">
-          <div className="flex items-center justify-between border-b border-border px-6 py-4">
-            <div>
-              <h2 className="text-sm font-semibold text-foreground">Recent Orders</h2>
-              <p className="mt-0.5 text-xs text-muted-foreground">
-                Click any order to view full progress &amp; payments
-              </p>
-            </div>
+          {canViewOrders && (
             <button
               type="button"
               onClick={() => onNavigate("orders")}
-              className="text-xs font-medium text-primary hover:underline"
+              className="rounded-xl border border-border bg-card px-5 py-3.5 text-center text-base font-medium text-foreground transition hover:border-primary/50 hover:bg-white/[0.04] cursor-pointer"
             >
-              View all
+              View Orders
             </button>
-          </div>
-
-          {recentOrders.length === 0 ? (
-            <p className="px-6 py-12 text-center text-sm text-muted-foreground">
-              No orders recorded yet.
-            </p>
-          ) : (
-            <div className="overflow-x-auto">
-              <table className="w-full text-left text-sm">
-                <thead className="border-b border-border bg-background/40 text-[11px] font-medium uppercase tracking-wider text-muted-foreground">
-                  <tr>
-                    <th className="px-6 py-3">Customer</th>
-                    <th className="px-4 py-3">Amount</th>
-                    <th className="px-6 py-3 text-right">Status</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-border">
-                  {recentOrders.map((o) => (
-                    <tr
-                      key={o.id}
-                      onClick={() => onNavigate("orders", { orderId: o.id })}
-                      className="cursor-pointer transition hover:bg-white/[0.03]"
-                    >
-                      <td className="px-6 py-3.5">
-                        <p className="font-medium text-foreground">{o.customer_name}</p>
-                        <p className="text-xs text-muted-foreground">
-                          {o.order_number} · {formatDateIN(o.created_at)}
-                        </p>
-                      </td>
-                      <td className="px-4 py-3.5">
-                        <p className="font-medium tabular-nums text-foreground">
-                          {formatINR(o.total_paise)}
-                        </p>
-                        <div className="mt-0.5">
-                          <StatusBadge status={o.payment_status} />
-                        </div>
-                      </td>
-                      <td className="px-6 py-3.5 text-right">
-                        <StatusBadge status={o.status} />
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
           )}
-        </section>
-      </div>
+          {canViewStock && (
+            <button
+              type="button"
+              onClick={() =>
+                onNavigate("inventory", {
+                  openForm: hasPermission(principal.permissions, "inventory.manage"),
+                })
+              }
+              className="rounded-xl border border-border bg-card px-5 py-3.5 text-center text-base font-medium text-foreground transition hover:border-primary/50 hover:bg-white/[0.04] cursor-pointer"
+            >
+              Update Stock
+            </button>
+          )}
+          {canViewOrders && (
+            <button
+              type="button"
+              onClick={() => onNavigate("money")}
+              className="rounded-xl border border-border bg-card px-5 py-3.5 text-center text-base font-medium text-foreground transition hover:border-primary/50 hover:bg-white/[0.04] cursor-pointer"
+            >
+              Record Payment
+            </button>
+          )}
+        </div>
+      </section>
+
+      {/* 3. Needs Attention */}
+      <section aria-labelledby="needs-attention-heading" className="space-y-4">
+        <h2
+          id="needs-attention-heading"
+          className="text-xl font-semibold tracking-tight text-foreground"
+        >
+          Needs Attention
+        </h2>
+
+        {!hasAttentionItems ? (
+          <div className="rounded-xl border border-border bg-card/50 px-6 py-10 text-center">
+            <p className="text-base text-muted-foreground">Everything is up to date.</p>
+          </div>
+        ) : (
+          <div className="divide-y divide-border/70 rounded-xl border border-border bg-card/60">
+            {/* New enquiries waiting for a response */}
+            {newEnquiries.slice(0, 5).map((enq) => (
+              <button
+                key={`enq-${enq.id}`}
+                type="button"
+                onClick={() => onNavigate("enquiries", { enquiryId: enq.id })}
+                className="flex w-full flex-col gap-1 px-5 py-4 text-left transition hover:bg-white/[0.03] sm:flex-row sm:items-center sm:justify-between sm:gap-4 cursor-pointer"
+              >
+                <div className="min-w-0">
+                  <p className="truncate text-base font-medium text-foreground">
+                    {enq.company_name || enq.full_name}
+                  </p>
+                  <p className="mt-0.5 text-sm text-muted-foreground">
+                    New enquiry · {enq.product_name} ({enq.quantity} {enq.unit}) ·{" "}
+                    {formatDateIN(enq.created_at)}
+                  </p>
+                </div>
+                <span className="shrink-0 text-sm font-medium text-primary">Respond</span>
+              </button>
+            ))}
+
+            {newEnquiriesTotal > 5 && (
+              <button
+                type="button"
+                onClick={() => onNavigate("enquiries", { enquiryStatus: "New" })}
+                className="block w-full px-5 py-3 text-left text-sm font-medium text-primary transition hover:bg-white/[0.025] cursor-pointer"
+              >
+                View all {newEnquiriesTotal} new enquiries
+              </button>
+            )}
+
+            {/* Orders waiting for confirmation or dispatch */}
+            {ordersNeedingAttention.slice(0, 5).map((ord) => (
+              <button
+                key={`ord-${ord.id}`}
+                type="button"
+                onClick={() => onNavigate("orders", { orderId: ord.id })}
+                className="flex w-full flex-col gap-1 px-5 py-4 text-left transition hover:bg-white/[0.03] sm:flex-row sm:items-center sm:justify-between sm:gap-4 cursor-pointer"
+              >
+                <div className="min-w-0">
+                  <p className="truncate text-base font-medium text-foreground">
+                    {ord.customer_name}{" "}
+                    <span className="font-normal text-muted-foreground">· {ord.order_number}</span>
+                  </p>
+                  <p className="mt-0.5 text-sm text-muted-foreground">
+                    {orderAttentionReason(ord)}
+                  </p>
+                </div>
+                <span className="shrink-0 text-sm font-medium text-primary">Open order</span>
+              </button>
+            ))}
+
+            {ordersNeedingAttention.length > 5 && (
+              <button
+                type="button"
+                onClick={() => onNavigate("orders")}
+                className="block w-full px-5 py-3 text-left text-sm font-medium text-primary transition hover:bg-white/[0.025] cursor-pointer"
+              >
+                View all {ordersNeedingAttention.length} pending orders
+              </button>
+            )}
+
+            {/* Payments that are pending */}
+            {pendingPaymentOrders.slice(0, 5).map((ord) => {
+              const duePaise = Math.max(0, ord.total_paise - ord.paid_paise);
+              return (
+                <button
+                  key={`pay-${ord.id}`}
+                  type="button"
+                  onClick={() => onNavigate("money", { orderId: ord.id })}
+                  className="flex w-full flex-col gap-1 px-5 py-4 text-left transition hover:bg-white/[0.03] sm:flex-row sm:items-center sm:justify-between sm:gap-4 cursor-pointer"
+                >
+                  <div className="min-w-0">
+                    <p className="truncate text-base font-medium text-foreground">
+                      {ord.customer_name}{" "}
+                      <span className="font-normal text-muted-foreground">· {ord.order_number}</span>
+                    </p>
+                    <p className="mt-0.5 text-sm text-muted-foreground">
+                      {ord.payment_status === "Partial"
+                        ? "Partially paid · Balance pending"
+                        : "Payment pending"}
+                    </p>
+                  </div>
+                  <span className="shrink-0 text-base font-semibold tabular-nums text-primary">
+                    {formatINR(duePaise)}
+                  </span>
+                </button>
+              );
+            })}
+
+            {pendingPaymentOrders.length > 5 && (
+              <button
+                type="button"
+                onClick={() => onNavigate("money")}
+                className="block w-full px-5 py-3 text-left text-sm font-medium text-primary transition hover:bg-white/[0.025] cursor-pointer"
+              >
+                View all {pendingPaymentOrders.length} pending payments
+              </button>
+            )}
+          </div>
+        )}
+      </section>
     </div>
   );
 }

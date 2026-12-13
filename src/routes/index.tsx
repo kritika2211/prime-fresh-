@@ -1,15 +1,28 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { fetchPublicSite } from "@backend/routes/public.routes";
 import type { ProductDetail } from "@backend/models/types";
+import {
+  DEFAULT_PRICING_LOGISTICS,
+  type PricingLogisticsConfig,
+  type PublicStockSnapshot,
+} from "@backend/models/pricing";
 import { HomePage } from "@frontend/pages/HomePage";
 
 export const Route = createFileRoute("/")({
   loader: async () => {
     try {
       const site = await fetchPublicSite();
-      return { products: site.products };
+      return {
+        products: site.products,
+        pricingLogistics: site.pricingLogistics ?? DEFAULT_PRICING_LOGISTICS,
+        stockAvailability: site.stockAvailability ?? ([] as PublicStockSnapshot[]),
+      };
     } catch {
-      return { products: [] as ProductDetail[] };
+      return {
+        products: [] as ProductDetail[],
+        pricingLogistics: DEFAULT_PRICING_LOGISTICS as PricingLogisticsConfig,
+        stockAvailability: [] as PublicStockSnapshot[],
+      };
     }
   },
   head: () => ({
@@ -37,6 +50,12 @@ export const Route = createFileRoute("/")({
 });
 
 function IndexRoute() {
-  const { products } = Route.useLoaderData();
-  return <HomePage initialProducts={products} />;
+  const { products, pricingLogistics, stockAvailability } = Route.useLoaderData();
+  return (
+    <HomePage
+      initialProducts={products}
+      initialPricingLogistics={pricingLogistics}
+      initialStockAvailability={stockAvailability}
+    />
+  );
 }

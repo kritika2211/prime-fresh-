@@ -371,13 +371,41 @@ export async function deletePurchase(actor: StaffPrincipal, id: string) {
   const sb = getSupabaseAdmin();
   const { data: row, error: fetchErr } = await sb
     .from("purchases")
-    .select("id, paid_paise, purchase_number")
+    .select("id, paid_paise, purchase_number, warehouse, stock_updated")
     .eq("id", id)
     .single();
   if (fetchErr || !row) throw new Error("Purchase not found.");
   if (Number(row.paid_paise ?? 0) > 0) {
     throw new Error("Cannot delete a purchase that already has payments recorded.");
   }
+
+  // Safely reverse stock receipts if this purchase added to stock
+  if (row.stock_updated) {
+    const { data: items } = await sb
+      .from("purchase_items")
+      .select("item_name, item_type, quantity, unit")
+      .eq("purchase_id", id);
+    const wh = String(row.warehouse || "Jaipur Main Mill");
+    for (const item of (items ?? []) as Record<string, unknown>[]) {
+      const qty = Number(item["quantity"] ?? 0);
+      if (!(qty > 0)) continue;
+      try {
+        await sbRecordStockMovement(actor, {
+          warehouse: wh,
+          productName: String(item["item_name"]),
+          itemType: String(item["item_type"] ?? "product") as "product" | "packaging",
+          unit: String(item["unit"] ?? "kg"),
+          movementType: "adjustment",
+          quantityDelta: -Math.abs(qty),
+          reference: String(row.purchase_number),
+          notes: `Reversed deleted purchase ${row.purchase_number}`,
+        });
+      } catch {
+        // Do not block deletion if stock was already consumed in production
+      }
+    }
+  }
+
   const { error } = await sb.from("purchases").delete().eq("id", id);
   if (error) throw new Error(error.message);
   await sbRecordAuditLog(actor, "delete_purchase", "purchase", id, {

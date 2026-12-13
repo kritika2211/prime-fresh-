@@ -125,3 +125,92 @@
 @utility animate-rise { animation: rise .9s cubic-bezier(.2,.7,.2,1) both; }
 @keyframes oil-splash { 0%,100% { transform: scale(1.12) translate(-1.8%,1%) } 50% { transform: scale(1.22) translate(1.8%,-1.5%) } }
 @utility animate-oil-splash { will-change: transform; animation: oil-splash 8s ease-in-out -2s infinite; }
+
+/*
+ * Scoped Admin Precision Theme (.admin-shell)
+ * Strictly isolated to /admin so the public website UI/UX remains 100% untouched.
+ */
+.admin-shell {
+  --font-display: var(--font-sans);
+  --background: oklch(11.5% 0.008 55);
+  --foreground: oklch(96% 0.01 85);
+  --card: oklch(15.2% 0.01 55);
+  --card-foreground: oklch(96% 0.01 85);
+  --popover: oklch(16% 0.011 55);
+  --popover-foreground: oklch(96% 0.01 85);
+  --secondary: oklch(20% 0.012 55);
+  --secondary-foreground: oklch(94% 0.012 85);
+  --muted: oklch(18.5% 0.011 55);
+  --muted-foreground: oklch(70% 0.018 78);
+  --accent: oklch(23% 0.022 65);
+  --border: oklch(96% 0.012 85 / 0.09);
+  --input: oklch(96% 0.012 85 / 0.14);
+  --sidebar: oklch(13.2% 0.009 55);
+  --sidebar-border: oklch(96% 0.012 85 / 0.08);
+  color: var(--foreground);
+  background-color: var(--background);
+  background-image: radial-gradient(
+    900px 340px at 55% -120px,
+    oklch(80% 0.145 78 / 0.055),
+    transparent 70%
+  );
+  font-feature-settings: "cv02", "cv03", "cv04", "cv11";
+}
+
+.admin-shell .brand-serif {
+  font-family: "Instrument Serif", ui-serif, Georgia, serif;
+}
+
+.admin-shell .admin-card {
+  background-color: var(--card);
+  border: 1px solid var(--border);
+  box-shadow: inset 0 1px 0 oklch(100% 0 0 / 0.04);
+}
+
+.admin-shell .admin-card-interactive {
+  background-color: var(--card);
+  border: 1px solid var(--border);
+  box-shadow: inset 0 1px 0 oklch(100% 0 0 / 0.04);
+  transition: border-color 160ms ease, background-color 160ms ease, transform 160ms ease, box-shadow 160ms ease;
+}
+
+.admin-shell .admin-card-interactive:hover {
+  background-color: oklch(16.8% 0.012 58);
+  border-color: oklch(80% 0.145 78 / 0.35);
+  box-shadow:
+    inset 0 1px 0 oklch(100% 0 0 / 0.06),
+    0 8px 24px -12px oklch(0% 0 0 / 0.65);
+}
+
+@keyframes admin-fade {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+.admin-shell .admin-view-enter {
+  animation: admin-fade 180ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
+}
+
+.admin-shell ::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+.admin-shell ::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.admin-shell ::-webkit-scrollbar-thumb {
+  background: oklch(95% 0.015 85 / 0.12);
+  border-radius: 9999px;
+}
+
+.admin-shell ::-webkit-scrollbar-thumb:hover {
+  background: oklch(95% 0.015 85 / 0.22);
+}

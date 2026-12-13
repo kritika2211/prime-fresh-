@@ -1,8 +1,20 @@
 import { requireStaff } from "@backend/middlewares/auth.middleware";
 import * as store from "@backend/services/b2b-store.server";
 import * as factorySvc from "@backend/services/factory-accounting.server";
+import * as pricingSvc from "@backend/services/pricing-logistics.server";
+import type { PricingLogisticsConfig } from "@backend/models/pricing";
 
 export const factoryController = {
+  // Pricing, Packaging Rates, Transportation & Delivery Rules
+  getPricingLogistics: async () => {
+    await requireStaff("products.view");
+    return pricingSvc.getPricingLogisticsConfig();
+  },
+  savePricingLogistics: async (config: PricingLogisticsConfig) => {
+    const actor = await requireStaff("products.manage");
+    return pricingSvc.savePricingLogisticsConfig(actor, config);
+  },
+
   // Catalog, Categories & Packaging
   listCatalog: async () => {
     await requireStaff("products.view");

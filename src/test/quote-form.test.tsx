@@ -10,27 +10,54 @@ vi.mock("@backend/routes/public.routes", () => ({
   submitPublicRfq: submitMock,
 }));
 
+vi.mock("@backend/routes/customer.routes", () => ({
+  getCustomerAuthStateFn: vi.fn(async () => ({ authenticated: false, customer: null })),
+  syncCustomerCartFn: vi.fn(async () => ({ ok: true, data: { synced: true } })),
+  submitPublicBulkOrderFn: vi.fn(),
+  fetchMyOrdersFn: vi.fn(async () => ({ ok: true, data: [] })),
+  fetchMyAddressesFn: vi.fn(async () => ({ ok: true, data: [] })),
+  confirmMyOrderFn: vi.fn(),
+  customerSignInFn: vi.fn(),
+  customerSignUpFn: vi.fn(),
+  customerSignOutFn: vi.fn(),
+}));
+
 import { HomePage } from "@frontend/pages/HomePage";
 
-function fillValidQuoteForm() {
-  fireEvent.change(screen.getByLabelText("Name"), { target: { value: "Rajesh Sharma" } });
-  fireEvent.change(screen.getByLabelText("Company"), { target: { value: "Jaipur Agro Foods" } });
-  fireEvent.change(screen.getByLabelText("Business email"), {
+function fillValidBulkQuoteForm() {
+  fireEvent.change(screen.getByLabelText("Company name"), {
+    target: { value: "Jaipur Agro Foods" },
+  });
+  fireEvent.change(screen.getByLabelText("Contact person"), {
+    target: { value: "Rajesh Sharma" },
+  });
+  fireEvent.change(screen.getByLabelText("Mobile number"), {
+    target: { value: "+91 98765 43210" },
+  });
+  fireEvent.change(screen.getByLabelText("Email"), {
     target: { value: "rajesh@jaipuragro.in" },
   });
-  fireEvent.change(screen.getByLabelText("Phone"), { target: { value: "+91 98765 43210" } });
+  fireEvent.change(screen.getByLabelText("Product required"), {
+    target: { value: "Groundnut Oil" },
+  });
   fireEvent.change(screen.getByLabelText("Quantity"), { target: { value: "500 litres" } });
-  fireEvent.change(screen.getByLabelText("Additional requirements (optional)"), {
-    target: { value: "15 kg tins preferred" },
+  fireEvent.change(screen.getByLabelText("Packaging preference"), {
+    target: { value: "15L sealed tins" },
+  });
+  fireEvent.change(screen.getByLabelText("Delivery location"), {
+    target: { value: "Sitapura, Jaipur, Rajasthan" },
+  });
+  fireEvent.change(screen.getByLabelText("Additional requirements"), {
+    target: { value: "Private label printing preferred" },
   });
 }
 
-describe("Public Request a Quote form", () => {
+describe("Ordering in Bulk? — Public Bulk Quote form", () => {
   beforeEach(() => {
     submitMock.mockReset();
   });
 
-  it("disables submit with 'Sending...', submits once, shows success message, and clears all fields", async () => {
+  it("renders immediately below the product catalogue with supporting copy, disables submit with 'Sending...', submits once, shows success message, and clears all fields", async () => {
     let resolveRequest!: (value: unknown) => void;
     submitMock.mockImplementation(
       () =>
@@ -39,15 +66,45 @@ describe("Public Request a Quote form", () => {
         }),
     );
 
-    render(<HomePage />);
-    fillValidQuoteForm();
+    const { container } = render(<HomePage />);
 
-    const submitBtn = screen.getByRole("button", { name: "Request a Quote" });
+    // Verify Ordering in Bulk? section is placed immediately after #catalog
+    const catalogSection = container.querySelector("section#catalog");
+    const bulkSection = container.querySelector("section#quote");
+    expect(catalogSection).toBeTruthy();
+    expect(bulkSection).toBeTruthy();
+    expect(catalogSection?.nextElementSibling).toBe(bulkSection);
+
+    expect(
+      screen.getByText(
+        /Need larger quantities, customised packaging or special business pricing\? Request a customised quotation from our team\./i,
+      ),
+    ).toBeInTheDocument();
+
+    fillValidBulkQuoteForm();
+
+    const submitBtn = screen.getByRole("button", { name: "Request a Bulk Quote" });
     fireEvent.click(submitBtn);
     // Attempt rapid double-click while in flight
     fireEvent.click(submitBtn);
 
     expect(submitMock).toHaveBeenCalledTimes(1);
+    expect(submitMock).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({
+          companyName: "Jaipur Agro Foods",
+          fullName: "Rajesh Sharma",
+          phone: "+91 98765 43210",
+          email: "rajesh@jaipuragro.in",
+          productName: "Groundnut Oil",
+          quantity: 500,
+          unit: "litres",
+          packagingPreference: "15L sealed tins",
+          deliveryLocation: "Sitapura, Jaipur, Rajasthan",
+          requirements: "Private label printing preferred",
+        }),
+      }),
+    );
     expect(screen.getByRole("button", { name: "Sending..." })).toBeDisabled();
 
     await act(async () => {
@@ -68,19 +125,21 @@ describe("Public Request a Quote form", () => {
       ).toBeInTheDocument();
     });
 
-    // All user-editable inputs & textarea must be cleared
-    expect((screen.getByLabelText("Name") as HTMLInputElement).value).toBe("");
-    expect((screen.getByLabelText("Company") as HTMLInputElement).value).toBe("");
-    expect((screen.getByLabelText("Business email") as HTMLInputElement).value).toBe("");
-    expect((screen.getByLabelText("Phone") as HTMLInputElement).value).toBe("");
+    // All user-editable inputs & textarea must be cleared back to default
+    expect((screen.getByLabelText("Company name") as HTMLInputElement).value).toBe("");
+    expect((screen.getByLabelText("Contact person") as HTMLInputElement).value).toBe("");
+    expect((screen.getByLabelText("Mobile number") as HTMLInputElement).value).toBe("");
+    expect((screen.getByLabelText("Email") as HTMLInputElement).value).toBe("");
+    expect((screen.getByLabelText("Product required") as HTMLSelectElement).value).toBe(
+      "Yellow Mustard Oil",
+    );
     expect((screen.getByLabelText("Quantity") as HTMLInputElement).value).toBe("");
-    expect(
-      (screen.getByLabelText("Additional requirements (optional)") as HTMLTextAreaElement).value,
-    ).toBe("");
-    // Read-only product stays at default
-    expect((screen.getByLabelText("Product") as HTMLInputElement).value).toBe("Yellow Mustard Oil");
-    // Button re-enabled
-    expect(screen.getByRole("button", { name: "Request a Quote" })).not.toBeDisabled();
+    expect((screen.getByLabelText("Packaging preference") as HTMLInputElement).value).toBe("");
+    expect((screen.getByLabelText("Delivery location") as HTMLInputElement).value).toBe("");
+    expect((screen.getByLabelText("Additional requirements") as HTMLTextAreaElement).value).toBe(
+      "",
+    );
+    expect(screen.getByRole("button", { name: "Request a Bulk Quote" })).not.toBeDisabled();
   });
 
   it("shows clear error and preserves all entered fields when submission fails", async () => {
@@ -90,9 +149,9 @@ describe("Public Request a Quote form", () => {
     });
 
     render(<HomePage />);
-    fillValidQuoteForm();
+    fillValidBulkQuoteForm();
 
-    fireEvent.click(screen.getByRole("button", { name: "Request a Quote" }));
+    fireEvent.click(screen.getByRole("button", { name: "Request a Bulk Quote" }));
 
     await waitFor(() => {
       expect(screen.getByRole("alert")).toHaveTextContent(
@@ -101,16 +160,21 @@ describe("Public Request a Quote form", () => {
     });
 
     // Every entered value must remain intact so customer can retry
-    expect((screen.getByLabelText("Name") as HTMLInputElement).value).toBe("Rajesh Sharma");
-    expect((screen.getByLabelText("Company") as HTMLInputElement).value).toBe("Jaipur Agro Foods");
-    expect((screen.getByLabelText("Business email") as HTMLInputElement).value).toBe(
+    expect((screen.getByLabelText("Company name") as HTMLInputElement).value).toBe(
+      "Jaipur Agro Foods",
+    );
+    expect((screen.getByLabelText("Contact person") as HTMLInputElement).value).toBe(
+      "Rajesh Sharma",
+    );
+    expect((screen.getByLabelText("Email") as HTMLInputElement).value).toBe(
       "rajesh@jaipuragro.in",
     );
-    expect((screen.getByLabelText("Phone") as HTMLInputElement).value).toBe("+91 98765 43210");
-    expect((screen.getByLabelText("Quantity") as HTMLInputElement).value).toBe("500 litres");
-    expect(
-      (screen.getByLabelText("Additional requirements (optional)") as HTMLTextAreaElement).value,
-    ).toBe("15 kg tins preferred");
+    expect((screen.getByLabelText("Mobile number") as HTMLInputElement).value).toBe(
+      "+91 98765 43210",
+    );
+    expect((screen.getByLabelText("Delivery location") as HTMLInputElement).value).toBe(
+      "Sitapura, Jaipur, Rajasthan",
+    );
 
     const firstRequestId = submitMock.mock.calls[0]?.[0]?.data?.requestId;
 
@@ -122,7 +186,7 @@ describe("Public Request a Quote form", () => {
       duplicate: false,
       emailNotified: false,
     });
-    fireEvent.click(screen.getByRole("button", { name: "Request a Quote" }));
+    fireEvent.click(screen.getByRole("button", { name: "Request a Bulk Quote" }));
 
     await waitFor(() => {
       expect(
@@ -132,12 +196,12 @@ describe("Public Request a Quote form", () => {
       ).toBeInTheDocument();
     });
     expect(submitMock.mock.calls[1]?.[0]?.data?.requestId).toBe(firstRequestId);
-    expect((screen.getByLabelText("Name") as HTMLInputElement).value).toBe("");
+    expect((screen.getByLabelText("Contact person") as HTMLInputElement).value).toBe("");
   });
 
   it("blocks invalid form submissions without calling backend", () => {
     render(<HomePage />);
-    fireEvent.click(screen.getByRole("button", { name: "Request a Quote" }));
+    fireEvent.click(screen.getByRole("button", { name: "Request a Bulk Quote" }));
     expect(submitMock).not.toHaveBeenCalled();
     expect(screen.getByText("Enter your name.")).toBeInTheDocument();
   });

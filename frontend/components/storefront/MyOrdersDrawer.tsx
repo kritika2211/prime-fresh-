@@ -1,0 +1,1366 @@
+import { useEffect, useState, type FormEvent } from "react";
+import {
+  CheckCircle2,
+  ExternalLink,
+  KeyRound,
+  Link2,
+  Lock,
+  LogOut,
+  MapPin,
+  MessageSquare,
+  Package,
+  Plus,
+  RefreshCw,
+  RotateCcw,
+  Send,
+  Trash2,
+  Truck,
+  User,
+  X,
+  XCircle,
+} from "lucide-react";
+import {
+  addMyOrderMessageFn,
+  confirmMyOrderFn,
+  customerSignInFn,
+  customerSignOutFn,
+  customerSignUpFn,
+  deleteMyAddressFn,
+  fetchMyAddressesFn,
+  fetchMyOrdersFn,
+  requestLinkGuestOrdersOtpFn,
+  respondMyOrderQuotationFn,
+  saveMyAddressFn,
+  updateMyProfileFn,
+  verifyAndLinkGuestOrdersFn,
+} from "@backend/routes/customer.routes";
+import type {
+  CustomerOrderRecord,
+  CustomerPrincipal,
+} from "@backend/services/customer-portal.server";
+import { formatDateIN, formatINR, type CustomerAddressRecord } from "@backend/models/types";
+import { INDIAN_STATES } from "@backend/models/pricing";
+import { formatQty } from "@frontend/services/cart";
+
+const btnGold =
+  "inline-flex items-center justify-center gap-2 rounded-lg bg-gold px-4 py-2 text-xs sm:text-sm font-medium text-primary-foreground shadow-gold transition hover:brightness-110 disabled:cursor-not-allowed disabled:opacity-60 cursor-pointer";
+const btnGhost =
+  "inline-flex items-center justify-center gap-1.5 rounded-lg border border-border px-3 py-1.5 text-xs font-medium text-foreground transition hover:border-primary hover:text-primary cursor-pointer";
+const fieldCls =
+  "mt-1.5 w-full rounded-lg border border-input bg-background px-3 py-2 text-sm text-foreground outline-none focus:border-primary";
+
+const STATUS_BADGE_MAP: Record<string, string> = {
+  "Request Received": "border-amber-500/35 bg-amber-500/10 text-amber-300",
+  "Under Review": "border-sky-500/35 bg-sky-500/10 text-sky-300",
+  "Price Confirmation Pending": "border-amber-500/35 bg-amber-500/10 text-amber-300",
+  "Awaiting Customer Confirmation": "border-primary/45 bg-primary/15 text-primary",
+  Pending: "border-amber-500/35 bg-amber-500/10 text-amber-300",
+  Confirmed: "border-emerald-500/35 bg-emerald-500/10 text-emerald-300",
+  Processing: "border-indigo-500/35 bg-indigo-500/10 text-indigo-300",
+  "Ready for Dispatch": "border-purple-500/35 bg-purple-500/10 text-purple-300",
+  Dispatched: "border-teal-500/35 bg-teal-500/10 text-teal-300",
+  Delivered: "border-emerald-500/45 bg-emerald-500/15 text-emerald-300",
+  Cancelled: "border-rose-500/35 bg-rose-500/10 text-rose-300",
+};
+
+const REV_BADGE: Record<string, string> = {
+  Sent: "border-primary/50 bg-primary/15 text-primary",
+  Accepted: "border-emerald-500/50 bg-emerald-500/15 text-emerald-400",
+  "Changes Requested": "border-amber-500/50 bg-amber-500/15 text-amber-400",
+  Rejected: "border-rose-500/50 bg-rose-500/15 text-rose-400",
+  Superseded: "border-border bg-muted/40 text-muted-foreground",
+};
+
+type BuyerTab = "orders" | "addresses" | "profile" | "link";
+
+export function MyOrdersDrawer({
+  open,
+  onClose,
+  customer,
+  onAuthChange,
+  onReorder,
+}: {
+  open: boolean;
+  onClose: () => void;
+  customer: CustomerPrincipal | null;
+  onAuthChange: (nextCustomer: CustomerPrincipal | null) => void;
+  onReorder?: (order: CustomerOrderRecord) => void;
+}) {
+  const [authMode, setAuthMode] = useState<"signin" | "signup">("signin");
+  const [activeTab, setActiveTab] = useState<BuyerTab>("orders");
+  const [orders, setOrders] = useState<CustomerOrderRecord[]>([]);
+  const [addresses, setAddresses] = useState<CustomerAddressRecord[]>([]);
+  const [loadingOrders, setLoadingOrders] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const [notice, setNotice] = useState("");
+
+  // Quotation response controls
+  const [changeOrderId, setChangeOrderId] = useState<string | null>(null);
+  const [changeMode, setChangeMode] = useState<"request_changes" | "reject">("request_changes");
+  const [changeNote, setChangeNote] = useState("");
+  const [messageDrafts, setMessageDrafts] = useState<Record<string, string>>({});
+
+  // Address form
+  const [showAddrForm, setShowAddrForm] = useState(false);
+  const [addrForm, setAddrForm] = useState({
+    id: "",
+    addressType: "shipping" as "billing" | "shipping",
+    line1: "",
+    line2: "",
+    city: "",
+    state: "",
+    postalCode: "",
+    isDefault: true,
+  });
+
+  // Profile form
+  const [profileForm, setProfileForm] = useState({
+    businessName: "",
+    contactPerson: "",
+    phone: "",
+    gstin: "",
+  });
+
+  // Guest order link OTP state
+  const [linkPhone, setLinkPhone] = useState("");
+  const [linkOtp, setLinkOtp] = useState("");
+  const [linkStage, setLinkStage] = useState<"phone" | "otp">("phone");
+  const [linkOtpMeta, setLinkOtpMeta] = useState<{
+    linkableCount: number;
+    maskedPhone: string;
+    deliveredViaProvider: boolean;
+    devPreviewOtp?: string | undefined;
+  } | null>(null);
+
+  async function loadDashboardData() {
+    setLoadingOrders(true);
+    setError("");
+    const [ordRes, addrRes] = await Promise.all([fetchMyOrdersFn(), fetchMyAddressesFn()]);
+    if (ordRes.ok) {
+      setOrders(ordRes.data);
+    } else {
+      setError(ordRes.message);
+    }
+    if (addrRes.ok) {
+      setAddresses(addrRes.data);
+    }
+    setLoadingOrders(false);
+  }
+
+  useEffect(() => {
+    if (open && customer) {
+      setProfileForm({
+        businessName: customer.businessName,
+        contactPerson: customer.contactPerson,
+        phone: customer.phone,
+        gstin: customer.gstin,
+      });
+      setLinkPhone((prev) => prev || customer.phone);
+      void loadDashboardData();
+    } else if (!customer) {
+      setOrders([]);
+      setAddresses([]);
+    }
+  }, [open, customer?.id]);
+
+  useEffect(() => {
+    if (!open) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") onClose();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [open, onClose]);
+
+  if (!open) return null;
+
+  async function handleSignIn(e: FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    setError("");
+    setNotice("");
+    const fd = new FormData(e.currentTarget);
+    setBusy(true);
+    const res = await customerSignInFn({
+      data: {
+        email: String(fd.get("email") ?? ""),
+        password: String(fd.get("password") ?? ""),
+      },
+    });
+    setBusy(false);
+    if (!res.ok) {
+      setError(res.message);
+      return;
+    }
+    onAuthChange(res.data);
+  }
+
+  async function handleSignUp(e: FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    setError("");
+    setNotice("");
+    const fd = new FormData(e.currentTarget);
+    setBusy(true);
+    const res = await customerSignUpFn({
+      data: {
+        businessName: String(fd.get("businessName") ?? ""),
+        contactPerson: String(fd.get("contactPerson") ?? ""),
+        phone: String(fd.get("phone") ?? ""),
+        email: String(fd.get("email") ?? ""),
+        gstin: String(fd.get("gstin") ?? ""),
+        password: String(fd.get("password") ?? ""),
+      },
+    });
+    setBusy(false);
+    if (!res.ok) {
+      setError(res.message);
+      return;
+    }
+    onAuthChange(res.data);
+  }
+
+  async function handleSignOut() {
+    setBusy(true);
+    await customerSignOutFn();
+    setBusy(false);
+    setOrders([]);
+    setAddresses([]);
+    onAuthChange(null);
+  }
+
+  async function handleLegacyConfirm(orderId: string) {
+    setBusy(true);
+    setError("");
+    setNotice("");
+    const res = await confirmMyOrderFn({ data: { orderId } });
+    setBusy(false);
+    if (!res.ok) {
+      setError(res.message);
+      return;
+    }
+    setNotice("Order confirmed! Our team will proceed with processing and dispatch.");
+    void loadDashboardData();
+  }
+
+  async function handleQuotationDecision(
+    order: CustomerOrderRecord,
+    versionNumber: number,
+    decision: "accept" | "request_changes" | "reject",
+    note = "",
+  ) {
+    setBusy(true);
+    setError("");
+    setNotice("");
+    const res = await respondMyOrderQuotationFn({
+      data: { orderId: order.id, versionNumber, decision, note },
+    });
+    setBusy(false);
+    if (!res.ok) {
+      setError(res.message);
+      return;
+    }
+    setChangeOrderId(null);
+    setChangeNote("");
+    setNotice(
+      decision === "accept"
+        ? `Quotation v${versionNumber} accepted! Order ${order.orderNumber} is now Confirmed.`
+        : decision === "request_changes"
+          ? `Change request submitted on Quotation v${versionNumber}.`
+          : `Order ${order.orderNumber} has been cancelled.`,
+    );
+    void loadDashboardData();
+  }
+
+  async function handleSendOrderMessage(orderId: string) {
+    const body = (messageDrafts[orderId] ?? "").trim();
+    if (!body) return;
+    setBusy(true);
+    setError("");
+    const res = await addMyOrderMessageFn({ data: { orderId, body } });
+    setBusy(false);
+    if (!res.ok) {
+      setError(res.message);
+      return;
+    }
+    setMessageDrafts((prev) => ({ ...prev, [orderId]: "" }));
+    void loadDashboardData();
+  }
+
+  async function handleSaveAddress(e: FormEvent) {
+    e.preventDefault();
+    setBusy(true);
+    setError("");
+    setNotice("");
+    const res = await saveMyAddressFn({
+      data: {
+        id: addrForm.id || undefined,
+        addressType: addrForm.addressType,
+        line1: addrForm.line1,
+        line2: addrForm.line2,
+        city: addrForm.city,
+        state: addrForm.state,
+        postalCode: addrForm.postalCode,
+        country: "India",
+        isDefault: addrForm.isDefault,
+      },
+    });
+    setBusy(false);
+    if (!res.ok) {
+      setError(res.message);
+      return;
+    }
+    setShowAddrForm(false);
+    setAddrForm({
+      id: "",
+      addressType: "shipping",
+      line1: "",
+      line2: "",
+      city: "",
+      state: "",
+      postalCode: "",
+      isDefault: true,
+    });
+    setNotice("Saved address updated.");
+    void loadDashboardData();
+  }
+
+  async function handleDeleteAddress(addressId: string) {
+    setBusy(true);
+    setError("");
+    const res = await deleteMyAddressFn({ data: { addressId } });
+    setBusy(false);
+    if (!res.ok) {
+      setError(res.message);
+      return;
+    }
+    setNotice("Address removed.");
+    void loadDashboardData();
+  }
+
+  async function handleUpdateProfile(e: FormEvent) {
+    e.preventDefault();
+    setBusy(true);
+    setError("");
+    setNotice("");
+    const res = await updateMyProfileFn({ data: profileForm });
+    setBusy(false);
+    if (!res.ok) {
+      setError(res.message);
+      return;
+    }
+    onAuthChange(res.data);
+    setNotice("Buyer profile saved.");
+  }
+
+  async function handleRequestLinkOtp(e: FormEvent) {
+    e.preventDefault();
+    setBusy(true);
+    setError("");
+    setNotice("");
+    const res = await requestLinkGuestOrdersOtpFn({ data: { phone: linkPhone.trim() } });
+    setBusy(false);
+    if (!res.ok) {
+      setError(res.message);
+      return;
+    }
+    setLinkOtpMeta({
+      linkableCount: res.data.linkableCount,
+      maskedPhone: res.data.maskedPhone,
+      deliveredViaProvider: res.data.deliveredViaProvider,
+      devPreviewOtp: res.data.devPreviewOtp,
+    });
+    setLinkStage("otp");
+    setLinkOtp("");
+  }
+
+  async function handleVerifyLinkOtp(e: FormEvent) {
+    e.preventDefault();
+    setBusy(true);
+    setError("");
+    setNotice("");
+    const res = await verifyAndLinkGuestOrdersFn({
+      data: { phone: linkPhone.trim(), otp: linkOtp.trim() },
+    });
+    setBusy(false);
+    if (!res.ok) {
+      setError(res.message);
+      return;
+    }
+    setLinkStage("phone");
+    setLinkOtp("");
+    setLinkOtpMeta(null);
+    setNotice(
+      `Linked ${res.data.linkedOrderCount} guest order(s) (${res.data.linkedOrderNumbers.join(", ")}) to your account!`,
+    );
+    setActiveTab("orders");
+    void loadDashboardData();
+  }
+
+  return (
+    <div
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="my-orders-title"
+      className="fixed inset-0 z-50 flex justify-end"
+    >
+      <div
+        className="fixed inset-0 bg-background/75 backdrop-blur-sm"
+        onClick={onClose}
+        aria-hidden="true"
+      />
+
+      <aside className="relative z-10 flex h-full w-full max-w-2xl flex-col border-l border-border bg-card shadow-2xl">
+        {/* Header */}
+        <div className="flex items-center justify-between border-b border-border px-6 py-4">
+          <div>
+            <p className="eyebrow">Optional Buyer Account</p>
+            <h2 id="my-orders-title" className="font-display text-2xl leading-tight">
+              My Orders &amp; Buyer Dashboard
+            </h2>
+          </div>
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label="Close My Orders"
+            className="rounded-full border border-border p-2 text-muted-foreground transition hover:border-primary hover:text-foreground cursor-pointer"
+          >
+            <X className="h-4 w-4" />
+          </button>
+        </div>
+
+        {/* Body */}
+        <div className="flex-1 overflow-y-auto px-6 py-5">
+          {!customer ? (
+            <div className="mx-auto max-w-md space-y-5 py-4">
+              {/* Guest tracking shortcut */}
+              <div className="rounded-xl border border-primary/35 bg-primary/5 p-4 text-xs space-y-2">
+                <p className="font-semibold text-foreground">
+                  Ordered as a guest? No account needed!
+                </p>
+                <p className="text-muted-foreground">
+                  Track your order status, review quotations, and approve revisions using just your
+                  Order Reference and mobile OTP.
+                </p>
+                <a href="/track" className={`${btnGold} w-full`}>
+                  Track Guest Order via OTP <ExternalLink className="h-3.5 w-3.5" />
+                </a>
+              </div>
+
+              <div className="rounded-xl border border-border bg-background/60 p-4 text-xs leading-relaxed text-muted-foreground">
+                <p className="flex items-center gap-1.5 font-medium text-foreground">
+                  <Lock className="h-3.5 w-3.5 text-primary" /> Optional Registered Buyer Portal
+                </p>
+                <p className="mt-1">
+                  Sign in or create an optional buyer account for saved billing &amp; delivery
+                  addresses, full order history, and 1-click reorders.
+                </p>
+              </div>
+
+              <div className="grid grid-cols-2 gap-1 rounded-lg border border-border bg-background p-1 text-xs font-medium">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setError("");
+                    setAuthMode("signin");
+                  }}
+                  className={`rounded-md py-2 transition cursor-pointer ${
+                    authMode === "signin"
+                      ? "bg-primary text-primary-foreground"
+                      : "text-muted-foreground hover:text-foreground"
+                  }`}
+                >
+                  Sign In
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setError("");
+                    setAuthMode("signup");
+                  }}
+                  className={`rounded-md py-2 transition cursor-pointer ${
+                    authMode === "signup"
+                      ? "bg-primary text-primary-foreground"
+                      : "text-muted-foreground hover:text-foreground"
+                  }`}
+                >
+                  Create Buyer Account
+                </button>
+              </div>
+
+              {error && (
+                <p
+                  role="alert"
+                  className="rounded-lg border border-destructive/40 bg-destructive/10 px-3.5 py-2.5 text-xs text-destructive"
+                >
+                  {error}
+                </p>
+              )}
+
+              {authMode === "signin" ? (
+                <form onSubmit={handleSignIn} className="space-y-3.5">
+                  <label className="block text-xs text-muted-foreground">
+                    Business Email *
+                    <input
+                      name="email"
+                      type="email"
+                      required
+                      autoComplete="email"
+                      className={fieldCls}
+                    />
+                  </label>
+                  <label className="block text-xs text-muted-foreground">
+                    Password *
+                    <input
+                      name="password"
+                      type="password"
+                      required
+                      autoComplete="current-password"
+                      className={fieldCls}
+                    />
+                  </label>
+                  <button type="submit" disabled={busy} className={`${btnGold} w-full`}>
+                    {busy ? "Signing in..." : "Sign In to My Orders"}
+                  </button>
+                </form>
+              ) : (
+                <form onSubmit={handleSignUp} className="space-y-3.5">
+                  <label className="block text-xs text-muted-foreground">
+                    Business / Company Name *
+                    <input name="businessName" required className={fieldCls} />
+                  </label>
+                  <div className="grid gap-3 sm:grid-cols-2">
+                    <label className="block text-xs text-muted-foreground">
+                      Contact Person *
+                      <input name="contactPerson" required className={fieldCls} />
+                    </label>
+                    <label className="block text-xs text-muted-foreground">
+                      Mobile Number *
+                      <input name="phone" type="tel" required className={fieldCls} />
+                    </label>
+                  </div>
+                  <label className="block text-xs text-muted-foreground">
+                    Business Email *
+                    <input
+                      name="email"
+                      type="email"
+                      required
+                      autoComplete="email"
+                      className={fieldCls}
+                    />
+                  </label>
+                  <label className="block text-xs text-muted-foreground">
+                    GSTIN (optional)
+                    <input name="gstin" maxLength={15} className={fieldCls} />
+                  </label>
+                  <label className="block text-xs text-muted-foreground">
+                    Password (min. 8 characters) *
+                    <input
+                      name="password"
+                      type="password"
+                      minLength={8}
+                      required
+                      autoComplete="new-password"
+                      className={fieldCls}
+                    />
+                  </label>
+                  <button type="submit" disabled={busy} className={`${btnGold} w-full`}>
+                    {busy ? "Creating Account..." : "Create Buyer Account"}
+                  </button>
+                </form>
+              )}
+            </div>
+          ) : (
+            <div className="space-y-5">
+              {/* Signed-In Buyer Strip */}
+              <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border bg-background/60 px-4 py-3">
+                <div className="min-w-0">
+                  <p className="truncate text-sm font-medium text-foreground">
+                    {customer.businessName}
+                  </p>
+                  <p className="truncate text-xs text-muted-foreground">
+                    {customer.contactPerson} · {customer.email} · {customer.phone}
+                  </p>
+                </div>
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => void loadDashboardData()}
+                    disabled={loadingOrders}
+                    className={btnGhost}
+                  >
+                    <RefreshCw className={`h-3.5 w-3.5 ${loadingOrders ? "animate-spin" : ""}`} />
+                    Refresh
+                  </button>
+                  <button type="button" onClick={handleSignOut} disabled={busy} className={btnGhost}>
+                    <LogOut className="h-3.5 w-3.5" /> Sign Out
+                  </button>
+                </div>
+              </div>
+
+              {/* Dashboard Navigation Tabs */}
+              <div className="grid grid-cols-2 gap-1 rounded-xl border border-border bg-background p-1 text-xs font-medium sm:grid-cols-4">
+                {(
+                  [
+                    ["orders", `Orders (${orders.length})`, Package],
+                    ["addresses", `Addresses (${addresses.length})`, MapPin],
+                    ["profile", "Profile", User],
+                    ["link", "Link Guest Orders", Link2],
+                  ] as const
+                ).map(([tabId, label, Icon]) => (
+                  <button
+                    key={tabId}
+                    type="button"
+                    onClick={() => {
+                      setActiveTab(tabId);
+                      setError("");
+                      setNotice("");
+                    }}
+                    className={`inline-flex items-center justify-center gap-1.5 rounded-lg py-2 px-2 transition cursor-pointer ${
+                      activeTab === tabId
+                        ? "bg-primary text-primary-foreground"
+                        : "text-muted-foreground hover:text-foreground"
+                    }`}
+                  >
+                    <Icon className="h-3.5 w-3.5 shrink-0" />
+                    <span className="truncate">{label}</span>
+                  </button>
+                ))}
+              </div>
+
+              {error && (
+                <p
+                  role="alert"
+                  className="rounded-lg border border-destructive/40 bg-destructive/10 px-3.5 py-2.5 text-xs text-destructive"
+                >
+                  {error}
+                </p>
+              )}
+              {notice && (
+                <p
+                  role="status"
+                  className="flex items-center gap-2 rounded-lg border border-emerald-500/30 bg-emerald-500/10 px-3.5 py-2.5 text-xs text-emerald-300"
+                >
+                  <CheckCircle2 className="h-4 w-4 shrink-0" />
+                  <span>{notice}</span>
+                </p>
+              )}
+
+              {/* TAB 1: ORDERS & QUOTATION APPROVALS */}
+              {activeTab === "orders" &&
+                (loadingOrders ? (
+                  <p className="py-12 text-center text-sm text-muted-foreground">
+                    Loading your orders…
+                  </p>
+                ) : orders.length === 0 ? (
+                  <div className="rounded-xl border border-dashed border-border py-12 text-center">
+                    <Package className="mx-auto h-7 w-7 text-muted-foreground" />
+                    <h3 className="mt-3 font-display text-2xl">No orders yet</h3>
+                    <p className="mx-auto mt-1 max-w-xs text-xs text-muted-foreground">
+                      Add products to your order basket and submit a bulk order request, or link
+                      previous guest orders using the tab above.
+                    </p>
+                  </div>
+                ) : (
+                  <div className="space-y-4">
+                    {orders.map((order) => {
+                      const revs = order.revisions ?? [];
+                      const msgs = order.messages ?? [];
+                      const latestRev = revs[0] ?? null;
+                      const olderRevs = revs.slice(1);
+                      const awaitingQuotationAction =
+                        order.status === "Awaiting Customer Confirmation";
+
+                      return (
+                        <article
+                          key={order.id}
+                          className="rounded-xl border border-border bg-background/60 p-4 space-y-3.5"
+                        >
+                          <div className="flex flex-wrap items-start justify-between gap-2">
+                            <div>
+                              <div className="flex flex-wrap items-center gap-2">
+                                <p className="font-mono text-sm font-semibold text-primary">
+                                  {order.orderNumber}
+                                </p>
+                                {order.currentQuotationVersion > 0 && (
+                                  <span className="rounded-full border border-primary/40 bg-primary/10 px-2 py-0.5 text-[10px] font-medium text-primary">
+                                    Quotation v{order.currentQuotationVersion}
+                                  </span>
+                                )}
+                              </div>
+                              <p className="mt-0.5 text-xs text-muted-foreground">
+                                Submitted {formatDateIN(order.createdAt)}
+                                {order.customerConfirmedAt
+                                  ? ` · Confirmed ${formatDateIN(order.customerConfirmedAt)}`
+                                  : ""}
+                              </p>
+                            </div>
+                            <div className="flex items-center gap-2">
+                              {onReorder && order.items.length > 0 && (
+                                <button
+                                  type="button"
+                                  onClick={() => onReorder(order)}
+                                  className={btnGhost}
+                                  title="Load these products into your Order Basket"
+                                >
+                                  <RotateCcw className="h-3.5 w-3.5 text-primary" />
+                                  Reorder
+                                </button>
+                              )}
+                              <span
+                                className={`rounded-full border px-2.5 py-0.5 text-[11px] font-medium ${
+                                  STATUS_BADGE_MAP[order.status] ??
+                                  "border-border bg-card text-foreground"
+                                }`}
+                              >
+                                {order.status}
+                              </span>
+                            </div>
+                          </div>
+
+                          {/* Requested Products */}
+                          <div className="divide-y divide-border rounded-lg border border-border bg-card/70">
+                            {order.items.map((item) => (
+                              <div
+                                key={item.id}
+                                className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 text-xs"
+                              >
+                                <div>
+                                  <p className="font-medium text-foreground">{item.productName}</p>
+                                  {item.packaging && (
+                                    <p className="text-muted-foreground">{item.packaging}</p>
+                                  )}
+                                </div>
+                                <div className="text-right tabular-nums">
+                                  <p className="font-medium text-foreground">
+                                    {formatQty(item.quantity)} {item.unit}
+                                  </p>
+                                  {order.pricingConfirmed && item.unitPricePaise > 0 && (
+                                    <p className="text-muted-foreground">
+                                      {formatINR(item.unitPricePaise)}/{item.unit} ={" "}
+                                      <strong className="text-foreground">
+                                        {formatINR(item.lineTotalPaise)}
+                                      </strong>
+                                    </p>
+                                  )}
+                                </div>
+                              </div>
+                            ))}
+                          </div>
+
+                          {/* Versioned Quotation Panel */}
+                          {latestRev ? (
+                            <div className="rounded-lg border border-primary/30 bg-primary/5 p-3.5 text-xs space-y-2">
+                              <div className="flex flex-wrap items-center justify-between gap-2">
+                                <span className="font-semibold text-primary">
+                                  Formal Quotation v{latestRev.versionNumber}
+                                </span>
+                                <span
+                                  className={`rounded-full border px-2 py-0.5 text-[10px] font-medium ${
+                                    REV_BADGE[latestRev.status] ??
+                                    "border-border text-muted-foreground"
+                                  }`}
+                                >
+                                  {latestRev.status}
+                                </span>
+                              </div>
+                              <div className="space-y-1 text-muted-foreground">
+                                <div className="flex justify-between">
+                                  <span>Goods Subtotal</span>
+                                  <span className="tabular-nums">
+                                    {formatINR(latestRev.subtotalPaise)}
+                                  </span>
+                                </div>
+                                {latestRev.packagingPaise > 0 && (
+                                  <div className="flex justify-between">
+                                    <span>Packaging Charges</span>
+                                    <span className="tabular-nums">
+                                      {formatINR(latestRev.packagingPaise)}
+                                    </span>
+                                  </div>
+                                )}
+                                {latestRev.otherChargesPaise > 0 && (
+                                  <div className="flex justify-between">
+                                    <span>Other Charges</span>
+                                    <span className="tabular-nums">
+                                      {formatINR(latestRev.otherChargesPaise)}
+                                    </span>
+                                  </div>
+                                )}
+                                {latestRev.discountPaise > 0 && (
+                                  <div className="flex justify-between text-emerald-400">
+                                    <span>Discount</span>
+                                    <span className="tabular-nums">
+                                      −{formatINR(latestRev.discountPaise)}
+                                    </span>
+                                  </div>
+                                )}
+                                <div className="flex justify-between">
+                                  <span>GST</span>
+                                  <span className="tabular-nums">
+                                    {formatINR(latestRev.taxPaise)}
+                                  </span>
+                                </div>
+                                <div className="flex justify-between">
+                                  <span>Transportation / Freight</span>
+                                  <span className="tabular-nums">
+                                    {formatINR(latestRev.freightPaise)}
+                                  </span>
+                                </div>
+                                <div className="flex justify-between border-t border-border pt-1.5 font-semibold text-foreground">
+                                  <span>Quotation Total (v{latestRev.versionNumber})</span>
+                                  <span className="tabular-nums text-primary">
+                                    {formatINR(latestRev.totalPaise)}
+                                  </span>
+                                </div>
+                              </div>
+
+                              {latestRev.notes && (
+                                <p className="text-[11px] text-muted-foreground">
+                                  <strong className="text-foreground">Mill Notes:</strong>{" "}
+                                  {latestRev.notes}
+                                </p>
+                              )}
+
+                              {awaitingQuotationAction && latestRev.status === "Sent" && (
+                                <div className="space-y-2.5 border-t border-primary/20 pt-2.5">
+                                  <div className="flex flex-wrap gap-2">
+                                    <button
+                                      type="button"
+                                      disabled={busy}
+                                      onClick={() =>
+                                        void handleQuotationDecision(
+                                          order,
+                                          latestRev.versionNumber,
+                                          "accept",
+                                        )
+                                      }
+                                      className={btnGold}
+                                    >
+                                      <CheckCircle2 className="h-3.5 w-3.5" />
+                                      Accept Quotation (v{latestRev.versionNumber})
+                                    </button>
+                                    <button
+                                      type="button"
+                                      disabled={busy}
+                                      onClick={() => {
+                                        setChangeOrderId(order.id);
+                                        setChangeMode("request_changes");
+                                        setChangeNote("");
+                                      }}
+                                      className="rounded-lg border border-amber-500/50 bg-amber-500/10 px-3 py-1.5 text-xs font-medium text-amber-300 cursor-pointer"
+                                    >
+                                      Request Changes
+                                    </button>
+                                    <button
+                                      type="button"
+                                      disabled={busy}
+                                      onClick={() => {
+                                        setChangeOrderId(order.id);
+                                        setChangeMode("reject");
+                                        setChangeNote("");
+                                      }}
+                                      className="inline-flex items-center gap-1 rounded-lg border border-rose-500/40 bg-rose-500/10 px-3 py-1.5 text-xs font-medium text-rose-300 cursor-pointer"
+                                    >
+                                      <XCircle className="h-3.5 w-3.5" />
+                                      Reject
+                                    </button>
+                                  </div>
+
+                                  {changeOrderId === order.id && (
+                                    <div className="rounded-lg border border-border bg-card p-3 space-y-2">
+                                      <textarea
+                                        rows={2}
+                                        value={changeNote}
+                                        onChange={(e) => setChangeNote(e.target.value)}
+                                        placeholder={
+                                          changeMode === "request_changes"
+                                            ? "Describe the changes requested…"
+                                            : "Reason for rejecting (optional)…"
+                                        }
+                                        className="w-full rounded-lg border border-input bg-background px-2.5 py-1.5 text-xs text-foreground outline-none focus:border-primary"
+                                      />
+                                      <div className="flex gap-2">
+                                        <button
+                                          type="button"
+                                          disabled={
+                                            busy ||
+                                            (changeMode === "request_changes" &&
+                                              changeNote.trim().length < 3)
+                                          }
+                                          onClick={() =>
+                                            void handleQuotationDecision(
+                                              order,
+                                              latestRev.versionNumber,
+                                              changeMode,
+                                              changeNote,
+                                            )
+                                          }
+                                          className={btnGold}
+                                        >
+                                          Submit
+                                        </button>
+                                        <button
+                                          type="button"
+                                          onClick={() => setChangeOrderId(null)}
+                                          className={btnGhost}
+                                        >
+                                          Cancel
+                                        </button>
+                                      </div>
+                                    </div>
+                                  )}
+                                </div>
+                              )}
+
+                              {olderRevs.length > 0 && (
+                                <div className="border-t border-border/60 pt-2 space-y-1">
+                                  <p className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
+                                    Revision History ({olderRevs.length} earlier)
+                                  </p>
+                                  {olderRevs.map((rev) => (
+                                    <div
+                                      key={rev.id}
+                                      className="flex items-center justify-between text-[11px] text-muted-foreground"
+                                    >
+                                      <span>
+                                        v{rev.versionNumber} · {formatDateIN(rev.createdAt)} ·{" "}
+                                        {formatINR(rev.totalPaise)}
+                                      </span>
+                                      <span>{rev.status}</span>
+                                    </div>
+                                  ))}
+                                </div>
+                              )}
+                            </div>
+                          ) : order.pricingConfirmed ? (
+                            <div className="rounded-lg border border-primary/25 bg-primary/5 px-3.5 py-2.5 text-xs space-y-1">
+                              <div className="flex justify-between font-semibold text-foreground">
+                                <span>Confirmed Total</span>
+                                <span className="tabular-nums text-primary">
+                                  {formatINR(order.totalPaise)}
+                                </span>
+                              </div>
+                              {awaitingQuotationAction && (
+                                <button
+                                  type="button"
+                                  disabled={busy}
+                                  onClick={() => void handleLegacyConfirm(order.id)}
+                                  className={`${btnGold} mt-2 w-full`}
+                                >
+                                  Confirm Order
+                                </button>
+                              )}
+                            </div>
+                          ) : (
+                            <p className="rounded-lg border border-border bg-card/60 px-3 py-2 text-xs text-muted-foreground">
+                              Pricing confirmation pending — Prime Fresh will send a formal
+                              quotation here for your review.
+                            </p>
+                          )}
+
+                          {/* Delivery & Billing Addresses */}
+                          <div className="grid gap-2 text-[11px] text-muted-foreground sm:grid-cols-2">
+                            <p>
+                              <strong className="text-foreground">Delivery:</strong>{" "}
+                              {order.deliveryAddress || "—"}
+                            </p>
+                            <p>
+                              <strong className="text-foreground">Billing:</strong>{" "}
+                              {order.billingAddress || order.deliveryAddress || "—"}
+                            </p>
+                          </div>
+
+                          {/* Dispatch updates */}
+                          {order.dispatches.length > 0 && (
+                            <div className="space-y-1.5 rounded-lg border border-border bg-card/70 px-3 py-2.5 text-xs">
+                              <p className="flex items-center gap-1.5 font-medium text-foreground">
+                                <Truck className="h-3.5 w-3.5 text-primary" /> Dispatch Details
+                              </p>
+                              {order.dispatches.map((d) => (
+                                <p key={d.id} className="text-muted-foreground">
+                                  <span className="font-mono text-foreground">
+                                    {d.dispatchNumber}
+                                  </span>{" "}
+                                  · {d.status}
+                                  {d.transporterName ? ` · ${d.transporterName}` : ""}
+                                  {d.lrNumber ? ` · LR ${d.lrNumber}` : ""}
+                                </p>
+                              ))}
+                            </div>
+                          )}
+
+                          {/* Messages */}
+                          <div className="space-y-2 rounded-lg border border-border bg-card/50 p-3">
+                            <p className="flex items-center gap-1.5 text-[11px] font-medium text-muted-foreground">
+                              <MessageSquare className="h-3.5 w-3.5 text-primary" /> Messages (
+                              {msgs.length})
+                            </p>
+                            {msgs.slice(-4).map((m) => (
+                              <div
+                                key={m.id}
+                                className="rounded border border-border/70 bg-background/70 px-2.5 py-1.5 text-[11px]"
+                              >
+                                <span className="font-semibold text-foreground">
+                                  {m.senderRole === "admin" ? "Prime Fresh" : "You"}:
+                                </span>{" "}
+                                <span className="text-muted-foreground">{m.body}</span>
+                              </div>
+                            ))}
+                            <div className="flex gap-1.5">
+                              <input
+                                type="text"
+                                value={messageDrafts[order.id] ?? ""}
+                                onChange={(e) =>
+                                  setMessageDrafts((prev) => ({
+                                    ...prev,
+                                    [order.id]: e.target.value,
+                                  }))
+                                }
+                                placeholder="Send a note to Prime Fresh…"
+                                className="flex-1 rounded-lg border border-input bg-background px-2.5 py-1.5 text-xs text-foreground outline-none focus:border-primary"
+                              />
+                              <button
+                                type="button"
+                                disabled={busy || !(messageDrafts[order.id] ?? "").trim()}
+                                onClick={() => void handleSendOrderMessage(order.id)}
+                                className={btnGhost}
+                              >
+                                <Send className="h-3.5 w-3.5" />
+                              </button>
+                            </div>
+                          </div>
+                        </article>
+                      );
+                    })}
+                  </div>
+                ))}
+
+              {/* TAB 2: SAVED BILLING & DELIVERY ADDRESSES */}
+              {activeTab === "addresses" && (
+                <div className="space-y-4">
+                  <div className="flex items-center justify-between">
+                    <p className="text-xs text-muted-foreground">
+                      Saved billing and delivery addresses auto-fill during checkout.
+                    </p>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setShowAddrForm((v) => !v);
+                        setAddrForm({
+                          id: "",
+                          addressType: "shipping",
+                          line1: "",
+                          line2: "",
+                          city: "",
+                          state: "",
+                          postalCode: "",
+                          isDefault: true,
+                        });
+                      }}
+                      className={btnGold}
+                    >
+                      <Plus className="h-3.5 w-3.5" />
+                      {showAddrForm ? "Close Form" : "Add Address"}
+                    </button>
+                  </div>
+
+                  {showAddrForm && (
+                    <form
+                      onSubmit={handleSaveAddress}
+                      className="rounded-xl border border-primary/30 bg-background/70 p-4 space-y-3"
+                    >
+                      <div className="grid gap-3 sm:grid-cols-2">
+                        <label className="text-xs text-muted-foreground">
+                          Address Type
+                          <select
+                            value={addrForm.addressType}
+                            onChange={(e) =>
+                              setAddrForm((f) => ({
+                                ...f,
+                                addressType: e.target.value as "billing" | "shipping",
+                              }))
+                            }
+                            className={fieldCls}
+                          >
+                            <option value="shipping">Delivery Address</option>
+                            <option value="billing">Billing Address</option>
+                          </select>
+                        </label>
+                        <label className="text-xs text-muted-foreground">
+                          PIN Code
+                          <input
+                            type="text"
+                            maxLength={6}
+                            value={addrForm.postalCode}
+                            onChange={(e) =>
+                              setAddrForm((f) => ({
+                                ...f,
+                                postalCode: e.target.value.replace(/\D/g, "").slice(0, 6),
+                              }))
+                            }
+                            placeholder="6-digit PIN"
+                            className={fieldCls}
+                          />
+                        </label>
+                        <label className="text-xs text-muted-foreground sm:col-span-2">
+                          Address Line 1 *
+                          <input
+                            required
+                            value={addrForm.line1}
+                            onChange={(e) => setAddrForm((f) => ({ ...f, line1: e.target.value }))}
+                            placeholder="Plot / street, industrial area"
+                            className={fieldCls}
+                          />
+                        </label>
+                        <label className="text-xs text-muted-foreground">
+                          City
+                          <input
+                            value={addrForm.city}
+                            onChange={(e) => setAddrForm((f) => ({ ...f, city: e.target.value }))}
+                            placeholder="City"
+                            className={fieldCls}
+                          />
+                        </label>
+                        <label className="text-xs text-muted-foreground">
+                          State
+                          <select
+                            value={addrForm.state}
+                            onChange={(e) => setAddrForm((f) => ({ ...f, state: e.target.value }))}
+                            className={fieldCls}
+                          >
+                            <option value="">Select state…</option>
+                            {INDIAN_STATES.map((st) => (
+                              <option key={st} value={st}>
+                                {st}
+                              </option>
+                            ))}
+                          </select>
+                        </label>
+                      </div>
+                      <label className="flex items-center gap-2 text-xs text-foreground cursor-pointer">
+                        <input
+                          type="checkbox"
+                          checked={addrForm.isDefault}
+                          onChange={(e) =>
+                            setAddrForm((f) => ({ ...f, isDefault: e.target.checked }))
+                          }
+                          className="accent-[var(--primary)]"
+                        />
+                        Set as default{" "}
+                        {addrForm.addressType === "billing" ? "billing" : "delivery"} address
+                      </label>
+                      <button type="submit" disabled={busy} className={btnGold}>
+                        {busy ? "Saving…" : "Save Address"}
+                      </button>
+                    </form>
+                  )}
+
+                  {addresses.length === 0 ? (
+                    <div className="rounded-xl border border-dashed border-border py-10 text-center text-xs text-muted-foreground">
+                      No saved addresses yet. Add a billing or delivery address above.
+                    </div>
+                  ) : (
+                    <div className="space-y-2.5">
+                      {addresses.map((addr) => (
+                        <div
+                          key={addr.id}
+                          className="flex items-start justify-between gap-3 rounded-xl border border-border bg-background/60 p-4 text-xs"
+                        >
+                          <div>
+                            <div className="flex items-center gap-2">
+                              <span className="rounded-full border border-primary/35 bg-primary/10 px-2 py-0.5 text-[10px] font-semibold uppercase text-primary">
+                                {addr.addressType === "billing" ? "Billing" : "Delivery"}
+                              </span>
+                              {addr.isDefault && (
+                                <span className="text-[10px] text-emerald-400 font-medium">
+                                  Default
+                                </span>
+                              )}
+                            </div>
+                            <p className="mt-1.5 font-medium text-foreground">
+                              {[addr.line1, addr.line2, addr.city, addr.state, addr.postalCode]
+                                .filter(Boolean)
+                                .join(", ")}
+                            </p>
+                          </div>
+                          <button
+                            type="button"
+                            disabled={busy}
+                            aria-label="Delete address"
+                            onClick={() => void handleDeleteAddress(addr.id)}
+                            className="rounded-lg p-1.5 text-muted-foreground hover:bg-destructive/10 hover:text-destructive cursor-pointer"
+                          >
+                            <Trash2 className="h-4 w-4" />
+                          </button>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              )}
+
+              {/* TAB 3: PROFILE MANAGEMENT */}
+              {activeTab === "profile" && (
+                <form
+                  onSubmit={handleUpdateProfile}
+                  className="rounded-xl border border-border bg-background/60 p-5 space-y-4"
+                >
+                  <p className="text-xs text-muted-foreground">
+                    Update your company details used for quotations, billing, and GST invoices.
+                  </p>
+                  <div className="grid gap-3.5 sm:grid-cols-2">
+                    <label className="text-xs text-muted-foreground sm:col-span-2">
+                      Business / Company Name *
+                      <input
+                        required
+                        value={profileForm.businessName}
+                        onChange={(e) =>
+                          setProfileForm((f) => ({ ...f, businessName: e.target.value }))
+                        }
+                        className={fieldCls}
+                      />
+                    </label>
+                    <label className="text-xs text-muted-foreground">
+                      Contact Person *
+                      <input
+                        required
+                        value={profileForm.contactPerson}
+                        onChange={(e) =>
+                          setProfileForm((f) => ({ ...f, contactPerson: e.target.value }))
+                        }
+                        className={fieldCls}
+                      />
+                    </label>
+                    <label className="text-xs text-muted-foreground">
+                      Mobile Number *
+                      <input
+                        required
+                        type="tel"
+                        value={profileForm.phone}
+                        onChange={(e) => setProfileForm((f) => ({ ...f, phone: e.target.value }))}
+                        className={fieldCls}
+                      />
+                    </label>
+                    <label className="text-xs text-muted-foreground">
+                      GSTIN (Optional)
+                      <input
+                        maxLength={15}
+                        value={profileForm.gstin}
+                        onChange={(e) =>
+                          setProfileForm((f) => ({ ...f, gstin: e.target.value.toUpperCase() }))
+                        }
+                        className={`${fieldCls} font-mono uppercase`}
+                      />
+                    </label>
+                    <label className="text-xs text-muted-foreground">
+                      Account Email
+                      <input
+                        disabled
+                        value={customer.email}
+                        className={`${fieldCls} opacity-60 cursor-not-allowed`}
+                      />
+                    </label>
+                  </div>
+                  <button type="submit" disabled={busy} className={btnGold}>
+                    {busy ? "Saving…" : "Save Profile"}
+                  </button>
+                </form>
+              )}
+
+              {/* TAB 4: OTP-VERIFIED LINK PREVIOUS GUEST ORDERS */}
+              {activeTab === "link" && (
+                <div className="rounded-xl border border-border bg-background/60 p-5 space-y-4">
+                  <div>
+                    <p className="text-sm font-semibold text-foreground">
+                      Link Previous Guest Orders
+                    </p>
+                    <p className="mt-1 text-xs text-muted-foreground">
+                      If you placed orders as a guest before creating this account, verify the
+                      mobile number used on those orders via OTP to securely import them into your
+                      account history.
+                    </p>
+                  </div>
+
+                  {linkStage === "phone" ? (
+                    <form onSubmit={handleRequestLinkOtp} className="space-y-3">
+                      <label className="block text-xs text-muted-foreground">
+                        Mobile Number Used on Guest Orders *
+                        <input
+                          required
+                          type="tel"
+                          value={linkPhone}
+                          onChange={(e) => setLinkPhone(e.target.value)}
+                          placeholder="+91 98XXXXXXXX"
+                          className={fieldCls}
+                        />
+                      </label>
+                      <button type="submit" disabled={busy} className={btnGold}>
+                        <KeyRound className="h-3.5 w-3.5" />
+                        {busy ? "Checking guest orders…" : "Send Verification OTP"}
+                      </button>
+                    </form>
+                  ) : (
+                    <form onSubmit={handleVerifyLinkOtp} className="space-y-3">
+                      <p className="text-xs text-muted-foreground">
+                        Found{" "}
+                        <strong className="text-foreground">
+                          {linkOtpMeta?.linkableCount} guest order(s)
+                        </strong>{" "}
+                        for <strong className="text-foreground">{linkOtpMeta?.maskedPhone}</strong>.
+                      </p>
+
+                      {linkOtpMeta && !linkOtpMeta.deliveredViaProvider && (
+                        <div className="rounded-lg border border-amber-500/40 bg-amber-500/10 p-3 text-xs text-amber-300 space-y-1">
+                          <p>Live SMS / WhatsApp provider is not yet configured on this server.</p>
+                          {linkOtpMeta.devPreviewOtp && (
+                            <p>
+                              Local verification code:{" "}
+                              <strong className="font-mono text-primary">
+                                {linkOtpMeta.devPreviewOtp}
+                              </strong>
+                            </p>
+                          )}
+                        </div>
+                      )}
+
+                      <label className="block text-xs text-muted-foreground">
+                        6-Digit Verification OTP *
+                        <input
+                          required
+                          inputMode="numeric"
+                          maxLength={6}
+                          value={linkOtp}
+                          onChange={(e) =>
+                            setLinkOtp(e.target.value.replace(/\D/g, "").slice(0, 6))
+                          }
+                          placeholder="Enter 6-digit OTP"
+                          className={`${fieldCls} text-center font-mono tracking-[0.3em]`}
+                        />
+                      </label>
+                      <div className="flex gap-2">
+                        <button
+                          type="submit"
+                          disabled={busy || linkOtp.length !== 6}
+                          className={btnGold}
+                        >
+                          {busy ? "Linking…" : "Verify & Link Guest Orders"}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setLinkStage("phone")}
+                          className={btnGhost}
+                        >
+                          Back
+                        </button>
+                      </div>
+                    </form>
+                  )}
+                </div>
+              )}
+            </div>
+          )}
+        </div>
+      </aside>
+    </div>
+  );
+}

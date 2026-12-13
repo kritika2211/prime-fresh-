@@ -2,6 +2,7 @@ import { existsSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { BUSINESS } from "@backend/utils/business";
 import { PRODUCTS } from "@backend/utils/catalog";
+import { buildVendorSeedPricingConfig } from "@backend/models/pricing";
 import { ALL_PERMISSIONS, ROLE_DEFAULT_PERMISSIONS, SYSTEM_ROLES } from "@backend/middlewares/rbac";
 import { runInTransaction, type DbClient } from "./sqlite-driver.server";
 
@@ -143,9 +144,19 @@ CREATE TABLE IF NOT EXISTS customers (
   category TEXT NOT NULL DEFAULT 'Wholesale Distributor',
   notes TEXT NOT NULL DEFAULT '',
   source_enquiry_id TEXT,
+  auth_user_id TEXT UNIQUE,
+  password_hash TEXT NOT NULL DEFAULT '',
+  cart_json TEXT NOT NULL DEFAULT '[]',
   archived_at TEXT,
   created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
   updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE TABLE IF NOT EXISTS customer_sessions (
+  token_hash TEXT PRIMARY KEY,
+  customer_id TEXT NOT NULL REFERENCES customers(id) ON DELETE CASCADE,
+  expires_at TEXT NOT NULL,
+  created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
 
 CREATE INDEX IF NOT EXISTS idx_customers_business ON customers(business_name);
@@ -259,8 +270,24 @@ CREATE TABLE IF NOT EXISTS orders (
   customer_id TEXT NOT NULL REFERENCES customers(id),
   quotation_id TEXT UNIQUE REFERENCES quotations(id) ON DELETE SET NULL,
   source_enquiry_id TEXT REFERENCES enquiries(id) ON DELETE SET NULL,
+  request_id TEXT UNIQUE,
+  pricing_confirmed INTEGER NOT NULL DEFAULT 0,
+  customer_confirmed_at TEXT,
+  source TEXT NOT NULL DEFAULT 'Admin',
   status TEXT NOT NULL DEFAULT 'Pending' CHECK (
-    status IN ('Pending','Confirmed','Processing','Ready for Dispatch','Dispatched','Delivered')
+    status IN (
+      'Request Received',
+      'Under Review',
+      'Price Confirmation Pending',
+      'Awaiting Customer Confirmation',
+      'Pending',
+      'Confirmed',
+      'Processing',
+      'Ready for Dispatch',
+      'Dispatched',
+      'Delivered',
+      'Cancelled'
+    )
   ),
   payment_status TEXT NOT NULL DEFAULT 'Unpaid' CHECK (payment_status IN ('Unpaid','Partial','Paid')),
   paid_paise INTEGER NOT NULL DEFAULT 0 CHECK (paid_paise >= 0),
@@ -270,6 +297,9 @@ CREATE TABLE IF NOT EXISTS orders (
   freight_paise INTEGER NOT NULL DEFAULT 0 CHECK (freight_paise >= 0),
   total_paise INTEGER NOT NULL CHECK (total_paise >= 0),
   delivery_address TEXT NOT NULL DEFAULT '',
+  billing_address TEXT NOT NULL DEFAULT '',
+  current_quotation_version INTEGER NOT NULL DEFAULT 0,
+  approved_quotation_version INTEGER,
   expected_delivery_date TEXT,
   notes TEXT NOT NULL DEFAULT '',
   created_by TEXT REFERENCES profiles(id) ON DELETE SET NULL,
@@ -442,6 +472,96 @@ CREATE TABLE IF NOT EXISTS sequences (
   seq_key TEXT PRIMARY KEY,
   current_value INTEGER NOT NULL DEFAULT 0
 );
+
+CREATE TABLE IF NOT EXISTS order_quotation_revisions (
+  id TEXT PRIMARY KEY,
+  order_id TEXT NOT NULL REFERENCES orders(id) ON DELETE CASCADE,
+  version_number INTEGER NOT NULL CHECK (version_number > 0),
+  status TEXT NOT NULL DEFAULT 'Sent' CHECK (
+    status IN ('Sent', 'Accepted', 'Changes Requested', 'Rejected', 'Superseded')
+  ),
+  items_json TEXT NOT NULL DEFAULT '[]',
+  subtotal_paise INTEGER NOT NULL DEFAULT 0 CHECK (subtotal_paise >= 0),
+  packaging_paise INTEGER NOT NULL DEFAULT 0 CHECK (packaging_paise >= 0),
+  other_charges_paise INTEGER NOT NULL DEFAULT 0 CHECK (other_charges_paise >= 0),
+  discount_paise INTEGER NOT NULL DEFAULT 0 CHECK (discount_paise >= 0),
+  tax_paise INTEGER NOT NULL DEFAULT 0 CHECK (tax_paise >= 0),
+  freight_paise INTEGER NOT NULL DEFAULT 0 CHECK (freight_paise >= 0),
+  total_paise INTEGER NOT NULL DEFAULT 0 CHECK (total_paise >= 0),
+  payment_terms TEXT NOT NULL DEFAULT '',
+  validity_date TEXT,
+  expected_delivery_date TEXT,
+  notes TEXT NOT NULL DEFAULT '',
+  sent_by TEXT REFERENCES profiles(id) ON DELETE SET NULL,
+  sent_by_name TEXT NOT NULL DEFAULT '',
+  customer_response_note TEXT NOT NULL DEFAULT '',
+  responded_at TEXT,
+  created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  UNIQUE (order_id, version_number)
+);
+
+CREATE INDEX IF NOT EXISTS idx_order_quotation_revisions_order
+  ON order_quotation_revisions(order_id, version_number DESC);
+
+CREATE TABLE IF NOT EXISTS order_messages (
+  id TEXT PRIMARY KEY,
+  order_id TEXT NOT NULL REFERENCES orders(id) ON DELETE CASCADE,
+  sender_role TEXT NOT NULL CHECK (sender_role IN ('admin', 'customer')),
+  sender_name TEXT NOT NULL DEFAULT '',
+  body TEXT NOT NULL,
+  created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE INDEX IF NOT EXISTS idx_order_messages_order
+  ON order_messages(order_id, created_at ASC);
+
+CREATE TABLE IF NOT EXISTS customer_notifications (
+  id TEXT PRIMARY KEY,
+  order_id TEXT REFERENCES orders(id) ON DELETE CASCADE,
+  customer_id TEXT REFERENCES customers(id) ON DELETE SET NULL,
+  event_type TEXT NOT NULL CHECK (
+    event_type IN (
+      'order_received',
+      'quotation_sent',
+      'quotation_revised',
+      'quotation_accepted',
+      'changes_requested',
+      'order_confirmed',
+      'processing_started',
+      'order_dispatched',
+      'order_delivered'
+    )
+  ),
+  channel TEXT NOT NULL CHECK (channel IN ('whatsapp', 'sms', 'email')),
+  recipient TEXT NOT NULL DEFAULT '',
+  subject TEXT NOT NULL DEFAULT '',
+  body TEXT NOT NULL DEFAULT '',
+  status TEXT NOT NULL DEFAULT 'skipped_not_configured' CHECK (
+    status IN ('sent', 'skipped_not_configured', 'failed')
+  ),
+  provider_name TEXT NOT NULL DEFAULT '',
+  error_message TEXT NOT NULL DEFAULT '',
+  created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE INDEX IF NOT EXISTS idx_customer_notifications_order
+  ON customer_notifications(order_id, created_at DESC);
+
+CREATE TABLE IF NOT EXISTS guest_otp_challenges (
+  id TEXT PRIMARY KEY,
+  purpose TEXT NOT NULL DEFAULT 'track_order' CHECK (purpose IN ('track_order', 'link_account')),
+  order_number TEXT NOT NULL DEFAULT '',
+  phone_normalized TEXT NOT NULL,
+  otp_hash TEXT NOT NULL,
+  attempts INTEGER NOT NULL DEFAULT 0,
+  max_attempts INTEGER NOT NULL DEFAULT 5,
+  expires_at TEXT NOT NULL,
+  verified_at TEXT,
+  created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE INDEX IF NOT EXISTS idx_guest_otp_phone_created
+  ON guest_otp_challenges(phone_normalized, created_at DESC);
 `;
 
 export function slugify(input: string): string {
@@ -743,6 +863,15 @@ export async function initializeSchemaAndSeed(db: DbClient) {
   if (!ordCols.some((c) => c.name === "source_enquiry_id")) {
     await db.exec("ALTER TABLE orders ADD COLUMN source_enquiry_id TEXT");
   }
+  if (!ordCols.some((c) => c.name === "billing_address")) {
+    await db.exec("ALTER TABLE orders ADD COLUMN billing_address TEXT NOT NULL DEFAULT ''");
+  }
+  if (!ordCols.some((c) => c.name === "current_quotation_version")) {
+    await db.exec("ALTER TABLE orders ADD COLUMN current_quotation_version INTEGER NOT NULL DEFAULT 0");
+  }
+  if (!ordCols.some((c) => c.name === "approved_quotation_version")) {
+    await db.exec("ALTER TABLE orders ADD COLUMN approved_quotation_version INTEGER");
+  }
 
   // 1. Seed Roles & Permissions idempotently
   const roleIds = new Map<string, string>();
@@ -862,8 +991,9 @@ export async function initializeSchemaAndSeed(db: DbClient) {
     }
   }
 
-  // 4. Seed the 9 existing products ONLY if products table is empty (zero fabricated specs/prices)
+  // 4. Seed products & initial vendor pricing ONLY if products table is empty (zero fabricated GST/pack/transport rates)
   const existingProductCount = await db.get<{ n: number }>("SELECT COUNT(*) AS n FROM products");
+  const seededForPricing: { id: string; name: string; family: "Oils" | "Seeds" | "Cakes" }[] = [];
   if (Number(existingProductCount?.n ?? 0) === 0) {
     for (const item of PRODUCTS) {
       const catId = categoryIds.get(item.cat);
@@ -874,7 +1004,7 @@ export async function initializeSchemaAndSeed(db: DbClient) {
         `INSERT INTO products (
           id, slug, name, category_id, short_description, description,
           main_image_url, moq, applications_json, datasheet_url, is_active, is_featured
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, '', '[]', '', 1, ?)`,
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, '[]', '', 1, ?)`,
         [
           id,
           slugify(item.name),
@@ -883,10 +1013,23 @@ export async function initializeSchemaAndSeed(db: DbClient) {
           item.note,
           `${item.note} Contact Prime Fresh Oil Mills for verified specifications, bulk packaging options, and commercial quotations.`,
           imageUrl,
+          item.moq ?? "",
           item.best ? 1 : 0,
         ],
       );
+      seededForPricing.push({ id, name: item.name, family: item.cat });
     }
+  }
+
+  const existingPricingSetting = await db.get<{ setting_key: string }>(
+    "SELECT setting_key FROM business_settings WHERE setting_key = 'pricing_logistics'",
+  );
+  if (!existingPricingSetting && seededForPricing.length > 0) {
+    const initialPricing = buildVendorSeedPricingConfig(seededForPricing);
+    await db.run(
+      "INSERT OR IGNORE INTO business_settings (setting_key, value_json) VALUES ('pricing_logistics', ?)",
+      [JSON.stringify(initialPricing)],
+    );
   }
 
   // 5. Seed CMS Website Pages idempotently

@@ -14,6 +14,9 @@ export const publicController = {
   getPage: (slug: string) => getPublicCmsPage(slug),
   submitEnquiry: (input: PublicEnquiryInput) => submitPublicEnquiry(input),
   getQuoteByRef: (reference: string) => getPublicQuoteByRef(reference),
-  respondToQuote: (reference: string, decision: "accepted" | "rejected") =>
-    respondToPublicQuote(reference, decision),
+  respondToQuote: (
+    reference: string,
+    decision: "accepted" | "rejected" | "changes_requested",
+    note?: string,
+  ) => respondToPublicQuote(reference, decision, note),
 };

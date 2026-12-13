@@ -30,6 +30,7 @@ import {
   adminBtnSecondary,
   adminInput,
   downloadBase64File,
+  formatStatusLabel,
 } from "./admin-ui";
 
 type QuotationRow = Extract<
@@ -49,11 +50,13 @@ export type QuotationDraftPrefill = {
 export function QuotationsModule({
   principal,
   prefill,
+  initialOpenForm,
   onPrefillConsumed,
   onOrderCreated,
 }: {
   principal: StaffPrincipal;
   prefill?: QuotationDraftPrefill | null;
+  initialOpenForm?: boolean | undefined;
   onPrefillConsumed?: () => void;
   onOrderCreated?: () => void;
 }) {
@@ -62,7 +65,7 @@ export function QuotationsModule({
   const [products, setProducts] = useState<{ id: string; name: string }[]>([]);
   const [loading, setLoading] = useState(true);
   const [statusFilter, setStatusFilter] = useState("All");
-  const [creating, setCreating] = useState(Boolean(prefill));
+  const [creating, setCreating] = useState(Boolean(prefill || initialOpenForm));
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState<{ type: "success" | "error"; text: string } | null>(null);
 
@@ -104,6 +107,10 @@ export function QuotationsModule({
   useEffect(() => {
     void loadAll();
   }, [statusFilter]);
+
+  useEffect(() => {
+    if (initialOpenForm) setCreating(true);
+  }, [initialOpenForm]);
 
   useEffect(() => {
     if (prefill) {
@@ -205,29 +212,33 @@ export function QuotationsModule({
     <div className="space-y-5">
       {notice && <AdminAlert type={notice.type} message={notice.text} onDismiss={() => setNotice(null)} />}
 
-      <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border bg-card p-4">
-        <div className="flex flex-wrap gap-2">
+      <div className="admin-card flex flex-wrap items-center justify-between gap-3 rounded-xl p-3.5">
+        <div className="flex flex-wrap items-center gap-1.5">
           {(["All", ...QUOTATION_STATUSES] as const).map((st) => (
             <button
               key={st}
               type="button"
               onClick={() => setStatusFilter(st)}
-              className={statusFilter === st ? adminBtnPrimary : adminBtnSecondary}
+              className={`rounded-lg px-2.5 py-1.5 text-xs font-medium transition cursor-pointer ${
+                statusFilter === st
+                  ? "bg-primary/15 text-primary ring-1 ring-primary/30"
+                  : "text-muted-foreground hover:bg-white/[0.05] hover:text-foreground"
+              }`}
             >
-              {st}
+              {st === "All" ? "All Offers" : formatStatusLabel(st)}
             </button>
           ))}
         </div>
         {canManage && (
           <button type="button" onClick={() => setCreating((v) => !v)} className={adminBtnPrimary}>
-            <Plus className="h-4 w-4" /> {creating ? "Close Builder" : "New Quotation"}
+            <Plus className="h-3.5 w-3.5" /> {creating ? "Close Form" : "New Price Offer"}
           </button>
         )}
       </div>
 
       {creating && canManage && (
-        <form onSubmit={handleCreate} className="rounded-xl border border-border bg-card p-6 space-y-5">
-          <h3 className="font-display text-2xl">Create B2B Commercial Quotation</h3>
+        <form onSubmit={handleCreate} className="admin-card rounded-xl p-6 space-y-5">
+          <h3 className="text-lg font-semibold tracking-tight">Create Price Offer</h3>
           {customers.length === 0 ? (
             <p className="text-sm text-destructive">
               Create or convert a Customer first before generating a quotation.

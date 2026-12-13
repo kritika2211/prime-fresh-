@@ -1,6 +1,7 @@
 import { useEffect, useState, type FormEvent } from "react";
-import { AlertTriangle, CheckCircle2, Info, Plus, Truck } from "lucide-react";
+import { AlertTriangle, CheckCircle2, Plus, Truck } from "lucide-react";
 import {
+  fetchAdminCatalog,
   fetchAdminDispatches,
   fetchAdminInventory,
   fetchAdminOrders,
@@ -31,20 +32,45 @@ type DispatchRow = Extract<
   { ok: true }
 >["data"][number];
 
+type StockCategoryFilter = "all" | "oils" | "seeds" | "cakes" | "packaging";
+
+function matchesStockFilter(
+  item: { product_name: string; item_type: "product" | "packaging" },
+  filter: StockCategoryFilter,
+): boolean {
+  if (filter === "all") return true;
+  if (filter === "packaging") return item.item_type === "packaging";
+  if (item.item_type === "packaging") return false;
+  const n = item.product_name.toLowerCase();
+  if (filter === "oils") return n.includes("oil");
+  if (filter === "cakes") return n.includes("cake");
+  if (filter === "seeds") return n.includes("seed");
+  return true;
+}
+
 export function OperationsModule({
   principal,
   section,
   highlightItemName,
+  initialOpenForm,
+  preselectOrderId,
 }: {
   principal: StaffPrincipal;
   section: "inventory" | "dispatch";
   highlightItemName?: string | undefined;
+  initialOpenForm?: boolean | undefined;
+  preselectOrderId?: string | undefined;
 }) {
   const [inv, setInv] = useState<InventoryData | null>(null);
+  const [catalogNames, setCatalogNames] = useState<string[]>([]);
   const [dispatches, setDispatches] = useState<DispatchRow[]>([]);
   const [orders, setOrders] = useState<{ id: string; order_number: string; customer_name: string }[]>([]);
   const [loading, setLoading] = useState(true);
-  const [stockFilter, setStockFilter] = useState<"all" | "product" | "packaging">("all");
+  const [stockFilter, setStockFilter] = useState<StockCategoryFilter>("all");
+  const [showStockForm, setShowStockForm] = useState(Boolean(initialOpenForm));
+  const [showDispatchForm, setShowDispatchForm] = useState(
+    Boolean(initialOpenForm || preselectOrderId),
+  );
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState<{ type: "success" | "error"; text: string } | null>(null);
 
@@ -54,9 +80,15 @@ export function OperationsModule({
   async function load() {
     setLoading(true);
     if (section === "inventory") {
-      const res = await fetchAdminInventory();
+      const [res, catRes] = await Promise.all([
+        fetchAdminInventory(),
+        fetchAdminCatalog().catch(() => null),
+      ]);
       if (res.ok) setInv(res.data);
       else setNotice({ type: "error", text: res.message });
+      if (catRes && catRes.ok) {
+        setCatalogNames(catRes.data.products.filter((p) => !p.archived_at).map((p) => p.name));
+      }
     } else {
       const [dRes, oRes] = await Promise.all([
         fetchAdminDispatches(),
@@ -65,11 +97,13 @@ export function OperationsModule({
       if (dRes.ok) setDispatches(dRes.data);
       if (oRes.ok)
         setOrders(
-          oRes.data.map((o) => ({
-            id: o.id,
-            order_number: o.order_number,
-            customer_name: o.customer_name,
-          })),
+          oRes.data
+            .filter((o) => o.status !== "Cancelled")
+            .map((o) => ({
+              id: o.id,
+              order_number: o.order_number,
+              customer_name: o.customer_name,
+            })),
         );
     }
     setLoading(false);
@@ -78,6 +112,11 @@ export function OperationsModule({
   useEffect(() => {
     void load();
   }, [section]);
+
+  useEffect(() => {
+    if (section === "inventory" && initialOpenForm) setShowStockForm(true);
+    if (section === "dispatch" && (initialOpenForm || preselectOrderId)) setShowDispatchForm(true);
+  }, [section, initialOpenForm, preselectOrderId]);
 
   if (loading) return <AdminLoading label={`Loading ${section}…`} />;
 
@@ -115,7 +154,8 @@ export function OperationsModule({
       setBusy(false);
       if (res.ok) {
         form.reset();
-        setNotice({ type: "success", text: "Stock movement recorded." });
+        setShowStockForm(false);
+        setNotice({ type: "success", text: "Stock updated." });
         void load();
       } else {
         setNotice({ type: "error", text: res.message });
@@ -123,115 +163,154 @@ export function OperationsModule({
     }
 
     return (
-      <div className="space-y-6">
+      <div className="space-y-5">
         {notice && <AdminAlert type={notice.type} message={notice.text} onDismiss={() => setNotice(null)} />}
 
-        <div className="flex items-start gap-3 rounded-xl border border-primary/20 bg-primary/5 p-4 text-xs text-foreground">
-          <Info className="h-4 w-4 shrink-0 text-primary mt-0.5" />
-          <span>{inv.workflowNote}</span>
-        </div>
-
         {lowStock.length > 0 && (
-          <div className="rounded-2xl border border-amber-500/30 bg-amber-500/10 p-4 text-xs text-amber-200 space-y-1.5">
+          <div className="rounded-xl border border-amber-500/35 bg-amber-500/10 p-4 text-xs text-amber-200 space-y-1.5">
             <p className="flex items-center gap-1.5 font-semibold">
-              <AlertTriangle className="h-4 w-4" /> Low Stock Alerts ({lowStock.length})
+              <AlertTriangle className="h-4 w-4" /> Items Running Low ({lowStock.length})
             </p>
             {lowStock.map((item) => (
               <p key={item.id}>
                 <strong>{item.product_name}</strong> ({item.warehouse}): {item.quantity} {item.unit}{" "}
-                remaining (reorder threshold: {item.reorderLevel} {item.unit})
+                left (minimum set: {item.reorderLevel} {item.unit})
               </p>
             ))}
           </div>
         )}
 
-        {canManageInv && (
-          <form onSubmit={handleMovement} className="rounded-2xl border border-border bg-card p-5 grid gap-4 sm:grid-cols-3">
-            <h3 className="sm:col-span-3 text-base font-semibold">Update Stock</h3>
+        <div className="admin-card flex flex-wrap items-center justify-between gap-3 rounded-xl p-3.5">
+          <div className="flex flex-wrap gap-1.5">
+            {(
+              [
+                ["all", "All Stock"],
+                ["oils", "Edible Oils"],
+                ["seeds", "Edible Seeds"],
+                ["cakes", "De-oiled Cakes"],
+                ["packaging", "Packaging"],
+              ] as const
+            ).map(([key, label]) => (
+              <button
+                key={key}
+                type="button"
+                onClick={() => setStockFilter(key)}
+                className={`rounded-lg px-3 py-1.5 text-xs font-medium transition cursor-pointer ${
+                  stockFilter === key
+                    ? "bg-primary/15 text-primary ring-1 ring-primary/30"
+                    : "text-muted-foreground hover:bg-white/[0.05] hover:text-foreground"
+                }`}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+          {canManageInv && (
+            <button
+              type="button"
+              onClick={() => setShowStockForm((v) => !v)}
+              className={adminBtnPrimary}
+            >
+              <Plus className="h-3.5 w-3.5" /> {showStockForm ? "Close Form" : "Add / Update Stock"}
+            </button>
+          )}
+        </div>
+
+        {canManageInv && showStockForm && (
+          <form onSubmit={handleMovement} className="admin-card rounded-xl p-5 grid gap-4 sm:grid-cols-3">
+            <div className="sm:col-span-3">
+              <h3 className="text-sm font-semibold text-foreground">Update Stock</h3>
+              <p className="mt-0.5 text-xs text-muted-foreground">
+                Pick a product or packaging item, enter how much came in or went out, and click Save.
+              </p>
+            </div>
+            <label className="text-xs font-medium">
+              Product / Item Name *
+              <input
+                name="productName"
+                list="pf-stock-item-suggestions"
+                required
+                placeholder="Choose or type e.g. Yellow Mustard Oil"
+                className={`${adminInput} mt-1`}
+              />
+              <datalist id="pf-stock-item-suggestions">
+                {Array.from(
+                  new Set([...catalogNames, ...inv.items.map((i) => i.product_name)]),
+                ).map((name) => (
+                  <option key={name} value={name} />
+                ))}
+              </datalist>
+            </label>
+            <label className="text-xs font-medium">
+              Add or Remove?
+              <select name="movementType" className={`${adminInput} mt-1`}>
+                <option value="receipt">Stock Came In (+)</option>
+                <option value="dispatch">Stock Went Out (−)</option>
+                <option value="adjustment">Manual Correction (+ or −)</option>
+                <option value="return">Buyer Returned (+)</option>
+              </select>
+            </label>
+            <div className="grid grid-cols-2 gap-2">
+              <label className="text-xs font-medium">
+                Quantity *
+                <input name="quantity" type="number" step="0.001" required className={`${adminInput} mt-1`} />
+              </label>
+              <label className="text-xs font-medium">
+                Unit
+                <select name="unit" className={`${adminInput} mt-1`}>
+                  {QUANTITY_UNITS.map((u) => (
+                    <option key={u}>{u}</option>
+                  ))}
+                </select>
+              </label>
+            </div>
             <label className="text-xs font-medium">
               Godown / Warehouse *
               <input name="warehouse" required defaultValue="Jaipur Main Mill" className={`${adminInput} mt-1`} />
             </label>
             <label className="text-xs font-medium">
-              Category
+              Type
               <select name="itemType" className={`${adminInput} mt-1`}>
                 <option value="product">Oils, Seeds &amp; De-oiled Cakes</option>
                 <option value="packaging">Packaging (Tins, Drums, Bags)</option>
               </select>
             </label>
             <label className="text-xs font-medium">
-              Product / Item Name *
-              <input name="productName" required placeholder="e.g. Yellow Mustard Oil or 15 kg Tin" className={`${adminInput} mt-1`} />
+              Low-Stock Alert Below (optional)
+              <input name="reorderLevel" type="number" min="0" step="0.001" placeholder="e.g. 500" className={`${adminInput} mt-1`} />
             </label>
             <label className="text-xs font-medium">
-              Update Type
-              <select name="movementType" className={`${adminInput} mt-1`}>
-                <option value="receipt">Stock Added (+)</option>
-                <option value="dispatch">Stock Sent Out (−)</option>
-                <option value="adjustment">Stock Correction (+ or −)</option>
-                <option value="return">Customer Return (+)</option>
-              </select>
-            </label>
-            <label className="text-xs font-medium">
-              Quantity *
-              <input name="quantity" type="number" step="0.001" required className={`${adminInput} mt-1`} />
-            </label>
-            <label className="text-xs font-medium">
-              Unit
-              <select name="unit" className={`${adminInput} mt-1`}>
-                {QUANTITY_UNITS.map((u) => (
-                  <option key={u}>{u}</option>
-                ))}
-              </select>
-            </label>
-            <label className="text-xs font-medium">
-              Minimum Stock Level (optional)
-              <input name="reorderLevel" type="number" min="0" step="0.001" className={`${adminInput} mt-1`} />
-            </label>
-            <label className="text-xs font-medium">
-              Reference / Batch No.
+              Batch / Bill No. (optional)
               <input name="reference" className={`${adminInput} mt-1`} />
             </label>
-            <label className="text-xs font-medium">
-              Notes
+            <label className="text-xs font-medium sm:col-span-2">
+              Notes (optional)
               <input name="notes" className={`${adminInput} mt-1`} />
             </label>
-            <div className="sm:col-span-3">
+            <div className="sm:col-span-3 flex gap-2">
               <button type="submit" disabled={busy} className={adminBtnPrimary}>
-                <Plus className="h-4 w-4" /> Save Stock Update
+                Save Stock Update
+              </button>
+              <button
+                type="button"
+                onClick={() => setShowStockForm(false)}
+                className={adminBtnSecondary}
+              >
+                Cancel
               </button>
             </div>
           </form>
         )}
 
         {/* Current Balances */}
-        <div className="overflow-hidden rounded-2xl border border-border bg-card">
-          <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border px-5 py-3.5">
-            <span className="font-semibold text-sm">Available Stock</span>
-            <div className="flex flex-wrap gap-1.5">
-              {(
-                [
-                  ["all", "All Stock"],
-                  ["product", "Oils, Seeds & Cakes"],
-                  ["packaging", "Packaging"],
-                ] as const
-              ).map(([key, label]) => (
-                <button
-                  key={key}
-                  type="button"
-                  onClick={() => setStockFilter(key)}
-                  className={`rounded-full border px-3 py-1 text-xs font-medium transition ${
-                    stockFilter === key
-                      ? "border-primary bg-primary/15 text-primary"
-                      : "border-border text-muted-foreground hover:text-foreground"
-                  }`}
-                >
-                  {label}
-                </button>
-              ))}
-            </div>
+        <div className="admin-card overflow-hidden rounded-xl">
+          <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border px-5 py-3">
+            <span className="font-semibold text-sm">Available Stock in Factory</span>
+            <span className="text-xs text-muted-foreground">
+              {inv.items.filter((i) => matchesStockFilter(i, stockFilter)).length} items
+            </span>
           </div>
-          {inv.items.filter((i) => stockFilter === "all" || i.item_type === stockFilter).length === 0 ? (
+          {inv.items.filter((i) => matchesStockFilter(i, stockFilter)).length === 0 ? (
             <div className="p-8 text-center text-sm text-muted-foreground">
               No stock balances recorded for this filter yet.
             </div>
@@ -240,16 +319,16 @@ export function OperationsModule({
               <table className="w-full text-left text-sm">
                 <thead className="bg-secondary/40 text-xs uppercase text-muted-foreground">
                   <tr>
-                    <th className="px-4 py-2.5">Warehouse</th>
+                    <th className="px-4 py-2.5">Godown</th>
                     <th className="px-4 py-2.5">Type</th>
                     <th className="px-4 py-2.5">Item</th>
                     <th className="px-4 py-2.5">Available</th>
-                    <th className="px-4 py-2.5">Minimum Level</th>
+                    <th className="px-4 py-2.5">Low-Stock Alert</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-border">
                   {inv.items
-                    .filter((i) => stockFilter === "all" || i.item_type === stockFilter)
+                    .filter((i) => matchesStockFilter(i, stockFilter))
                     .map((item) => (
                     <tr
                       key={item.id}
@@ -307,13 +386,29 @@ export function OperationsModule({
     );
   }
 
-  // DISPATCH VIEW
+  // DISPATCH / DELIVERIES VIEW
   return (
-    <div className="space-y-6">
+    <div className="space-y-5">
       {notice && <AdminAlert type={notice.type} message={notice.text} onDismiss={() => setNotice(null)} />}
 
-      {canManageDispatch && (
+      <div className="admin-card flex flex-wrap items-center justify-between gap-3 rounded-xl p-3.5">
+        <p className="text-xs text-muted-foreground">
+          Dispatch confirmed orders, enter truck / LR details, and mark orders delivered.
+        </p>
+        {canManageDispatch && (
+          <button
+            type="button"
+            onClick={() => setShowDispatchForm((v) => !v)}
+            className={adminBtnPrimary}
+          >
+            <Truck className="h-3.5 w-3.5" /> {showDispatchForm ? "Close Form" : "Dispatch Order"}
+          </button>
+        )}
+      </div>
+
+      {canManageDispatch && showDispatchForm && (
         <form
+          key={preselectOrderId ?? "dispatch-form"}
           onSubmit={async (e) => {
             e.preventDefault();
             const form = e.currentTarget;
@@ -331,29 +426,43 @@ export function OperationsModule({
                 deliveryNotes: String(fd.get("deliveryNotes") ?? ""),
                 documentUrl: String(fd.get("documentUrl") ?? ""),
                 status: String(fd.get("status") ?? "In Transit") as DispatchStatus,
+                deductStock: fd.has("deductStock"),
               },
             });
             setBusy(false);
             if (res.ok) {
               form.reset();
-              setNotice({ type: "success", text: "Dispatch record created and order status synced." });
+              setShowDispatchForm(false);
+              const stockMsg =
+                res.data.stockDeductedCount > 0
+                  ? ` Stock updated for ${res.data.stockDeductedCount} order ${res.data.stockDeductedCount === 1 ? "item" : "items"}.`
+                  : "";
+              setNotice({
+                type: "success",
+                text: `Delivery recorded and order status updated.${stockMsg}`,
+              });
               void load();
             } else {
               setNotice({ type: "error", text: res.message });
             }
           }}
-          className="rounded-xl border border-border bg-card p-5 grid gap-4 sm:grid-cols-3"
+          className="admin-card rounded-xl p-5 grid gap-4 sm:grid-cols-3"
         >
-          <h3 className="sm:col-span-3 text-base font-semibold">Schedule Delivery</h3>
+          <h3 className="sm:col-span-3 text-sm font-semibold">Dispatch an Order</h3>
           {orders.length === 0 ? (
             <p className="sm:col-span-3 text-xs text-muted-foreground">
-              No confirmed orders available to deliver yet.
+              No active orders available to dispatch yet.
             </p>
           ) : (
             <>
               <label className="text-xs font-medium">
                 Order *
-                <select name="orderId" required className={`${adminInput} mt-1`}>
+                <select
+                  name="orderId"
+                  required
+                  defaultValue={preselectOrderId ?? ""}
+                  className={`${adminInput} mt-1`}
+                >
                   <option value="">Select order…</option>
                   {orders.map((o) => (
                     <option key={o.id} value={o.id}>
@@ -383,7 +492,7 @@ export function OperationsModule({
                 <input name="vehicleNumber" placeholder="RJ 14 XX 0000" className={`${adminInput} mt-1 uppercase`} />
               </label>
               <label className="text-xs font-medium">
-                Consignment / LR Number *
+                LR / Bilty Number *
                 <input name="lrNumber" required className={`${adminInput} mt-1`} />
               </label>
               <label className="text-xs font-medium">
@@ -397,20 +506,31 @@ export function OperationsModule({
                 />
               </label>
               <label className="text-xs font-medium">
-                Expected Arrival
+                Expected Arrival (optional)
                 <input type="date" name="expectedArrival" className={`${adminInput} mt-1`} />
               </label>
               <label className="text-xs font-medium">
-                Dispatch Document URL (optional)
+                Document Link (optional)
                 <input name="documentUrl" className={`${adminInput} mt-1`} />
               </label>
               <label className="text-xs font-medium sm:col-span-3">
-                Delivery Notes
+                Delivery Notes (optional)
                 <input name="deliveryNotes" className={`${adminInput} mt-1`} />
               </label>
-              <div className="sm:col-span-3">
+              <label className="sm:col-span-3 inline-flex items-center gap-2 text-xs text-foreground">
+                <input type="checkbox" name="deductStock" defaultChecked />
+                Automatically deduct order quantities from available stock (once per order)
+              </label>
+              <div className="sm:col-span-3 flex gap-2">
                 <button type="submit" disabled={busy} className={adminBtnPrimary}>
-                  <Truck className="h-4 w-4" /> Record Dispatch
+                  <Truck className="h-3.5 w-3.5" /> Save Dispatch
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setShowDispatchForm(false)}
+                  className={adminBtnSecondary}
+                >
+                  Cancel
                 </button>
               </div>
             </>

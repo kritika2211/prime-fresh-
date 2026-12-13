@@ -1,0 +1,68 @@
+import * as portal from "@backend/services/customer-portal.server";
+import * as pricingSvc from "@backend/services/pricing-logistics.server";
+import * as workflow from "@backend/services/order-workflow.server";
+import type { DeliveryLocationInput } from "@backend/models/pricing";
+import type {
+  BulkOrderItemInput,
+  CustomerAddressInput,
+  CustomerProfileUpdateInput,
+  CustomerSignInInput,
+  CustomerSignUpInput,
+  GuestLinkOtpRequestInput,
+  GuestLinkOtpVerifyInput,
+  GuestOtpRequestInput,
+  GuestOtpVerifyInput,
+  OrderMessageInput,
+  PublicBulkOrderInput,
+  RespondOrderQuotationInput,
+} from "@backend/models/types";
+
+export const customerController = {
+  authState: () => portal.getCustomerAuthState(),
+  signUp: async (input: CustomerSignUpInput) => {
+    const res = await portal.customerSignUp(input);
+    return res.customer;
+  },
+  signIn: async (input: CustomerSignInInput) => {
+    const res = await portal.customerSignIn(input);
+    return res.customer;
+  },
+  signOut: async () => {
+    await portal.customerSignOut();
+    return true;
+  },
+  syncCart: (items: unknown[]) => portal.syncCustomerCart(items),
+  estimateOrderPricing: (input: {
+    items: BulkOrderItemInput[];
+    location?: DeliveryLocationInput | undefined;
+  }) => pricingSvc.estimatePublicOrderPricing(input),
+  submitBulkOrder: (input: PublicBulkOrderInput) => portal.submitPublicBulkOrder(input),
+
+  // Registered buyer portal (optional account)
+  listMyOrders: () => portal.listMyOrders(),
+  confirmMyOrder: (orderId: string) => portal.confirmMyOrder(orderId),
+  respondMyOrderQuotation: (input: RespondOrderQuotationInput) =>
+    portal.respondMyOrderQuotation(input),
+  addMyOrderMessage: (input: OrderMessageInput) => portal.addMyOrderMessage(input),
+  updateMyProfile: (input: CustomerProfileUpdateInput) => portal.updateMyProfile(input),
+  listMyAddresses: () => portal.listMyAddresses(),
+  saveMyAddress: (input: CustomerAddressInput) => portal.saveMyAddress(input),
+  deleteMyAddress: (addressId: string) => portal.deleteMyAddress(addressId),
+  requestLinkMyGuestOrdersOtp: (input: GuestLinkOtpRequestInput) =>
+    portal.requestLinkMyGuestOrdersOtp(input.phone),
+  verifyAndLinkMyGuestOrders: (input: GuestLinkOtpVerifyInput) =>
+    portal.verifyAndLinkMyGuestOrders(input.phone, input.otp),
+  linkCurrentGuestSessionToMyAccount: () => portal.linkCurrentGuestSessionToMyAccount(),
+
+  // Guest Order Tracking (OTP-verified, no account required)
+  requestGuestOrderOtp: (input: GuestOtpRequestInput) => workflow.requestGuestOrderOtp(input),
+  verifyGuestOrderOtp: (input: GuestOtpVerifyInput) => workflow.verifyGuestOrderOtp(input),
+  getGuestTrackedOrders: () => workflow.getGuestTrackedOrders(),
+  clearGuestTrackingSession: async () => {
+    workflow.clearGuestTrackingSession();
+    return true;
+  },
+  respondGuestOrderQuotation: (input: RespondOrderQuotationInput) =>
+    workflow.respondToGuestOrderQuotation(input),
+  addGuestOrderMessage: (input: OrderMessageInput) => workflow.addGuestOrderMessage(input),
+};

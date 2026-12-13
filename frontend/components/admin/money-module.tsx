@@ -78,7 +78,7 @@ function MigrationNotice() {
       <p className="mt-1">
         Run{" "}
         <code className="rounded bg-black/30 px-1.5 py-0.5 text-xs">
-          sql/migrations/004_factory_operations_and_accounting.sql
+          database/migrations/004_factory_operations_and_accounting.sql
         </code>{" "}
         once in Supabase SQL Editor to enable Supplier Payments, Expenses, Payment History, and
         GST Tax Invoices.
@@ -166,10 +166,10 @@ export function MoneyModule({
 
   if (loading) return <AdminLoading label="Loading financial records…" />;
 
-  const activeOrders = orders;
+  const activeOrders = orders.filter((o) => o.status !== "Cancelled");
   const totalReceivedPaise = activeOrders.reduce((s, o) => s + o.paid_paise, 0);
   const toCollectOrders = activeOrders.filter(
-    (o) => o.payment_status !== "Paid" && o.total_paise - o.paid_paise > 0,
+    (o) => o.pricing_confirmed && o.payment_status !== "Paid" && o.total_paise - o.paid_paise > 0,
   );
   const totalToCollectPaise = toCollectOrders.reduce(
     (s, o) => s + Math.max(0, o.total_paise - o.paid_paise),
@@ -320,10 +320,10 @@ export function MoneyModule({
   }
 
   const tabs: { key: MoneyTab; label: string }[] = [
-    { key: "collect", label: `Payments to Collect (${toCollectOrders.length})` },
-    { key: "suppliers", label: `Supplier Payments (${unpaidPurchases.length})` },
-    { key: "expenses", label: `Expenses (${expenses.length})` },
-    { key: "invoices", label: `Invoices (${invoices.length})` },
+    { key: "collect", label: `Money Customers Owe (${toCollectOrders.length})` },
+    { key: "suppliers", label: `Money We Owe Suppliers (${unpaidPurchases.length})` },
+    { key: "expenses", label: `Business Expenses (${expenses.length})` },
+    { key: "invoices", label: `GST Invoices (${invoices.length})` },
     { key: "history", label: `Payment History (${transactions.length})` },
   ];
 
@@ -338,56 +338,56 @@ export function MoneyModule({
       )}
 
       {/* 4 Headline Financial Figures */}
-      <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-        <div className="rounded-2xl border border-primary/30 bg-card p-5">
-          <p className="text-xs font-medium text-muted-foreground">Payments to Collect</p>
-          <p className="mt-2 font-display text-3xl tabular-nums text-primary">
+      <div className="grid gap-3.5 sm:grid-cols-2 xl:grid-cols-4">
+        <div className="admin-card min-w-0 overflow-hidden rounded-xl !border-primary/30 px-4 py-3.5">
+          <p className="text-xs font-medium text-muted-foreground">Money Customers Owe</p>
+          <p className="mt-2 break-words text-xl sm:text-2xl font-semibold leading-tight tracking-tight tabular-nums text-primary">
             {formatINR(totalToCollectPaise)}
           </p>
-          <p className="mt-1 text-xs text-muted-foreground">
-            {toCollectOrders.length} buyer {toCollectOrders.length === 1 ? "order" : "orders"}
+          <p className="mt-1 text-[11px] text-muted-foreground">
+            {toCollectOrders.length} unpaid {toCollectOrders.length === 1 ? "order" : "orders"}
           </p>
         </div>
 
-        <div className="rounded-2xl border border-border bg-card p-5">
+        <div className="admin-card min-w-0 overflow-hidden rounded-xl px-4 py-3.5">
           <p className="text-xs font-medium text-muted-foreground">Payments Received</p>
-          <p className="mt-2 font-display text-3xl tabular-nums text-emerald-300">
+          <p className="mt-2 break-words text-xl sm:text-2xl font-semibold leading-tight tracking-tight tabular-nums text-emerald-300">
             {formatINR(totalReceivedPaise)}
           </p>
-          <p className="mt-1 text-xs text-muted-foreground">From buyer orders</p>
+          <p className="mt-1 text-[11px] text-muted-foreground">From customer orders</p>
         </div>
 
-        <div className="rounded-2xl border border-border bg-card p-5">
-          <p className="text-xs font-medium text-muted-foreground">Supplier Balances Due</p>
-          <p className="mt-2 font-display text-3xl tabular-nums text-foreground">
+        <div className="admin-card min-w-0 overflow-hidden rounded-xl px-4 py-3.5">
+          <p className="text-xs font-medium text-muted-foreground">Money We Owe Suppliers</p>
+          <p className="mt-2 break-words text-xl sm:text-2xl font-semibold leading-tight tracking-tight tabular-nums text-foreground">
             {formatINR(totalSupplierDuePaise)}
           </p>
-          <p className="mt-1 text-xs text-muted-foreground">
-            {unpaidPurchases.length} unpaid {unpaidPurchases.length === 1 ? "bill" : "bills"}
+          <p className="mt-1 text-[11px] text-muted-foreground">
+            {unpaidPurchases.length} unpaid {unpaidPurchases.length === 1 ? "purchase" : "purchases"}
           </p>
         </div>
 
-        <div className="rounded-2xl border border-border bg-card p-5">
-          <p className="text-xs font-medium text-muted-foreground">Recorded Expenses</p>
-          <p className="mt-2 font-display text-3xl tabular-nums text-foreground">
+        <div className="admin-card min-w-0 overflow-hidden rounded-xl px-4 py-3.5">
+          <p className="text-xs font-medium text-muted-foreground">Business Expenses</p>
+          <p className="mt-2 break-words text-xl sm:text-2xl font-semibold leading-tight tracking-tight tabular-nums text-foreground">
             {formatINR(totalExpensesPaise)}
           </p>
-          <p className="mt-1 text-xs text-muted-foreground">
+          <p className="mt-1 text-[11px] text-muted-foreground">
             {expenses.length} {expenses.length === 1 ? "entry" : "entries"}
           </p>
         </div>
       </div>
 
       {/* Money Tabs */}
-      <div className="flex flex-wrap items-center gap-1.5 border-b border-border pb-3">
+      <div className="inline-flex max-w-full flex-wrap items-center gap-1 rounded-xl border border-white/[0.08] bg-white/[0.025] p-1">
         {tabs.map((t) => (
           <button
             key={t.key}
             type="button"
             onClick={() => setTab(t.key)}
-            className={`rounded-lg px-3.5 py-2 text-sm font-medium transition ${
+            className={`rounded-lg px-3 py-1.5 text-[13px] font-medium transition duration-150 cursor-pointer ${
               tab === t.key
-                ? "bg-primary/15 text-primary"
+                ? "bg-primary/[0.16] text-primary shadow-[inset_0_0_0_1px_oklch(80%_0.145_78/0.25)]"
                 : "text-muted-foreground hover:bg-white/[0.04] hover:text-foreground"
             }`}
           >
@@ -828,7 +828,7 @@ export function MoneyModule({
                   className={adminBtnPrimary}
                 >
                   <Receipt className="h-4 w-4" />{" "}
-                  {showInvoiceForm ? "Close Form" : "Generate Invoice from Order"}
+                  {showInvoiceForm ? "Close Form" : "Create GST Invoice"}
                 </button>
               </div>
             )}
@@ -839,7 +839,7 @@ export function MoneyModule({
                 className="grid gap-4 rounded-2xl border border-border bg-card p-6 sm:grid-cols-3"
               >
                 <h3 className="sm:col-span-3 text-base font-semibold">
-                  Generate GST Tax Invoice
+                  Create GST Invoice
                 </h3>
                 {ordersWithoutInvoice.length === 0 ? (
                   <p className="sm:col-span-3 text-sm text-muted-foreground">

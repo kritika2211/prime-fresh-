@@ -1,5 +1,7 @@
 import { requireStaff } from "@backend/middlewares/auth.middleware";
 import * as store from "@backend/services/b2b-store.server";
+import * as workflow from "@backend/services/order-workflow.server";
+import type { OrderMessageInput, SendOrderQuotationInput } from "@backend/models/types";
 
 export const salesController = {
   getDashboard: async () => {
@@ -101,5 +103,25 @@ export const salesController = {
     const actor = await requireStaff("orders.manage");
     await store.updateAdminOrder(actor, input);
     return true;
+  },
+  updateOrderPricing: async (input: Parameters<typeof store.updateAdminOrderPricing>[1]) => {
+    const actor = await requireStaff("orders.manage");
+    return store.updateAdminOrderPricing(actor, input);
+  },
+  sendOrderQuotation: async (input: SendOrderQuotationInput) => {
+    const actor = await requireStaff("orders.manage");
+    return workflow.sendOrderQuotationRevision(actor, input);
+  },
+  addAdminOrderMessage: async (input: OrderMessageInput) => {
+    const actor = await requireStaff("orders.manage");
+    return workflow.addOrderMessage({
+      orderId: input.orderId,
+      body: input.body,
+      actor: { type: "admin", staff: actor },
+    });
+  },
+  getNotificationProviderStatus: async () => {
+    await requireStaff("orders.view");
+    return workflow.getNotificationProviderStatus();
   },
 };
