@@ -65,6 +65,10 @@ export const factoryController = {
     const actor = await requireStaff("dispatch.manage");
     return store.saveAdminDispatch(actor, input);
   },
+  downloadDeliveryChallanPdf: async (dispatchId: string) => {
+    const actor = await requireStaff("dispatch.view");
+    return factorySvc.generateDeliveryChallanPdf(actor, dispatchId);
+  },
 
   // Suppliers, Purchases & Production Batches
   listSuppliers: async () => {

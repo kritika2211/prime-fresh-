@@ -12,6 +12,7 @@ import {
   MessageSquare,
   Phone,
   Plus,
+  Search,
   Send,
   Trash2,
   Truck,
@@ -130,6 +131,8 @@ export function OrdersModule({
   const [products, setProducts] = useState<{ id: string; name: string }[]>([]);
   const [loading, setLoading] = useState(true);
   const [filterGroup, setFilterGroup] = useState<OrderFilterGroup>("all");
+  const [searchQuery, setSearchQuery] = useState("");
+  const [dateFilter, setDateFilter] = useState("");
   const [creating, setCreating] = useState(Boolean(initialOpenForm));
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState<{ type: "success" | "error"; text: string } | null>(null);
@@ -186,11 +189,34 @@ export function OrdersModule({
   const cancelledCount = allRows.filter((o) => o.status === "Cancelled").length;
 
   const rows = allRows.filter((o) => {
-    if (filterGroup === "all") return true;
-    if (filterGroup === "review") return REVIEW_STATUSES.has(o.status);
-    if (filterGroup === "progress") return PROGRESS_STATUSES.has(o.status);
-    if (filterGroup === "completed") return o.status === "Delivered";
-    return o.status === "Cancelled";
+    const matchesGroup =
+      filterGroup === "all"
+        ? true
+        : filterGroup === "review"
+          ? REVIEW_STATUSES.has(o.status)
+          : filterGroup === "progress"
+            ? PROGRESS_STATUSES.has(o.status)
+            : filterGroup === "completed"
+              ? o.status === "Delivered"
+              : o.status === "Cancelled";
+    if (!matchesGroup) return false;
+    if (dateFilter && !String(o.created_at ?? "").startsWith(dateFilter)) return false;
+    const needle = searchQuery.trim().toLowerCase();
+    if (needle) {
+      const hay = [
+        o.order_number,
+        o.customer_name,
+        o.customer_contact,
+        o.customer_phone,
+        o.delivery_address,
+        ...o.items.map((i) => i.product_name),
+      ]
+        .filter(Boolean)
+        .join(" ")
+        .toLowerCase();
+      if (!hay.includes(needle)) return false;
+    }
+    return true;
   });
 
   useEffect(() => {
@@ -395,49 +421,83 @@ export function OrdersModule({
         />
       )}
 
-      <div className="admin-card flex flex-wrap items-center justify-between gap-3 rounded-xl p-3.5">
-        <div className="flex flex-wrap items-center gap-1.5">
-          {(
-            [
-              { key: "all" as const, label: "All Orders", count: allRows.length },
-              { key: "review" as const, label: "Needs Price / Review", count: reviewCount, highlight: true },
-              { key: "progress" as const, label: "In Progress", count: progressCount },
-              { key: "completed" as const, label: "Completed", count: completedCount },
-              ...(cancelledCount > 0
-                ? [{ key: "cancelled" as const, label: "Cancelled", count: cancelledCount }]
-                : []),
-            ]
-          ).map((tab) => (
-            <button
-              key={tab.key}
-              type="button"
-              onClick={() => setFilterGroup(tab.key)}
-              className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-medium transition cursor-pointer ${
-                filterGroup === tab.key
-                  ? "bg-primary/15 text-primary ring-1 ring-primary/30"
-                  : "text-muted-foreground hover:bg-white/[0.05] hover:text-foreground"
-              }`}
-            >
-              <span>{tab.label}</span>
-              {tab.count > 0 && (
-                <span
-                  className={`rounded-full px-1.5 py-0.5 text-[10px] font-semibold tabular-nums ${
-                    "highlight" in tab && tab.highlight
-                      ? "bg-primary/20 text-primary"
-                      : "bg-white/[0.07] text-muted-foreground"
-                  }`}
-                >
-                  {tab.count}
-                </span>
-              )}
+      <div className="admin-card space-y-3 rounded-xl p-3.5">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="flex flex-wrap items-center gap-1.5">
+            {(
+              [
+                { key: "all" as const, label: "All Orders", count: allRows.length },
+                { key: "review" as const, label: "Needs Price / Review", count: reviewCount, highlight: true },
+                { key: "progress" as const, label: "In Progress", count: progressCount },
+                { key: "completed" as const, label: "Completed", count: completedCount },
+                ...(cancelledCount > 0
+                  ? [{ key: "cancelled" as const, label: "Cancelled", count: cancelledCount }]
+                  : []),
+              ]
+            ).map((tab) => (
+              <button
+                key={tab.key}
+                type="button"
+                onClick={() => setFilterGroup(tab.key)}
+                className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-medium transition cursor-pointer ${
+                  filterGroup === tab.key
+                    ? "bg-primary/15 text-primary ring-1 ring-primary/30"
+                    : "text-muted-foreground hover:bg-white/[0.05] hover:text-foreground"
+                }`}
+              >
+                <span>{tab.label}</span>
+                {tab.count > 0 && (
+                  <span
+                    className={`rounded-full px-1.5 py-0.5 text-[10px] font-semibold tabular-nums ${
+                      "highlight" in tab && tab.highlight
+                        ? "bg-primary/20 text-primary"
+                        : "bg-white/[0.07] text-muted-foreground"
+                    }`}
+                  >
+                    {tab.count}
+                  </span>
+                )}
+              </button>
+            ))}
+          </div>
+          {canManage && (
+            <button type="button" onClick={() => setCreating((v) => !v)} className={adminBtnPrimary}>
+              <Plus className="h-3.5 w-3.5" /> {creating ? "Close Form" : "Add Order"}
             </button>
-          ))}
+          )}
         </div>
-        {canManage && (
-          <button type="button" onClick={() => setCreating((v) => !v)} className={adminBtnPrimary}>
-            <Plus className="h-3.5 w-3.5" /> {creating ? "Close Form" : "Add Order"}
-          </button>
-        )}
+
+        <div className="flex flex-wrap items-center gap-2">
+          <div className="relative flex-1 min-w-[200px]">
+            <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
+            <input
+              type="search"
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              placeholder="Search order no., customer, phone, or product…"
+              className={`${adminInput} pl-9`}
+            />
+          </div>
+          <input
+            type="date"
+            aria-label="Filter orders by date"
+            value={dateFilter}
+            onChange={(e) => setDateFilter(e.target.value)}
+            className={`${adminInput} w-auto`}
+          />
+          {(searchQuery || dateFilter) && (
+            <button
+              type="button"
+              onClick={() => {
+                setSearchQuery("");
+                setDateFilter("");
+              }}
+              className={adminBtnSecondary}
+            >
+              Clear
+            </button>
+          )}
+        </div>
       </div>
 
       {creating && canManage && (

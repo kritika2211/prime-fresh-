@@ -2,6 +2,7 @@ import { useEffect, useState, type FormEvent } from "react";
 import {
   Archive,
   Building2,
+  Download,
   Edit3,
   FileText,
   IndianRupee,
@@ -18,7 +19,13 @@ import {
   saveAdminCustomerFn,
 } from "@backend/routes/admin.routes";
 import { hasPermission } from "@backend/middlewares/rbac";
-import { BUYER_CATEGORIES, formatDateIN, formatINR, type StaffPrincipal } from "@backend/models/types";
+import {
+  BUYER_CATEGORIES,
+  formatDateIN,
+  formatINR,
+  toCsv,
+  type StaffPrincipal,
+} from "@backend/models/types";
 import {
   AdminAlert,
   AdminEmpty,
@@ -28,6 +35,7 @@ import {
   adminBtnPrimary,
   adminBtnSecondary,
   adminInput,
+  downloadCsvFile,
 } from "./admin-ui";
 
 type CustomerSummary = Extract<
@@ -168,11 +176,52 @@ export function CustomersModule({
             className={`${adminInput} pl-9`}
           />
         </form>
-        {canManage && (
-          <button type="button" onClick={() => setCreating((v) => !v)} className={adminBtnPrimary}>
-            <Plus className="h-3.5 w-3.5" /> {creating ? "Close Form" : "Add Customer"}
-          </button>
-        )}
+        <div className="flex flex-wrap items-center gap-2">
+          {rows.length > 0 && (
+            <button
+              type="button"
+              onClick={() =>
+                downloadCsvFile(
+                  toCsv(
+                    [
+                      "Customer Code",
+                      "Business Name",
+                      "Contact Person",
+                      "Phone",
+                      "Email",
+                      "GSTIN",
+                      "Category",
+                      "Enquiries",
+                      "Quotations",
+                      "Orders",
+                    ],
+                    rows.map((c) => [
+                      c.customer_code,
+                      c.business_name,
+                      c.contact_person,
+                      c.phone,
+                      c.email,
+                      c.gstin,
+                      c.category,
+                      c.enquiries_count,
+                      c.quotations_count,
+                      c.orders_count,
+                    ]),
+                  ),
+                  `prime-fresh-customers-${new Date().toISOString().slice(0, 10)}.csv`,
+                )
+              }
+              className={adminBtnSecondary}
+            >
+              <Download className="h-3.5 w-3.5" /> Export CSV
+            </button>
+          )}
+          {canManage && (
+            <button type="button" onClick={() => setCreating((v) => !v)} className={adminBtnPrimary}>
+              <Plus className="h-3.5 w-3.5" /> {creating ? "Close Form" : "Add Customer"}
+            </button>
+          )}
+        </div>
       </div>
 
       {creating && canManage && (

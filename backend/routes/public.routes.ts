@@ -24,8 +24,17 @@ export const fetchPublicPage = createServerFn({ method: "GET" })
 export const submitPublicRfq = createServerFn({ method: "POST" })
   .validator(publicEnquirySchema)
   .handler(async ({ data }) => {
-    const { publicController } = await import("@backend/controllers/public.controller");
+    const [{ publicController }, { enforceRateLimit }] = await Promise.all([
+      import("@backend/controllers/public.controller"),
+      import("@backend/middlewares/rate-limit.server"),
+    ]);
     try {
+      enforceRateLimit({
+        scope: "public_rfq",
+        maxRequests: 10,
+        windowMs: 10 * 60_000,
+        message: "Too many quote requests from this device. Please wait a few minutes and try again.",
+      });
       const result = await publicController.submitEnquiry(data);
       return { ok: true as const, ...result };
     } catch (err) {
@@ -53,8 +62,16 @@ export const respondToPublicQuoteFn = createServerFn({ method: "POST" })
     }),
   )
   .handler(async ({ data }) => {
-    const { publicController } = await import("@backend/controllers/public.controller");
+    const [{ publicController }, { enforceRateLimit }] = await Promise.all([
+      import("@backend/controllers/public.controller"),
+      import("@backend/middlewares/rate-limit.server"),
+    ]);
     try {
+      enforceRateLimit({
+        scope: "public_quote_response",
+        maxRequests: 15,
+        windowMs: 10 * 60_000,
+      });
       const quote = await publicController.respondToQuote(
         data.reference,
         data.decision,

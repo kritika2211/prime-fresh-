@@ -15,6 +15,7 @@ import {
   createInvoiceFromOrderFn,
   deleteExpenseFn,
   downloadInvoicePdfFn,
+  downloadPaymentReceiptPdfFn,
   fetchExpensesFn,
   fetchInvoicesFn,
   fetchPaymentTransactionsFn,
@@ -974,7 +975,8 @@ export function MoneyModule({
                     <th className="px-4 py-3">Type</th>
                     <th className="px-4 py-3">Party</th>
                     <th className="px-4 py-3">Mode &amp; Reference</th>
-                    <th className="px-5 py-3 text-right">Amount</th>
+                    <th className="px-4 py-3 text-right">Amount</th>
+                    <th className="px-5 py-3 text-right">Receipt</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-border">
@@ -1000,12 +1002,35 @@ export function MoneyModule({
                         {tx.reference_number ? ` · Ref: ${tx.reference_number}` : ""}
                       </td>
                       <td
-                        className={`px-5 py-3 text-right font-semibold tabular-nums ${
+                        className={`px-4 py-3 text-right font-semibold tabular-nums ${
                           tx.direction === "received" ? "text-emerald-300" : "text-foreground"
                         }`}
                       >
                         {tx.direction === "received" ? "+" : "−"}
                         {formatINR(tx.amount_paise)}
+                      </td>
+                      <td className="px-5 py-3 text-right whitespace-nowrap">
+                        <button
+                          type="button"
+                          disabled={busy}
+                          onClick={async () => {
+                            setBusy(true);
+                            const res = await downloadPaymentReceiptPdfFn({ data: { id: tx.id } });
+                            setBusy(false);
+                            if (res.ok) {
+                              downloadBase64File(
+                                res.data.base64,
+                                res.data.fileName,
+                                "application/pdf",
+                              );
+                            } else {
+                              setNotice({ type: "error", text: res.message });
+                            }
+                          }}
+                          className={adminBtnSecondary}
+                        >
+                          <FileText className="h-3.5 w-3.5" /> PDF
+                        </button>
                       </td>
                     </tr>
                   ))}

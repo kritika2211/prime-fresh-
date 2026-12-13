@@ -57,8 +57,8 @@ export function validateEnquiry(input: Record<string, string>) {
   const errors: Record<string, string> = {};
   if (!(input["name"] ?? "").trim()) errors["name"] = "Enter your name.";
   if (!(input["company"] ?? "").trim()) errors["company"] = "Enter your company name.";
-  if (!/^\+?[0-9 ()-]{8,}$/.test((input["phone"] ?? "").trim()))
-    errors["phone"] = "Enter a valid phone number.";
+  if (!/^[0-9]{10}$/.test((input["phone"] ?? "").trim()))
+    errors["phone"] = "Enter a valid 10-digit mobile number.";
   if (!/^\S+@\S+\.\S+$/.test((input["email"] ?? "").trim()))
     errors["email"] = "Enter a valid business email.";
   if (!(input["quantity"] ?? "").trim()) errors["quantity"] = "Enter the required quantity.";

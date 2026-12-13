@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { ClipboardList, ShoppingBag } from "lucide-react";
+import { ClipboardList, MessageCircle, ShoppingBag } from "lucide-react";
 import { BUSINESS, MAPS_URL } from "@backend/utils/business";
 import { validateEnquiry } from "@frontend/services/workflow";
 import { submitPublicRfq } from "@backend/routes/public.routes";
@@ -242,6 +242,32 @@ const CAT_LABEL: Record<Cat, string> = {
   Seeds: "Raw Seeds",
   Cakes: "De-oiled Cakes",
 };
+const WHATSAPP_URL =
+  "https://wa.me/919057292529?text=Hello%20Prime%20Fresh%20Oil%20Mills%2C%20I%20would%20like%20to%20enquire%20about%20a%20bulk%20order.";
+
+const STOREFRONT_FAQS: { q: string; a: string }[] = [
+  {
+    q: "Do I need to create an account to place a bulk order?",
+    a: "No. You can browse products, add items to your cart, and submit an order or bulk quotation request directly as a guest. After submission, you receive an order reference that you can track anytime on our Track Order page using mobile OTP verification.",
+  },
+  {
+    q: "What is the minimum order quantity (MOQ)?",
+    a: "For edible oils (Yellow Mustard Oil, Black Mustard Oil, Groundnut Oil, and White Sesame Seed Oil), the minimum wholesale order quantity is 100 litres. Raw seeds and de-oiled cakes do not carry the 100-litre oil restriction.",
+  },
+  {
+    q: "Are the listed product rates inclusive of GST, packaging, and transport?",
+    a: "All product rates listed on the website are ex-factory base rates from our Jaipur mill. Applicable GST, packaging charges, and transportation charges are calculated separately and confirmed in your formal quotation before order confirmation.",
+  },
+  {
+    q: "How does quotation approval and order confirmation work?",
+    a: "Once you submit an order or bulk quote request, our mill team reviews your quantities, packaging, and delivery location and issues a formal quotation. Your order is confirmed only after you review and accept the latest quotation.",
+  },
+  {
+    q: "What is the estimated delivery timeline?",
+    a: "Confirmed orders are targeted for delivery within 7 days, subject to stock availability, packaging readiness, delivery location, and transporter scheduling. Dispatch details including vehicle and LR number are shared once dispatched.",
+  },
+];
+
 const NAV = [
   ["Catalog", "#catalog"],
   ["Who We Serve", "#serve"],
@@ -730,6 +756,7 @@ export function HomePage({
             </div>
 
             <form
+              noValidate
               onSubmit={async (e) => {
                 e.preventDefault();
                 if (submittingRef.current || submitting) return;
@@ -737,9 +764,8 @@ export function HomePage({
                 if (!nextErrors["name"] && form.name.trim().length < 2) {
                   nextErrors["name"] = "Enter the contact person's name (at least 2 characters).";
                 }
-                const phoneDigits = form.phone.replace(/\D/g, "");
-                if (!nextErrors["phone"] && (phoneDigits.length < 7 || phoneDigits.length > 15)) {
-                  nextErrors["phone"] = "Enter a valid mobile number (7 to 15 digits).";
+                if (!/^[0-9]{10}$/.test(form.phone)) {
+                  nextErrors["phone"] = "Enter a valid 10-digit mobile number.";
                 }
                 if (!form.product.trim()) {
                   nextErrors["product"] = "Select the product required.";
@@ -817,10 +843,24 @@ export function HomePage({
               <Field
                 label="Mobile number"
                 type="tel"
-                placeholder="+91 98XXXXXXXX"
+                inputMode="numeric"
+                maxLength={10}
+                pattern="[0-9]{10}"
+                placeholder="10-digit mobile number"
                 value={form.phone}
                 {...(errors["phone"] ? { error: errors["phone"] } : {})}
-                onChange={(value) => setForm((prev) => ({ ...prev, phone: value }))}
+                onKeyDown={(e) => {
+                  if (e.ctrlKey || e.metaKey || e.altKey) return;
+                  if (e.key.length === 1 && !/^[0-9]$/.test(e.key)) {
+                    e.preventDefault();
+                  }
+                }}
+                onChange={(value) =>
+                  setForm((prev) => ({
+                    ...prev,
+                    phone: value.replace(/\D/g, "").slice(0, 10),
+                  }))
+                }
               />
               <Field
                 label="Email"
@@ -986,6 +1026,32 @@ export function HomePage({
         </Section>
 
         <Section
+          id="faqs"
+          eyebrow="FAQs"
+          title={
+            <>
+              Common wholesale <em className="text-gold">questions.</em>
+            </>
+          }
+        >
+          <div className="mt-12 divide-y divide-border overflow-hidden rounded-2xl border border-border bg-card">
+            {STOREFRONT_FAQS.map((item) => (
+              <details key={item.q} className="group px-6 py-5">
+                <summary className="flex cursor-pointer list-none items-center justify-between gap-4 font-display text-xl text-foreground transition hover:text-primary sm:text-2xl">
+                  <span>{item.q}</span>
+                  <span className="shrink-0 font-sans text-lg text-primary transition-transform group-open:rotate-45">
+                    +
+                  </span>
+                </summary>
+                <p className="mt-3 max-w-3xl text-sm leading-relaxed text-muted-foreground">
+                  {item.a}
+                </p>
+              </details>
+            ))}
+          </div>
+        </Section>
+
+        <Section
           id="contact"
           eyebrow="Contact"
           title={
@@ -996,11 +1062,24 @@ export function HomePage({
         >
           <dl className="mt-12 grid gap-10 md:grid-cols-3">
             <div>
-              <dt className="eyebrow">Phone</dt>
-              <dd className="mt-3">
-                <a href={BUSINESS.phoneHref} className="hover:text-primary">
-                  {BUSINESS.phone}
-                </a>
+              <dt className="eyebrow">Phone &amp; WhatsApp</dt>
+              <dd className="mt-3 space-y-2.5">
+                <div>
+                  <a href={BUSINESS.phoneHref} className="hover:text-primary">
+                    {BUSINESS.phone}
+                  </a>
+                </div>
+                <div>
+                  <a
+                    href={WHATSAPP_URL}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className={btnGhost}
+                  >
+                    <MessageCircle className="h-4 w-4 text-primary" />
+                    Chat on WhatsApp ↗
+                  </a>
+                </div>
               </dd>
             </div>
             <div>
@@ -1052,7 +1131,7 @@ export function HomePage({
       </main>
 
       <footer className="border-t border-border px-6 pt-16 pb-8 text-sm">
-        <div className="mx-auto grid max-w-6xl gap-10 md:grid-cols-[1.4fr_1fr_1fr]">
+        <div className="mx-auto grid max-w-6xl gap-10 md:grid-cols-[1.4fr_1fr_1fr_1fr]">
           <div>
             <div className="flex items-center gap-3">
               <img src="/images/emblem.png" alt="" className="h-9 w-9" />
@@ -1077,8 +1156,38 @@ export function HomePage({
                 </li>
               ))}
               <li>
+                <a href="#faqs" className="hover:text-foreground">
+                  FAQs
+                </a>
+              </li>
+              <li>
                 <a href="#legal" className="hover:text-foreground">
                   Legal Information
+                </a>
+              </li>
+            </ul>
+          </div>
+          <div>
+            <p className="eyebrow">Policies</p>
+            <ul className="mt-4 space-y-2 text-muted-foreground">
+              <li>
+                <a href="/privacy" className="hover:text-foreground">
+                  Privacy Policy
+                </a>
+              </li>
+              <li>
+                <a href="/terms" className="hover:text-foreground">
+                  Terms &amp; Conditions
+                </a>
+              </li>
+              <li>
+                <a href="/shipping" className="hover:text-foreground">
+                  Shipping &amp; Delivery
+                </a>
+              </li>
+              <li>
+                <a href="/refunds" className="hover:text-foreground">
+                  Cancellation &amp; Refunds
                 </a>
               </li>
             </ul>
@@ -1089,6 +1198,16 @@ export function HomePage({
               <li>
                 <a href={BUSINESS.phoneHref} className="hover:text-foreground">
                   {BUSINESS.phone}
+                </a>
+              </li>
+              <li>
+                <a
+                  href={WHATSAPP_URL}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="hover:text-foreground"
+                >
+                  WhatsApp Mill Desk ↗
                 </a>
               </li>
               <li className="break-all">
@@ -1103,6 +1222,18 @@ export function HomePage({
           © {new Date().getFullYear()} {BUSINESS.legalName}. All rights reserved.
         </p>
       </footer>
+
+      {/* Subtle Dark-Gold Floating WhatsApp Contact Pill */}
+      <a
+        href={WHATSAPP_URL}
+        target="_blank"
+        rel="noopener noreferrer"
+        aria-label="Chat with Prime Fresh on WhatsApp"
+        className="fixed bottom-5 right-5 z-40 inline-flex items-center gap-2 rounded-full border border-primary/45 bg-card/95 px-4 py-2.5 text-xs font-medium text-foreground shadow-xl backdrop-blur-md transition hover:border-primary hover:text-primary"
+      >
+        <MessageCircle className="h-4 w-4 text-primary" />
+        <span className="hidden sm:inline">WhatsApp</span>
+      </a>
 
       <ProductDetailModal
         product={selectedProduct}
@@ -1182,23 +1313,35 @@ function Field({
   value,
   error,
   type = "text",
+  inputMode,
+  maxLength,
+  pattern,
   placeholder,
   onChange,
+  onKeyDown,
 }: {
   label: string;
   value?: string;
   error?: string | undefined;
   type?: string | undefined;
+  inputMode?: React.HTMLAttributes<HTMLInputElement>["inputMode"] | undefined;
+  maxLength?: number | undefined;
+  pattern?: string | undefined;
   placeholder?: string | undefined;
   onChange?: (value: string) => void;
+  onKeyDown?: React.KeyboardEventHandler<HTMLInputElement> | undefined;
 }) {
   return (
     <label className="text-sm text-muted-foreground">
       {label}
       <input
         type={type}
+        inputMode={inputMode}
+        maxLength={maxLength}
+        pattern={pattern}
         placeholder={placeholder}
         value={value}
+        onKeyDown={onKeyDown}
         onChange={(e) => onChange?.(e.target.value)}
         className="mt-1.5 w-full rounded-lg border border-input bg-background px-3 py-2.5 text-foreground outline-none focus:border-primary"
       />

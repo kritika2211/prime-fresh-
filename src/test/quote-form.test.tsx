@@ -32,7 +32,7 @@ function fillValidBulkQuoteForm() {
     target: { value: "Rajesh Sharma" },
   });
   fireEvent.change(screen.getByLabelText("Mobile number"), {
-    target: { value: "+91 98765 43210" },
+    target: { value: "9876543210" },
   });
   fireEvent.change(screen.getByLabelText("Email"), {
     target: { value: "rajesh@jaipuragro.in" },
@@ -94,7 +94,7 @@ describe("Ordering in Bulk? — Public Bulk Quote form", () => {
         data: expect.objectContaining({
           companyName: "Jaipur Agro Foods",
           fullName: "Rajesh Sharma",
-          phone: "+91 98765 43210",
+          phone: "9876543210",
           email: "rajesh@jaipuragro.in",
           productName: "Groundnut Oil",
           quantity: 500,
@@ -170,7 +170,7 @@ describe("Ordering in Bulk? — Public Bulk Quote form", () => {
       "rajesh@jaipuragro.in",
     );
     expect((screen.getByLabelText("Mobile number") as HTMLInputElement).value).toBe(
-      "+91 98765 43210",
+      "9876543210",
     );
     expect((screen.getByLabelText("Delivery location") as HTMLInputElement).value).toBe(
       "Sitapura, Jaipur, Rajasthan",
@@ -204,5 +204,37 @@ describe("Ordering in Bulk? — Public Bulk Quote form", () => {
     fireEvent.click(screen.getByRole("button", { name: "Request a Bulk Quote" }));
     expect(submitMock).not.toHaveBeenCalled();
     expect(screen.getByText("Enter your name.")).toBeInTheDocument();
+  });
+
+  it("strictly restricts the bulk quote mobile number field to numeric digits only and max 10 digits", () => {
+    render(<HomePage />);
+    const phoneInput = screen.getByLabelText("Mobile number") as HTMLInputElement;
+
+    expect(phoneInput).toHaveAttribute("inputmode", "numeric");
+    expect(phoneInput).toHaveAttribute("maxlength", "10");
+
+    // Non-digit keys are blocked on keyDown
+    const letterAllowed = fireEvent.keyDown(phoneInput, { key: "a" });
+    const plusAllowed = fireEvent.keyDown(phoneInput, { key: "+" });
+    const spaceAllowed = fireEvent.keyDown(phoneInput, { key: " " });
+    const digitAllowed = fireEvent.keyDown(phoneInput, { key: "9" });
+    const backspaceAllowed = fireEvent.keyDown(phoneInput, { key: "Backspace" });
+
+    expect(letterAllowed).toBe(false);
+    expect(plusAllowed).toBe(false);
+    expect(spaceAllowed).toBe(false);
+    expect(digitAllowed).toBe(true);
+    expect(backspaceAllowed).toBe(true);
+
+    // Pasting letters, symbols, or >10 digits keeps strictly numeric digits up to 10 characters
+    fireEvent.change(phoneInput, { target: { value: "abc+98765-43210999" } });
+    expect(phoneInput.value).toBe("9876543210");
+
+    // Fewer than 10 digits fails validation and does not submit
+    fillValidBulkQuoteForm();
+    fireEvent.change(phoneInput, { target: { value: "98765" } });
+    fireEvent.click(screen.getByRole("button", { name: "Request a Bulk Quote" }));
+    expect(submitMock).not.toHaveBeenCalled();
+    expect(screen.getByText("Enter a valid 10-digit mobile number.")).toBeInTheDocument();
   });
 });

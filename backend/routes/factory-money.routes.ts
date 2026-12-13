@@ -254,3 +254,21 @@ export const downloadInvoicePdfFn = createServerFn({ method: "POST" })
       return moneyController.downloadInvoicePdf(data.id);
     }),
   );
+
+export const downloadPaymentReceiptPdfFn = createServerFn({ method: "POST" })
+  .validator(z.object({ id: z.string().uuid() }))
+  .handler(async ({ data }) =>
+    wrap(async () => {
+      const { moneyController } = await import("@backend/controllers/money.controller");
+      return moneyController.downloadPaymentReceiptPdf(data.id);
+    }),
+  );
+
+export const downloadDeliveryChallanPdfFn = createServerFn({ method: "POST" })
+  .validator(z.object({ id: z.string().uuid() }))
+  .handler(async ({ data }) =>
+    wrap(async () => {
+      const { factoryController } = await import("@backend/controllers/factory.controller");
+      return factoryController.downloadDeliveryChallanPdf(data.id);
+    }),
+  );

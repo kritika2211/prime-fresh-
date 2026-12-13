@@ -1,6 +1,10 @@
 import { DEFAULT_BUSINESS_PROFILE } from "@backend/config/database.server";
 import { getSupabaseAdmin, isSupabaseConfigured } from "@backend/config/supabase.server";
-import { generateQuotationPdfBytes } from "@backend/services/pdf.server";
+import {
+  generateDeliveryChallanPdfBytes,
+  generatePaymentReceiptPdfBytes,
+  generateQuotationPdfBytes,
+} from "@backend/services/pdf.server";
 import { sbRecordAuditLog } from "@backend/services/supabase-auth.server";
 import { sbRecordStockMovement } from "@backend/services/supabase-store.server";
 import {
@@ -1005,6 +1009,129 @@ export async function generateInvoicePdf(actor: StaffPrincipal, invoiceId: strin
 
   return {
     fileName: `${String(inv.invoice_number)}.pdf`,
+    base64: Buffer.from(bytes).toString("base64"),
+  };
+}
+
+export async function generatePaymentReceiptPdf(actor: StaffPrincipal, transactionId: string) {
+  const sb = getSupabaseAdmin();
+  const { data: tx, error } = await sb
+    .from("payment_transactions")
+    .select("*")
+    .eq("id", transactionId)
+    .single();
+  if (error || !tx) throw new Error("Payment record not found.");
+
+  const [ordRes, purRes, bizRes] = await Promise.all([
+    tx.order_id
+      ? sb.from("orders").select("order_number").eq("id", String(tx.order_id)).maybeSingle()
+      : Promise.resolve({ data: null }),
+    tx.purchase_id
+      ? sb
+          .from("raw_material_purchases")
+          .select("purchase_number")
+          .eq("id", String(tx.purchase_id))
+          .maybeSingle()
+      : Promise.resolve({ data: null }),
+    sb.from("business_settings").select("value_json").eq("setting_key", "business_profile").maybeSingle(),
+  ]);
+
+  const biz: BusinessProfile = {
+    ...DEFAULT_BUSINESS_PROFILE,
+    ...((bizRes.data?.value_json as Partial<BusinessProfile> | undefined) ?? {}),
+  };
+  const receiptNumber = `PF-RCPT-${String(tx.id).slice(0, 8).toUpperCase()}`;
+
+  const bytes = generatePaymentReceiptPdfBytes({
+    receiptNumber,
+    paymentDate: formatDateIN(String(tx.payment_date ?? tx.created_at)),
+    direction: tx.direction === "paid" ? "paid" : "received",
+    partyName: String(tx.party_name ?? "Customer"),
+    amountPaise: Number(tx.amount_paise ?? 0),
+    paymentMode: String(tx.payment_mode ?? "Bank Transfer"),
+    referenceNumber: String(tx.reference_number ?? ""),
+    orderNumber: ordRes.data?.order_number ? String(ordRes.data.order_number) : undefined,
+    purchaseNumber: purRes.data?.purchase_number ? String(purRes.data.purchase_number) : undefined,
+    notes: String(tx.notes ?? ""),
+    business: biz,
+  });
+
+  await sbRecordAuditLog(actor, "download_payment_receipt_pdf", "payment_transaction", transactionId, {
+    receiptNumber,
+  });
+
+  return {
+    fileName: `${receiptNumber}.pdf`,
+    base64: Buffer.from(bytes).toString("base64"),
+  };
+}
+
+function extractEwayBillFromNotes(rawNotes: string): { ewayBillNumber: string; cleanNotes: string } {
+  const match = rawNotes.match(/E-Way Bill:\s*([A-Za-z0-9\-/]+)/i);
+  if (!match) return { ewayBillNumber: "", cleanNotes: rawNotes.trim() };
+  const cleanNotes = rawNotes
+    .replace(match[0], "")
+    .replace(/^\s*[·|,-]\s*|\s*[·|,-]\s*$/g, "")
+    .trim();
+  return { ewayBillNumber: match[1] ?? "", cleanNotes };
+}
+
+export async function generateDeliveryChallanPdf(actor: StaffPrincipal, dispatchId: string) {
+  const sb = getSupabaseAdmin();
+  const { data: d, error } = await sb.from("dispatches").select("*").eq("id", dispatchId).single();
+  if (error || !d) throw new Error("Dispatch record not found.");
+
+  const [ordRes, itemsRes, bizRes] = await Promise.all([
+    sb.from("orders").select("*").eq("id", String(d.order_id)).single(),
+    sb.from("order_items").select("*").eq("order_id", String(d.order_id)),
+    sb.from("business_settings").select("value_json").eq("setting_key", "business_profile").maybeSingle(),
+  ]);
+  const order = ordRes.data as Record<string, unknown> | null;
+  const custRes = order?.["customer_id"]
+    ? await sb.from("customers").select("*").eq("id", String(order["customer_id"])).maybeSingle()
+    : { data: null };
+  const cust = (custRes.data ?? {}) as Record<string, unknown>;
+
+  const biz: BusinessProfile = {
+    ...DEFAULT_BUSINESS_PROFILE,
+    ...((bizRes.data?.value_json as Partial<BusinessProfile> | undefined) ?? {}),
+  };
+  const { ewayBillNumber, cleanNotes } = extractEwayBillFromNotes(String(d.delivery_notes ?? ""));
+
+  const bytes = generateDeliveryChallanPdfBytes({
+    dispatchNumber: String(d.dispatch_number ?? `PF-DSP-${String(d.id).slice(0, 6).toUpperCase()}`),
+    orderNumber: String(order?.["order_number"] ?? ""),
+    dispatchDate: formatDateIN(String(d.dispatch_date ?? d.created_at)),
+    expectedArrival: d.expected_arrival ? formatDateIN(String(d.expected_arrival)) : "",
+    status: String(d.status ?? "Scheduled"),
+    warehouse: String(d.warehouse ?? "Jaipur Main Mill"),
+    transporterName: String(d.transporter_name ?? ""),
+    vehicleNumber: String(d.vehicle_number ?? ""),
+    lrNumber: String(d.lr_number ?? ""),
+    ewayBillNumber,
+    deliveryNotes: cleanNotes,
+    business: biz,
+    customer: {
+      businessName: String(cust["business_name"] ?? "Customer"),
+      contactPerson: String(cust["contact_person"] ?? ""),
+      phone: String(cust["phone"] ?? ""),
+      gstin: String(cust["gstin"] ?? ""),
+      deliveryAddress: String(order?.["delivery_address"] ?? ""),
+    },
+    items: ((itemsRes.data ?? []) as Record<string, unknown>[]).map((i) => ({
+      productName: String(i["product_name"] ?? ""),
+      packaging: String(i["packaging"] ?? ""),
+      quantity: Number(i["quantity"] ?? 0),
+      unit: String(i["unit"] ?? ""),
+    })),
+  });
+
+  await sbRecordAuditLog(actor, "download_delivery_challan_pdf", "dispatch", dispatchId, {
+    dispatchNumber: d.dispatch_number,
+  });
+
+  return {
+    fileName: `${String(d.dispatch_number || "Delivery-Challan")}.pdf`,
     base64: Buffer.from(bytes).toString("base64"),
   };
 }

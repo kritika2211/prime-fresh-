@@ -1,5 +1,5 @@
 import { useEffect, useState, type FormEvent } from "react";
-import { AlertTriangle, CheckCircle2, Plus, Truck } from "lucide-react";
+import { AlertTriangle, CheckCircle2, FileText, Plus, Truck } from "lucide-react";
 import {
   fetchAdminCatalog,
   fetchAdminDispatches,
@@ -8,6 +8,7 @@ import {
   recordStockMovementFn,
   saveAdminDispatchFn,
 } from "@backend/routes/admin.routes";
+import { downloadDeliveryChallanPdfFn } from "@backend/routes/factory-money.routes";
 import { hasPermission } from "@backend/middlewares/rbac";
 import {
   DISPATCH_STATUSES,
@@ -24,6 +25,7 @@ import {
   adminBtnPrimary,
   adminBtnSecondary,
   adminInput,
+  downloadBase64File,
 } from "./admin-ui";
 
 type InventoryData = Extract<Awaited<ReturnType<typeof fetchAdminInventory>>, { ok: true }>["data"];
@@ -414,6 +416,11 @@ export function OperationsModule({
             const form = e.currentTarget;
             const fd = new FormData(form);
             setBusy(true);
+            const ewayBill = String(fd.get("ewayBillNumber") ?? "").trim();
+            const rawNotes = String(fd.get("deliveryNotes") ?? "").trim();
+            const combinedNotes = [ewayBill ? `E-Way Bill: ${ewayBill}` : "", rawNotes]
+              .filter(Boolean)
+              .join(" · ");
             const res = await saveAdminDispatchFn({
               data: {
                 orderId: String(fd.get("orderId") ?? ""),
@@ -423,7 +430,7 @@ export function OperationsModule({
                 lrNumber: String(fd.get("lrNumber") ?? ""),
                 dispatchDate: String(fd.get("dispatchDate") ?? ""),
                 expectedArrival: String(fd.get("expectedArrival") ?? "") || undefined,
-                deliveryNotes: String(fd.get("deliveryNotes") ?? ""),
+                deliveryNotes: combinedNotes,
                 documentUrl: String(fd.get("documentUrl") ?? ""),
                 status: String(fd.get("status") ?? "In Transit") as DispatchStatus,
                 deductStock: fd.has("deductStock"),
@@ -510,12 +517,20 @@ export function OperationsModule({
                 <input type="date" name="expectedArrival" className={`${adminInput} mt-1`} />
               </label>
               <label className="text-xs font-medium">
-                Document Link (optional)
-                <input name="documentUrl" className={`${adminInput} mt-1`} />
+                E-Way Bill No. (optional)
+                <input
+                  name="ewayBillNumber"
+                  placeholder="12-digit E-Way Bill No."
+                  className={`${adminInput} mt-1 uppercase`}
+                />
               </label>
-              <label className="text-xs font-medium sm:col-span-3">
+              <label className="text-xs font-medium sm:col-span-2">
                 Delivery Notes (optional)
                 <input name="deliveryNotes" className={`${adminInput} mt-1`} />
+              </label>
+              <label className="text-xs font-medium">
+                POD / Document Link (optional)
+                <input name="documentUrl" className={`${adminInput} mt-1`} />
               </label>
               <label className="sm:col-span-3 inline-flex items-center gap-2 text-xs text-foreground">
                 <input type="checkbox" name="deductStock" defaultChecked />
@@ -564,38 +579,57 @@ export function OperationsModule({
                   </p>
                 )}
               </div>
-              {canManageDispatch && d.status !== "Delivered" && (
+              <div className="flex flex-wrap items-center gap-2">
                 <button
                   type="button"
                   disabled={busy}
                   onClick={async () => {
                     setBusy(true);
-                    const res = await saveAdminDispatchFn({
-                      data: {
-                        id: d.id,
-                        orderId: d.order_id,
-                        warehouse: d.warehouse,
-                        transporterName: d.transporter_name,
-                        vehicleNumber: d.vehicle_number,
-                        lrNumber: d.lr_number,
-                        dispatchDate: d.dispatch_date,
-                        expectedArrival: d.expected_arrival ?? undefined,
-                        deliveryNotes: d.delivery_notes,
-                        documentUrl: d.document_url,
-                        status: "Delivered",
-                      },
-                    });
+                    const res = await downloadDeliveryChallanPdfFn({ data: { id: d.id } });
                     setBusy(false);
                     if (res.ok) {
-                      setNotice({ type: "success", text: `Delivery confirmed for ${d.dispatch_number}.` });
-                      void load();
+                      downloadBase64File(res.data.base64, res.data.fileName, "application/pdf");
+                    } else {
+                      setNotice({ type: "error", text: res.message });
                     }
                   }}
                   className={adminBtnSecondary}
                 >
-                  <CheckCircle2 className="h-4 w-4 text-emerald-700" /> Confirm Delivery
+                  <FileText className="h-3.5 w-3.5" /> Challan PDF
                 </button>
-              )}
+                {canManageDispatch && d.status !== "Delivered" && (
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={async () => {
+                      setBusy(true);
+                      const res = await saveAdminDispatchFn({
+                        data: {
+                          id: d.id,
+                          orderId: d.order_id,
+                          warehouse: d.warehouse,
+                          transporterName: d.transporter_name,
+                          vehicleNumber: d.vehicle_number,
+                          lrNumber: d.lr_number,
+                          dispatchDate: d.dispatch_date,
+                          expectedArrival: d.expected_arrival ?? undefined,
+                          deliveryNotes: d.delivery_notes,
+                          documentUrl: d.document_url,
+                          status: "Delivered",
+                        },
+                      });
+                      setBusy(false);
+                      if (res.ok) {
+                        setNotice({ type: "success", text: `Delivery confirmed for ${d.dispatch_number}.` });
+                        void load();
+                      }
+                    }}
+                    className={adminBtnSecondary}
+                  >
+                    <CheckCircle2 className="h-4 w-4 text-emerald-700" /> Confirm Delivery
+                  </button>
+                )}
+              </div>
             </div>
           ))}
         </div>

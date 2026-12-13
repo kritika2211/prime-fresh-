@@ -81,11 +81,28 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
     meta: [
       { charSet: "utf-8" },
       { name: "viewport", content: "width=device-width, initial-scale=1" },
-      { title: "Prime Fresh Oil Mills" },
-      { name: "description", content: "Edible seeds, oils and de-oiled cakes from Jaipur, Rajasthan." },
+      { title: "Prime Fresh Oil Mills — B2B Edible Oils, Seeds & De-oiled Cakes" },
+      {
+        name: "description",
+        content:
+          "Wholesale manufacturer and bulk supplier of Yellow Mustard Oil, Black Mustard Oil, Groundnut Oil, White Sesame Seed Oil, raw oilseeds, and de-oiled cakes from Jaipur, Rajasthan.",
+      },
       { property: "og:type", content: "website" },
+      { property: "og:site_name", content: "Prime Fresh Oil Mills" },
+      { property: "og:title", content: "Prime Fresh Oil Mills — Wholesale Edible Oils & Seeds" },
+      {
+        property: "og:description",
+        content:
+          "Ex-factory B2B supply of cold-pressed & expeller edible oils, raw seeds, and de-oiled cakes from Jaipur, Rajasthan.",
+      },
+      { property: "og:image", content: "/images/hero.jpg" },
       { name: "twitter:card", content: "summary_large_image" },
-      { name: "twitter:site", content: "@Lovable" },
+      { name: "twitter:title", content: "Prime Fresh Oil Mills" },
+      {
+        name: "twitter:description",
+        content: "Wholesale edible oils, raw oilseeds, and de-oiled cakes from Jaipur, Rajasthan.",
+      },
+      { name: "twitter:image", content: "/images/hero.jpg" },
     ],
     links: [
       {
