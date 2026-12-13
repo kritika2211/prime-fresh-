@@ -214,24 +214,24 @@ export function QuotationsModule({
 
       <div className="admin-card flex flex-wrap items-center justify-between gap-3 rounded-xl p-3.5">
         <div className="flex flex-wrap items-center gap-1.5">
-          {(["All", ...QUOTATION_STATUSES] as const).map((st) => (
+          {(["All", "Draft", "Sent", "Accepted"] as const).map((st) => (
             <button
               key={st}
               type="button"
               onClick={() => setStatusFilter(st)}
-              className={`rounded-lg px-2.5 py-1.5 text-xs font-medium transition cursor-pointer ${
+              className={`rounded-lg px-3 py-1.5 text-xs font-medium transition cursor-pointer ${
                 statusFilter === st
                   ? "bg-primary/15 text-primary ring-1 ring-primary/30"
                   : "text-muted-foreground hover:bg-white/[0.05] hover:text-foreground"
               }`}
             >
-              {st === "All" ? "All Offers" : formatStatusLabel(st)}
+              {st === "All" ? "All" : formatStatusLabel(st)}
             </button>
           ))}
         </div>
         {canManage && (
           <button type="button" onClick={() => setCreating((v) => !v)} className={adminBtnPrimary}>
-            <Plus className="h-3.5 w-3.5" /> {creating ? "Close Form" : "New Price Offer"}
+            <Plus className="h-3.5 w-3.5" /> {creating ? "Close Form" : "New Quotation"}
           </button>
         )}
       </div>

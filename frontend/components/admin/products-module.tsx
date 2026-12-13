@@ -42,6 +42,8 @@ export function ProductsModule({
   >([]);
   const [gallery, setGallery] = useState<{ imageUrl: string; altText: string }[]>([]);
   const [showArchived, setShowArchived] = useState(false);
+  const [showCategoryForm, setShowCategoryForm] = useState(false);
+  const [showPackagingForm, setShowPackagingForm] = useState(false);
 
   const canManage = hasPermission(principal.permissions, "products.manage");
 
@@ -133,6 +135,7 @@ export function ProductsModule({
     setBusy(false);
     if (res.ok) {
       form.reset();
+      setShowCategoryForm(false);
       setNotice({ type: "success", text: "Category created." });
       void load();
     } else {
@@ -159,6 +162,7 @@ export function ProductsModule({
     setBusy(false);
     if (res.ok) {
       form.reset();
+      setShowPackagingForm(false);
       setNotice({ type: "success", text: "Packaging variant added." });
       void load();
     } else {
@@ -172,9 +176,20 @@ export function ProductsModule({
   // CATEGORIES VIEW
   if (section === "categories") {
     return (
-      <div className="space-y-6">
+      <div className="space-y-5">
         {notice && <AdminAlert type={notice.type} message={notice.text} onDismiss={() => setNotice(null)} />}
         {canManage && (
+          <div className="flex justify-end">
+            <button
+              type="button"
+              onClick={() => setShowCategoryForm((v) => !v)}
+              className={adminBtnPrimary}
+            >
+              <Plus className="h-4 w-4" /> {showCategoryForm ? "Close Form" : "Add Category"}
+            </button>
+          </div>
+        )}
+        {canManage && showCategoryForm && (
           <form onSubmit={handleSaveCategory} className="rounded-xl border border-border bg-card p-5 grid gap-4 sm:grid-cols-2">
             <h3 className="sm:col-span-2 text-base font-semibold">Add Product Category</h3>
             <label className="text-xs font-medium">
@@ -235,9 +250,20 @@ export function ProductsModule({
   // PACKAGING VARIANTS VIEW
   if (section === "packaging") {
     return (
-      <div className="space-y-6">
+      <div className="space-y-5">
         {notice && <AdminAlert type={notice.type} message={notice.text} onDismiss={() => setNotice(null)} />}
         {canManage && (
+          <div className="flex justify-end">
+            <button
+              type="button"
+              onClick={() => setShowPackagingForm((v) => !v)}
+              className={adminBtnPrimary}
+            >
+              <Plus className="h-4 w-4" /> {showPackagingForm ? "Close Form" : "Add Packaging"}
+            </button>
+          </div>
+        )}
+        {canManage && showPackagingForm && (
           <form onSubmit={handleSavePackaging} className="rounded-xl border border-border bg-card p-5 grid gap-4 sm:grid-cols-3">
             <h3 className="sm:col-span-3 text-base font-semibold">Add Packaging Variant</h3>
             <label className="text-xs font-medium">

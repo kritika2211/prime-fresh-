@@ -6,7 +6,6 @@ import {
   FileText,
   MessageSquarePlus,
   Phone,
-  RefreshCw,
   Search,
   UserCheck,
   X,
@@ -67,8 +66,6 @@ export function EnquiriesModule({
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState("");
   const [status, setStatus] = useState(initialStatus || "All");
-  const [assignedTo, setAssignedTo] = useState("All");
-  const [sortBy, setSortBy] = useState<"newest" | "oldest" | "company" | "quantity">("newest");
   const [page, setPage] = useState(1);
 
   const [selectedId, setSelectedId] = useState<string | null>(null);
@@ -90,7 +87,7 @@ export function EnquiriesModule({
   async function loadList() {
     setLoading(true);
     const res = await fetchAdminEnquiries({
-      data: { search, status, assignedTo, sortBy, page, pageSize: 15 },
+      data: { search, status, assignedTo: "All", sortBy: "newest", page, pageSize: 15 },
     });
     if (res.ok) setData(res.data);
     else setNotice({ type: "error", text: res.message });
@@ -113,7 +110,7 @@ export function EnquiriesModule({
 
   useEffect(() => {
     void loadList();
-  }, [status, assignedTo, sortBy, page]);
+  }, [status, page]);
 
   useEffect(() => {
     if (initialStatus) {
@@ -314,110 +311,56 @@ export function EnquiriesModule({
         <AdminAlert type={notice.type} message={notice.text} onDismiss={() => setNotice(null)} />
       )}
 
-      {/* Simple Quick Filters + Search */}
-      <div className="admin-card flex flex-col gap-3 rounded-xl p-3.5">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <div className="flex flex-wrap items-center gap-1.5">
-            {(
-              [
-                ["All", "All Enquiries"],
-                ["New", "Waiting for Reply"],
-                ["Quotation Sent", "Quote Sent"],
-                ["Won", "Converted"],
-              ] as const
-            ).map(([val, label]) => (
-              <button
-                key={val}
-                type="button"
-                onClick={() => {
-                  setStatus(val);
-                  setPage(1);
-                }}
-                className={`rounded-lg px-2.5 py-1.5 text-xs font-medium transition cursor-pointer ${
-                  status === val
-                    ? "bg-primary/15 text-primary ring-1 ring-primary/30"
-                    : "text-muted-foreground hover:bg-white/[0.05] hover:text-foreground"
-                }`}
-              >
-                {label}
-              </button>
-            ))}
-          </div>
-          <div className="flex items-center gap-2">
-            <button type="button" onClick={() => void loadList()} className={adminBtnSecondary}>
-              <RefreshCw className="h-3.5 w-3.5" /> Refresh
+      {/* Simple Single-Row Filter + Search */}
+      <div className="admin-card flex flex-wrap items-center justify-between gap-3 rounded-xl p-3.5">
+        <div className="flex flex-wrap items-center gap-1.5">
+          {(
+            [
+              ["All", "All"],
+              ["New", "New"],
+              ["Quotation Sent", "Quote Sent"],
+              ["Won", "Converted"],
+            ] as const
+          ).map(([val, label]) => (
+            <button
+              key={val}
+              type="button"
+              onClick={() => {
+                setStatus(val);
+                setPage(1);
+              }}
+              className={`rounded-lg px-3 py-1.5 text-xs font-medium transition cursor-pointer ${
+                status === val
+                  ? "bg-primary/15 text-primary ring-1 ring-primary/30"
+                  : "text-muted-foreground hover:bg-white/[0.05] hover:text-foreground"
+              }`}
+            >
+              {label}
             </button>
-            <button type="button" onClick={exportCsv} className={adminBtnSecondary}>
-              <Download className="h-3.5 w-3.5" /> Export Excel/CSV
-            </button>
-          </div>
+          ))}
         </div>
 
-        <div className="flex flex-wrap items-center gap-2.5">
+        <div className="flex flex-1 flex-wrap items-center justify-end gap-2 min-w-[220px]">
           <form
             onSubmit={(e) => {
               e.preventDefault();
               setPage(1);
               void loadList();
             }}
-            className="relative flex-1 min-w-[220px]"
+            className="relative flex-1 max-w-xs"
           >
             <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
             <input
               type="search"
               value={search}
               onChange={(e) => setSearch(e.target.value)}
-              placeholder="Search buyer name, phone, product, or city…"
+              placeholder="Search buyer, phone, product…"
               className={`${adminInput} pl-9`}
             />
           </form>
-
-          <select
-            aria-label="Filter by status"
-            value={status}
-            onChange={(e) => {
-              setStatus(e.target.value);
-              setPage(1);
-            }}
-            className={`${adminInput} w-auto`}
-          >
-            <option value="All">All Statuses</option>
-            {ENQUIRY_STATUSES.map((st) => (
-              <option key={st} value={st}>
-                {formatStatusLabel(st)}
-              </option>
-            ))}
-          </select>
-
-          <select
-            aria-label="Filter by staff"
-            value={assignedTo}
-            onChange={(e) => {
-              setAssignedTo(e.target.value);
-              setPage(1);
-            }}
-            className={`${adminInput} w-auto`}
-          >
-            <option value="All">All Staff</option>
-            <option value="Unassigned">Unassigned</option>
-            {data?.staffOptions.map((s) => (
-              <option key={s.id} value={s.id}>
-                {s.full_name}
-              </option>
-            ))}
-          </select>
-
-          <select
-            aria-label="Sort enquiries"
-            value={sortBy}
-            onChange={(e) => setSortBy(e.target.value as typeof sortBy)}
-            className={`${adminInput} w-auto`}
-          >
-            <option value="newest">Newest First</option>
-            <option value="oldest">Oldest First</option>
-            <option value="company">Company A–Z</option>
-            <option value="quantity">Highest Quantity</option>
-          </select>
+          <button type="button" onClick={exportCsv} className={adminBtnSecondary}>
+            <Download className="h-3.5 w-3.5" /> Export
+          </button>
         </div>
       </div>
 

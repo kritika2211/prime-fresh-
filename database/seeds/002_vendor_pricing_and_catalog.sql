@@ -12,19 +12,39 @@
 --     2. Black Mustard Seeds     — ₹96 / kg
 --     3. Groundnut Seeds         — ₹115 / kg
 --     4. White Sesame Seeds      — ₹170 / kg
+--     5. Black Sesame Seeds      — ₹160 / kg
+--   DE-OILED CAKES — per kg:
+--     1. Yellow Mustard Cake     — ₹55 / kg
+--     2. Black Mustard Cake      — ₹55 / kg
+--   (GST, packaging and transportation charges are additional on all products.)
 
 -- 1. Align existing Sesame Oil / Sesame Seeds labels without breaking product UUIDs or foreign keys
 UPDATE public.products
-SET name = 'White Sesame Seed Oil', moq = '100 litres', updated_at = now()
-WHERE slug = 'sesame-oil' AND name = 'Sesame Oil';
+SET name = 'White Sesame Seed Oil',
+    moq = '100 litres',
+    main_image_url = COALESCE(NULLIF(main_image_url, ''), '/images/white-sesame-seed-oil.jpg'),
+    updated_at = now()
+WHERE slug = 'sesame-oil';
 
 UPDATE public.products
 SET name = 'White Sesame Seeds', updated_at = now()
 WHERE slug = 'sesame-seeds' AND name = 'Sesame Seeds';
 
 UPDATE public.products
-SET moq = '100 litres', updated_at = now()
-WHERE slug = 'yellow-mustard-oil' AND (moq IS NULL OR moq = '');
+SET moq = COALESCE(NULLIF(moq, ''), '100 litres'),
+    main_image_url = COALESCE(NULLIF(main_image_url, ''), '/images/yellow-mustard-oil.jpg'),
+    updated_at = now()
+WHERE slug = 'yellow-mustard-oil';
+
+UPDATE public.products
+SET main_image_url = COALESCE(NULLIF(main_image_url, ''), '/images/black-mustard-oil.jpg'),
+    updated_at = now()
+WHERE slug = 'black-mustard-oil';
+
+UPDATE public.products
+SET main_image_url = COALESCE(NULLIF(main_image_url, ''), '/images/groundnut-oil.jpg'),
+    updated_at = now()
+WHERE slug = 'groundnut-oil';
 
 -- 2. Add missing Edible Oil products from vendor rate sheet
 INSERT INTO public.products (
@@ -36,7 +56,7 @@ SELECT
   c.id,
   'Cold-pressed & expeller black mustard oil for wholesale buyers.',
   'Cold-pressed & expeller black mustard oil supplied ex-factory for edible-oil brands, distributors and commercial kitchens.',
-  '',
+  '/images/black-mustard-oil.jpg',
   '100 litres',
   TRUE,
   FALSE
@@ -53,7 +73,7 @@ SELECT
   c.id,
   'Pure groundnut oil for food brands and bulk distributors.',
   'Pure groundnut oil supplied ex-factory for food processors, FMCG brands and wholesale distributors.',
-  '',
+  '/images/groundnut-oil.jpg',
   '100 litres',
   TRUE,
   FALSE

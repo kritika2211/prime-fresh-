@@ -110,37 +110,53 @@ const PRICING = buildVendorSeedPricingConfig([
   { id: CATALOG_PRODUCTS[1]!.id, name: CATALOG_PRODUCTS[1]!.name, family: "Seeds" },
 ]);
 
-describe("Product Catalogue Cards — Inline Packaging, Quantity, Add to Cart & Buy Now", () => {
+describe("Product Catalogue Cards — Clean First Sight, Product Images, Know More, Add to Cart & Buy Now", () => {
   beforeEach(() => {
     window.localStorage.clear();
     submitBulkOrderMock.mockReset();
   });
 
-  it("supports inline Add to Cart (continue shopping) with 100L edible oil MOQ enforcement and no minimum for seeds", async () => {
+  it("shows product images and only Know More, Add to Cart, and Buy Now on first sight, revealing full details on click", async () => {
     render(
       <HomePage initialProducts={CATALOG_PRODUCTS} initialPricingLogistics={PRICING} />,
     );
 
-    // Confirmed ex-factory prices displayed clearly on cards
-    expect(screen.getByText(/₹240(\.00)? \/ litre · Ex-factory/i)).toBeInTheDocument();
-    expect(screen.getByText(/₹107(\.00)? \/ kg · Ex-factory/i)).toBeInTheDocument();
+    // Real product images rendered (including fallback image for Yellow Mustard Oil when DB URL is empty)
+    const oilImg = screen.getByAltText("Yellow Mustard Oil") as HTMLImageElement;
+    expect(oilImg.getAttribute("src")).toBe("/images/yellow-mustard-oil.jpg");
+    const seedImg = screen.getByAltText("Yellow Mustard Seeds") as HTMLImageElement;
+    expect(seedImg.getAttribute("src")).toBe("/images/yellow-mustard-seeds.jpg");
 
-    // Oil card rejects < 100L inline
-    const oilQtyInput = screen.getByLabelText("Quantity for Yellow Mustard Oil");
-    fireEvent.change(oilQtyInput, { target: { value: "2" } }); // 2 × 15L = 30L < 100L
-    fireEvent.click(screen.getByRole("button", { name: "Add to Cart — Yellow Mustard Oil" }));
+    // No extra information cluttered on first sight (no inline packaging dropdown, quantity input, MOQ, or description on card)
+    expect(screen.queryByLabelText("Packaging for Yellow Mustard Oil")).not.toBeInTheDocument();
+    expect(screen.queryByLabelText("Quantity for Yellow Mustard Oil")).not.toBeInTheDocument();
+    expect(screen.queryByText("Our bestselling oil.")).not.toBeInTheDocument();
+    expect(screen.queryByText(/MOQ: 100 litres/i)).not.toBeInTheDocument();
+
+    // Only Know More, Add to Cart, and Buy Now buttons appear on each card
+    expect(screen.getByRole("button", { name: "Know More — Yellow Mustard Oil" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Add to Cart — Yellow Mustard Oil" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Buy Now — Yellow Mustard Oil" })).toBeInTheDocument();
+
+    // Clicking Know More opens the full product details modal with confirmed rate, MOQ, packaging & quantity
+    fireEvent.click(screen.getByRole("button", { name: "Know More — Yellow Mustard Oil" }));
+    const dialog = screen.getByRole("dialog");
+    expect(within(dialog).getAllByText("₹240.00").length).toBeGreaterThanOrEqual(1);
+    expect(within(dialog).getByText("Cold-pressed yellow mustard oil.")).toBeInTheDocument();
+    expect(within(dialog).getByText("100 litres")).toBeInTheDocument();
+
+    // Enforce 100L MOQ inside modal
+    fireEvent.change(within(dialog).getByLabelText("Number of packs"), { target: { value: "2" } });
     expect(
-      screen.getByText("Minimum order quantity for edible oils is 100 litres."),
+      within(dialog).getByText("Minimum order quantity for edible oils is 100 litres."),
     ).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Order Basket (0 items)" })).toBeInTheDocument();
+    fireEvent.click(within(dialog).getByRole("button", { name: "Close product details" }));
 
-    // Set oil to 10 tins (150L >= 100L) -> Add to Cart adds cleanly and stays on catalogue
-    fireEvent.change(oilQtyInput, { target: { value: "10" } });
+    // Direct Add to Cart from card adds valid MOQ-compliant default packs without leaving catalogue
     fireEvent.click(screen.getByRole("button", { name: "Add to Cart — Yellow Mustard Oil" }));
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Order Basket (1 items)" })).toBeInTheDocument();
 
-    // Seeds card allows 1 × 25 kg bag with NO minimum restriction
     fireEvent.click(screen.getByRole("button", { name: "Add to Cart — Yellow Mustard Seeds" }));
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Order Basket (2 items)" })).toBeInTheDocument();

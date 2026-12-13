@@ -10,6 +10,7 @@ import {
   ShoppingBag,
   Truck,
   X,
+  Zap,
 } from "lucide-react";
 import { formatINR, type ProductDetail, type ProductFamily } from "@backend/models/types";
 import {
@@ -68,6 +69,7 @@ export function ProductDetailModal({
   onDeliveryLocationChange,
   onClose,
   onAddToCart,
+  onBuyNow,
   onOpenBasket,
 }: {
   product: StorefrontProductView | null;
@@ -77,6 +79,7 @@ export function ProductDetailModal({
   onDeliveryLocationChange?: ((next: DeliveryLocationInput) => void) | undefined;
   onClose: () => void;
   onAddToCart: (item: CartItem) => void;
+  onBuyNow?: ((item: CartItem) => void) | undefined;
   onOpenBasket: () => void;
 }) {
   const activeVariants = (product?.packaging ?? []).filter((v) => v.is_active !== 0);
@@ -255,30 +258,30 @@ export function ProductDetailModal({
     setAddedFeedback("");
   }
 
-  function handleAdd() {
-    if (!product) return;
+  function buildValidatedItem(): { item: CartItem; feedback: string } | null {
+    if (!product) return null;
     setError("");
     if (isOutOfStock) {
       setError(`${product.name} is currently out of stock.`);
-      return;
+      return null;
     }
     if (liveLine && !liveLine.moqMet) {
       setError(
         liveLine.moqMessage ||
           `Minimum order quantity for ${product.name} is ${formatQty(liveLine.minOrderQty ?? 0)} ${liveLine.rateUnit}.`,
       );
-      return;
+      return null;
     }
     if (liveLine?.restrictedInState) {
       setError(`${product.name} cannot be delivered to ${deliveryLocation.state}.`);
-      return;
+      return null;
     }
 
     if (selectedVariant) {
       const cnt = Number(packCountStr);
       if (!Number.isFinite(cnt) || cnt <= 0) {
         setError("Enter a valid number of packages greater than zero.");
-        return;
+        return null;
       }
       const parsed = parseConfiguredVariant(selectedVariant, product.cat);
       const item = buildPackCartItem({
@@ -294,22 +297,20 @@ export function ProductDetailModal({
         packSize: parsed.packSize ?? undefined,
         baseUnit: parsed.baseUnit,
       });
-      onAddToCart(item);
-      setAddedFeedback(`Added ${item.packagingLabel} to your cart.`);
-      return;
+      return { item, feedback: `Added ${item.packagingLabel} to your cart.` };
     }
 
-    if (!selectedStd) return;
+    if (!selectedStd) return null;
     if (selectedStd.mode === "pack") {
       const cnt = Number(packCountStr);
       const sz = Number(packSizeStr);
       if (!Number.isFinite(cnt) || cnt <= 0) {
         setError(`Enter a valid number of ${selectedStd.packUnitLabel}.`);
-        return;
+        return null;
       }
       if (!Number.isFinite(sz) || sz <= 0) {
         setError(`Enter the ${selectedStd.sizeUnitLabel} to calculate total quantity.`);
-        return;
+        return null;
       }
       const item = buildPackCartItem({
         productId: product.id,
@@ -322,17 +323,16 @@ export function ProductDetailModal({
         packSize: sz,
         baseUnit: selectedStd.baseUnit,
       });
-      onAddToCart(item);
-      setAddedFeedback(
-        `Added ${formatQty(item.totalQuantity)} ${item.baseUnit} (${item.packagingLabel}) to your cart.`,
-      );
-      return;
+      return {
+        item,
+        feedback: `Added ${formatQty(item.totalQuantity)} ${item.baseUnit} (${item.packagingLabel}) to your cart.`,
+      };
     }
 
     const q = Number(bulkQtyStr);
     if (!Number.isFinite(q) || q <= 0) {
       setError(`Enter a valid quantity in ${selectedStd.baseUnit}.`);
-      return;
+      return null;
     }
     const item = buildPackCartItem({
       productId: product.id,
@@ -343,8 +343,29 @@ export function ProductDetailModal({
       baseUnit: selectedStd.baseUnit,
       directQuantity: q,
     });
-    onAddToCart(item);
-    setAddedFeedback(`Added ${formatQty(item.totalQuantity)} ${item.baseUnit} to your cart.`);
+    return {
+      item,
+      feedback: `Added ${formatQty(item.totalQuantity)} ${item.baseUnit} to your cart.`,
+    };
+  }
+
+  function handleAdd() {
+    const built = buildValidatedItem();
+    if (!built) return;
+    onAddToCart(built.item);
+    setAddedFeedback(built.feedback);
+  }
+
+  function handleBuyNow() {
+    const built = buildValidatedItem();
+    if (!built) return;
+    if (onBuyNow) {
+      onBuyNow(built.item);
+    } else {
+      onAddToCart(built.item);
+      onClose();
+      onOpenBasket();
+    }
   }
 
   return (
@@ -945,10 +966,19 @@ export function ProductDetailModal({
                 type="button"
                 disabled={isOutOfStock}
                 onClick={handleAdd}
+                className={`${btnGhost} flex-1 border-primary/50`}
+              >
+                <ShoppingBag className="h-4 w-4 text-primary" />
+                {isOutOfStock ? "Currently Out of Stock" : "Add to Cart"}
+              </button>
+              <button
+                type="button"
+                disabled={isOutOfStock}
+                onClick={handleBuyNow}
                 className={`${btnGold} flex-1`}
               >
-                <ShoppingBag className="h-4 w-4" />
-                {isOutOfStock ? "Currently Out of Stock" : "Add to Cart"}
+                <Zap className="h-4 w-4" />
+                Buy Now
               </button>
               <button type="button" onClick={onClose} className={btnGhost}>
                 Close

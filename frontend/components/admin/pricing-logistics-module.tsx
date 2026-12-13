@@ -1,5 +1,5 @@
 import { useEffect, useState, type FormEvent } from "react";
-import { Eye, EyeOff, History, Plus, Save, Trash2 } from "lucide-react";
+import { ChevronDown, ChevronUp, Eye, EyeOff, History, Plus, Save, Trash2 } from "lucide-react";
 import {
   deleteAdminPackagingFn,
   fetchAdminCatalog,
@@ -77,6 +77,7 @@ export function PricingLogisticsModule({ principal }: { principal: StaffPrincipa
   const [busyId, setBusyId] = useState<string | null>(null);
   const [notice, setNotice] = useState<{ type: "success" | "error"; text: string } | null>(null);
   const [addingPackFor, setAddingPackFor] = useState<string | null>(null);
+  const [expandedProductId, setExpandedProductId] = useState<string | null>(null);
   const [showAddProduct, setShowAddProduct] = useState(false);
 
   const canManage = hasPermission(principal.permissions, "products.manage");
@@ -397,17 +398,19 @@ export function PricingLogisticsModule({ principal }: { principal: StaffPrincipa
         <div className="flex flex-wrap gap-2">
           {(
             [
-              ["products", "Vendor Rates & Packaging"],
-              ["transport", "Transportation Zones"],
-              ["delivery", "Delivery & GST Defaults"],
-              ["history", `Change History (${config.pricingChangeLog.length})`],
+              ["products", "Product Prices"],
+              ["transport", "Delivery Charges"],
+              ["delivery", "Delivery Time & GST"],
+              ...(config.pricingChangeLog.length > 0
+                ? ([["history", `History (${config.pricingChangeLog.length})`]] as const)
+                : []),
             ] as const
           ).map(([key, label]) => (
             <button
               key={key}
               type="button"
               onClick={() => setTab(key)}
-              className={`rounded-lg border px-4 py-2 text-sm font-medium transition cursor-pointer ${
+              className={`rounded-lg border px-3.5 py-2 text-sm font-medium transition cursor-pointer ${
                 tab === key
                   ? "border-primary/40 bg-primary/15 text-primary"
                   : "border-border bg-card text-muted-foreground hover:text-foreground"
@@ -426,7 +429,7 @@ export function PricingLogisticsModule({ principal }: { principal: StaffPrincipa
               className={adminBtnSecondary}
             >
               <Plus className="h-4 w-4" />
-              {showAddProduct ? "Close Form" : "Add Oil / Seed Product"}
+              {showAddProduct ? "Close" : "Add Product"}
             </button>
           )}
           {canManage && tab !== "history" && (
@@ -436,13 +439,13 @@ export function PricingLogisticsModule({ principal }: { principal: StaffPrincipa
               onClick={() =>
                 void persistConfig(
                   config,
-                  "Vendor pricing, packaging & delivery settings saved and synced live to the website.",
+                  "Pricing & delivery settings saved and synced live to the website.",
                 )
               }
               className={adminBtnPrimary}
             >
               <Save className="h-4 w-4" />
-              {saving ? "Saving…" : "Save All Changes"}
+              {saving ? "Saving…" : "Save Changes"}
             </button>
           )}
         </div>
@@ -451,11 +454,6 @@ export function PricingLogisticsModule({ principal }: { principal: StaffPrincipa
       {/* TAB 1: PRODUCT PRICING & PACKAGING */}
       {tab === "products" && (
         <div className="space-y-4">
-          <p className="rounded-xl border border-primary/20 bg-primary/[0.04] px-4 py-2.5 text-xs text-muted-foreground">
-            {EX_FACTORY_PRICING_NOTE} Leave GST or packaging charges blank until confirmed by the
-            vendor — unconfigured charges display honestly as <strong>To be confirmed</strong>.
-          </p>
-
           {/* Quick Add New Oil / Seed Product Form */}
           {showAddProduct && canManage && (
             <form
@@ -533,46 +531,46 @@ export function PricingLogisticsModule({ principal }: { principal: StaffPrincipa
             </form>
           )}
 
+          <div className="divide-y divide-border overflow-hidden rounded-xl border border-border bg-card">
           {products.map((product) => {
             const family = mapCategoryToFamily(product.category_slug, product.category_name);
             const rule = getProductPricingRule(config, product.id, product.name, family);
             const isAddingPack = addingPackFor === product.id;
+            const isExpanded = expandedProductId === product.id;
 
             return (
               <div
                 key={product.id}
-                className={`rounded-xl border bg-card p-5 space-y-4 ${
-                  product.is_active === 0 ? "border-border/50 opacity-70" : "border-border"
-                }`}
+                className={product.is_active === 0 ? "opacity-70" : ""}
               >
-                <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border/70 pb-3">
-                  <div>
+                <div className="flex flex-wrap items-center justify-between gap-3 px-5 py-3.5 hover:bg-white/[0.02]">
+                  <div className="min-w-0">
                     <div className="flex flex-wrap items-center gap-2">
-                      <h3 className="text-lg font-semibold text-foreground">{product.name}</h3>
+                      <h3 className="text-sm font-semibold text-foreground">{product.name}</h3>
+                      <span className="text-xs text-muted-foreground">
+                        ·{" "}
+                        {family === "Oils"
+                          ? "Edible Oils"
+                          : family === "Seeds"
+                            ? "Raw Seeds"
+                            : product.category_name}
+                      </span>
                       {product.is_active === 0 && (
-                        <span className="rounded-full bg-muted px-2 py-0.5 text-[11px] font-medium text-muted-foreground">
-                          Hidden on website
+                        <span className="rounded-full bg-muted px-2 py-0.5 text-[11px] text-muted-foreground">
+                          Hidden
                         </span>
                       )}
                     </div>
-                    <p className="text-xs text-muted-foreground">
-                      {family === "Oils"
-                        ? "Edible Oils"
-                        : family === "Seeds"
-                          ? "Raw Seeds"
-                          : product.category_name}{" "}
-                      ·{" "}
-                      {rule.ratePerUnitPaise && rule.ratePerUnitPaise > 0
-                        ? rule.rateUnitConfirmed
-                          ? `Ex-factory: ${formatINR(rule.ratePerUnitPaise)} / ${rule.rateUnit}`
-                          : `Ex-factory: ${formatINR(rule.ratePerUnitPaise)} (unit pending vendor confirmation)`
-                        : "Rate not set (shows Requires confirmation)"}
-                    </p>
                   </div>
 
-                  <div className="flex flex-wrap items-center gap-2">
+                  <div className="flex flex-wrap items-center gap-3">
+                    <span className="text-sm font-semibold tabular-nums text-primary">
+                      {rule.ratePerUnitPaise && rule.ratePerUnitPaise > 0
+                        ? `${formatINR(rule.ratePerUnitPaise)} / ${rule.rateUnit === "litres" ? "litre" : "kg"}`
+                        : "Not set"}
+                    </span>
                     <span
-                      className={`rounded-full px-2.5 py-0.5 text-xs font-medium ${
+                      className={`rounded-full px-2.5 py-0.5 text-[11px] font-medium ${
                         rule.availability === "out_of_stock"
                           ? "bg-destructive/15 text-destructive"
                           : rule.availability === "limited"
@@ -583,40 +581,39 @@ export function PricingLogisticsModule({ principal }: { principal: StaffPrincipa
                       {rule.availability === "out_of_stock"
                         ? "Out of Stock"
                         : rule.availability === "limited"
-                          ? "Limited Stock"
+                          ? "Limited"
                           : "Available"}
                     </span>
-                    {canManage && (
-                      <button
-                        type="button"
-                        disabled={busyId === product.id}
-                        onClick={() => void handleToggleProductActive(product)}
-                        className={adminBtnSecondary}
-                      >
-                        {product.is_active === 0 ? (
-                          <>
-                            <Eye className="h-3.5 w-3.5" /> Enable Product
-                          </>
-                        ) : (
-                          <>
-                            <EyeOff className="h-3.5 w-3.5" /> Disable
-                          </>
-                        )}
-                      </button>
-                    )}
+                    <button
+                      type="button"
+                      onClick={() => setExpandedProductId(isExpanded ? null : product.id)}
+                      className={adminBtnSecondary}
+                    >
+                      {isExpanded ? (
+                        <>
+                          Close <ChevronUp className="h-3.5 w-3.5" />
+                        </>
+                      ) : (
+                        <>
+                          Edit <ChevronDown className="h-3.5 w-3.5" />
+                        </>
+                      )}
+                    </button>
                   </div>
                 </div>
 
-                {/* Product Core Pricing, Unit Confirmation & Availability Fields */}
-                <div className="grid gap-3.5 sm:grid-cols-2 lg:grid-cols-6">
+                {isExpanded && (
+                <div className="border-t border-border/70 bg-background/40 px-5 py-4 space-y-4">
+                {/* Essential Product Pricing Fields */}
+                <div className="grid gap-3.5 sm:grid-cols-2 lg:grid-cols-5">
                   <label className="text-xs font-medium">
-                    Ex-Factory Base Rate (₹)
+                    Ex-Factory Price (₹)
                     <input
                       type="number"
                       min="0"
                       step="0.01"
                       disabled={!canManage}
-                      placeholder="Confirm on request"
+                      placeholder="Not set"
                       value={paiseToRupeesStr(rule.ratePerUnitPaise)}
                       onChange={(e) =>
                         updateProductRule(product, (cur) => ({
@@ -629,7 +626,7 @@ export function PricingLogisticsModule({ principal }: { principal: StaffPrincipa
                   </label>
 
                   <label className="text-xs font-medium">
-                    Measurement Unit
+                    Unit
                     <select
                       disabled={!canManage}
                       value={rule.rateUnit}
@@ -647,7 +644,7 @@ export function PricingLogisticsModule({ principal }: { principal: StaffPrincipa
                   </label>
 
                   <label className="text-xs font-medium">
-                    GST (%) — blank = TBC
+                    GST (%)
                     <input
                       type="number"
                       min="0"
@@ -708,67 +705,6 @@ export function PricingLogisticsModule({ principal }: { principal: StaffPrincipa
                       <option value="out_of_stock">Out of Stock</option>
                     </select>
                   </label>
-
-                  <label className="text-xs font-medium">
-                    Delivery Days Override
-                    <input
-                      type="number"
-                      min="1"
-                      max="90"
-                      disabled={!canManage}
-                      placeholder={`Default (${config.defaultDeliveryDays}d)`}
-                      value={rule.deliveryDaysOverride ?? ""}
-                      onChange={(e) => {
-                        const v = e.target.value.trim();
-                        const n = Math.round(Number(v));
-                        updateProductRule(product, (cur) => ({
-                          ...cur,
-                          deliveryDaysOverride: v && Number.isFinite(n) && n >= 1 ? n : null,
-                        }));
-                      }}
-                      className={`${adminInput} mt-1 tabular-nums`}
-                    />
-                  </label>
-                </div>
-
-                {/* Explicit Unit Confirmation + Restricted States */}
-                <div className="grid gap-3.5 sm:grid-cols-2 items-center">
-                  <label className="inline-flex items-center gap-2 text-xs text-foreground cursor-pointer">
-                    <input
-                      type="checkbox"
-                      disabled={!canManage}
-                      checked={rule.rateUnitConfirmed}
-                      onChange={(e) =>
-                        updateProductRule(product, (cur) => ({
-                          ...cur,
-                          rateUnitConfirmed: e.target.checked,
-                        }))
-                      }
-                    />
-                    <span>
-                      Unit confirmed by vendor (unchecked displays{" "}
-                      <em>unit pending confirmation</em> on website)
-                    </span>
-                  </label>
-
-                  <label className="block text-xs font-medium">
-                    Restricted States (comma-separated, optional)
-                    <input
-                      disabled={!canManage}
-                      placeholder="e.g. Ladakh"
-                      value={rule.restrictedStates.join(", ")}
-                      onChange={(e) =>
-                        updateProductRule(product, (cur) => ({
-                          ...cur,
-                          restrictedStates: e.target.value
-                            .split(",")
-                            .map((s) => s.trim())
-                            .filter(Boolean),
-                        }))
-                      }
-                      className={`${adminInput} mt-1`}
-                    />
-                  </label>
                 </div>
 
                 {/* Packaging Options & Per-Pack Charges */}
@@ -784,18 +720,17 @@ export function PricingLogisticsModule({ principal }: { principal: StaffPrincipa
                         className={adminBtnSecondary}
                       >
                         <Plus className="h-3.5 w-3.5" />
-                        {isAddingPack ? "Cancel" : "Add Packaging Option"}
+                        {isAddingPack ? "Cancel" : "Add Packaging"}
                       </button>
                     )}
                   </div>
 
                   {product.packaging.length === 0 ? (
                     <p className="text-xs text-muted-foreground">
-                      No custom packaging configured yet. Add bottle, jar, tin, drum, or bag options
-                      and enter their packaging prices once confirmed by the vendor.
+                      No packaging options added yet.
                     </p>
                   ) : (
-                    <div className="divide-y divide-border/70 rounded-lg border border-border bg-background/50">
+                    <div className="divide-y divide-border/70 rounded-lg border border-border bg-card/60">
                       {product.packaging.map((pk) => {
                         const pkCharge = rule.packagingChargesPaise[pk.id];
                         return (
@@ -809,11 +744,6 @@ export function PricingLogisticsModule({ principal }: { principal: StaffPrincipa
                                 {pk.is_active === 0 && (
                                   <span className="ml-2 text-muted-foreground">(Disabled)</span>
                                 )}
-                              </p>
-                              <p className="text-muted-foreground">
-                                {[pk.pack_size && `${pk.pack_size} ${pk.unit}`.trim(), pk.material]
-                                  .filter(Boolean)
-                                  .join(" · ") || "Standard pack"}
                               </p>
                             </div>
 
@@ -905,18 +835,18 @@ export function PricingLogisticsModule({ principal }: { principal: StaffPrincipa
                         Material
                         <input
                           name="material"
-                          placeholder="Tinplate / HDPE / PP Bag"
+                          placeholder="Tin / Jar / Bag"
                           className={`${adminInput} mt-1`}
                         />
                       </label>
                       <label className="text-xs font-medium">
-                        Price / Pack (₹, optional)
+                        Price / Pack (₹)
                         <input
                           name="packCharge"
                           type="number"
                           min="0"
                           step="0.01"
-                          placeholder="TBC"
+                          placeholder="Optional"
                           className={`${adminInput} mt-1 tabular-nums`}
                         />
                       </label>
@@ -926,15 +856,99 @@ export function PricingLogisticsModule({ principal }: { principal: StaffPrincipa
                           disabled={busyId === product.id}
                           className={adminBtnPrimary}
                         >
-                          <Plus className="h-3.5 w-3.5" /> Add &amp; Save Option
+                          <Plus className="h-3.5 w-3.5" /> Save Option
                         </button>
                       </div>
                     </form>
                   )}
                 </div>
+
+                {/* Rare / Optional Settings tucked cleanly out of sight */}
+                <details className="rounded-lg border border-border/70 px-3.5 py-2.5 text-xs">
+                  <summary className="cursor-pointer font-medium text-muted-foreground hover:text-foreground">
+                    Advanced options
+                  </summary>
+                  <div className="mt-3 grid gap-3 sm:grid-cols-3 items-end">
+                    <label className="font-medium">
+                      Delivery Days Override
+                      <input
+                        type="number"
+                        min="1"
+                        max="90"
+                        disabled={!canManage}
+                        placeholder={`Default (${config.defaultDeliveryDays}d)`}
+                        value={rule.deliveryDaysOverride ?? ""}
+                        onChange={(e) => {
+                          const v = e.target.value.trim();
+                          const n = Math.round(Number(v));
+                          updateProductRule(product, (cur) => ({
+                            ...cur,
+                            deliveryDaysOverride: v && Number.isFinite(n) && n >= 1 ? n : null,
+                          }));
+                        }}
+                        className={`${adminInput} mt-1 tabular-nums`}
+                      />
+                    </label>
+                    <label className="font-medium">
+                      Restricted States
+                      <input
+                        disabled={!canManage}
+                        placeholder="e.g. Ladakh"
+                        value={rule.restrictedStates.join(", ")}
+                        onChange={(e) =>
+                          updateProductRule(product, (cur) => ({
+                            ...cur,
+                            restrictedStates: e.target.value
+                              .split(",")
+                              .map((s) => s.trim())
+                              .filter(Boolean),
+                          }))
+                        }
+                        className={`${adminInput} mt-1`}
+                      />
+                    </label>
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <label className="inline-flex items-center gap-2 text-foreground cursor-pointer">
+                        <input
+                          type="checkbox"
+                          disabled={!canManage}
+                          checked={rule.rateUnitConfirmed}
+                          onChange={(e) =>
+                            updateProductRule(product, (cur) => ({
+                              ...cur,
+                              rateUnitConfirmed: e.target.checked,
+                            }))
+                          }
+                        />
+                        <span>Unit confirmed</span>
+                      </label>
+                      {canManage && (
+                        <button
+                          type="button"
+                          disabled={busyId === product.id}
+                          onClick={() => void handleToggleProductActive(product)}
+                          className={adminBtnSecondary}
+                        >
+                          {product.is_active === 0 ? (
+                            <>
+                              <Eye className="h-3.5 w-3.5" /> Show on Website
+                            </>
+                          ) : (
+                            <>
+                              <EyeOff className="h-3.5 w-3.5" /> Hide
+                            </>
+                          )}
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                </details>
+                </div>
+                )}
               </div>
             );
           })}
+          </div>
         </div>
       )}
 

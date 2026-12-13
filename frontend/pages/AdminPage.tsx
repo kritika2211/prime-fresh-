@@ -1,5 +1,21 @@
-import { useEffect, useRef, useState } from "react";
-import { ArrowLeft, ChevronDown, ExternalLink } from "lucide-react";
+import { useEffect, useState, type ComponentType } from "react";
+import {
+  ArrowLeft,
+  BarChart3,
+  Building2,
+  ExternalLink,
+  Factory,
+  FileText,
+  Home,
+  Menu,
+  Package,
+  Settings,
+  ShoppingCart,
+  Tag,
+  Truck,
+  Users,
+  X,
+} from "lucide-react";
 import { getAdminAuthState, staffSignOut } from "@backend/routes/admin.routes";
 import {
   MODULE_REQUIRED_PERMISSION,
@@ -96,6 +112,12 @@ const VIEW_LABELS: Record<Exclude<AdminView, "home">, string> = {
   settings: "Settings",
 };
 
+type SidebarNavItem = {
+  key: Exclude<AdminView, "home">;
+  label: string;
+  icon: ComponentType<{ className?: string }>;
+};
+
 function formattedToday(): string {
   return new Date().toLocaleDateString("en-IN", {
     weekday: "long",
@@ -119,8 +141,7 @@ export function AdminPage() {
   const [websiteSubTab, setWebsiteSubTab] = useState<WebsiteSubTab>("homepage");
   const [quotePrefill, setQuotePrefill] = useState<QuotationDraftPrefill | null>(null);
   const [focusTarget, setFocusTarget] = useState<DashboardFocusTarget | null>(null);
-  const [moreOpen, setMoreOpen] = useState(false);
-  const moreRef = useRef<HTMLDivElement | null>(null);
+  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
 
   async function refreshAuth() {
     setLoadingAuth(true);
@@ -144,31 +165,22 @@ export function AdminPage() {
   }, []);
 
   useEffect(() => {
-    if (!moreOpen) return;
-    function onPointerDown(e: MouseEvent) {
-      if (moreRef.current && !moreRef.current.contains(e.target as Node)) {
-        setMoreOpen(false);
-      }
-    }
+    if (!mobileMenuOpen) return;
     function onKeyDown(e: KeyboardEvent) {
-      if (e.key === "Escape") setMoreOpen(false);
+      if (e.key === "Escape") setMobileMenuOpen(false);
     }
-    document.addEventListener("mousedown", onPointerDown);
     document.addEventListener("keydown", onKeyDown);
-    return () => {
-      document.removeEventListener("mousedown", onPointerDown);
-      document.removeEventListener("keydown", onKeyDown);
-    };
-  }, [moreOpen]);
+    return () => document.removeEventListener("keydown", onKeyDown);
+  }, [mobileMenuOpen]);
 
   function openView(nextView: AdminView, focus?: DashboardFocusTarget) {
-    setMoreOpen(false);
+    setMobileMenuOpen(false);
     setFocusTarget(focus ?? null);
     setView(nextView);
   }
 
   function navigateFromDashboard(mod: DashboardNavDestination, focus?: DashboardFocusTarget) {
-    setMoreOpen(false);
+    setMobileMenuOpen(false);
     setFocusTarget(focus ?? null);
     if (mod === "dashboard") {
       setView("home");
@@ -265,62 +277,140 @@ export function AdminPage() {
     ? settingsTab
     : (visibleSettingsTabs[0]?.key ?? "business");
 
-  const secondaryItems: { key: Exclude<AdminView, "home">; label: string }[] = [
-    ...(canAccess("customers") ? [{ key: "customers" as const, label: "Customers" }] : []),
-    ...(canAccess("quotations") ? [{ key: "quotations" as const, label: "Quotations" }] : []),
-    ...(canAccess("dispatch") ? [{ key: "dispatch" as const, label: "Deliveries" }] : []),
+  const sidebarItems: SidebarNavItem[] = [
+    ...(canAccess("customers")
+      ? [{ key: "customers" as const, label: "Customers", icon: Users }]
+      : []),
+    ...(canAccess("quotations")
+      ? [{ key: "quotations" as const, label: "Quotations", icon: FileText }]
+      : []),
+    ...(canAccess("dispatch")
+      ? [{ key: "dispatch" as const, label: "Deliveries", icon: Truck }]
+      : []),
     ...(canAccess("inventory")
       ? [
-          { key: "purchases" as const, label: "Purchases" },
-          { key: "production" as const, label: "Production Records" },
-          { key: "suppliers" as const, label: "Suppliers" },
+          { key: "purchases" as const, label: "Purchases", icon: ShoppingCart },
+          { key: "production" as const, label: "Production Records", icon: Factory },
+          { key: "suppliers" as const, label: "Suppliers", icon: Building2 },
         ]
       : []),
     ...(visibleCatalogSubTabs.length > 0
       ? [
-          { key: "pricing" as const, label: "Pricing & Delivery" },
-          { key: "catalog" as const, label: "Products & Packaging" },
+          { key: "pricing" as const, label: "Pricing & Delivery", icon: Tag },
+          { key: "catalog" as const, label: "Products & Packaging", icon: Package },
         ]
       : []),
-    ...(canAccess("reports") ? [{ key: "reports" as const, label: "Reports" }] : []),
-    ...(SETTINGS_MODULES.some(canAccess) ? [{ key: "settings" as const, label: "Settings" }] : []),
+    ...(canAccess("reports")
+      ? [{ key: "reports" as const, label: "Reports", icon: BarChart3 }]
+      : []),
+    ...(SETTINGS_MODULES.some(canAccess)
+      ? [{ key: "settings" as const, label: "Settings", icon: Settings }]
+      : []),
   ];
 
   async function handleLogout() {
     await staffSignOut();
     setView("home");
     setFocusTarget(null);
-    setMoreOpen(false);
+    setMobileMenuOpen(false);
     void refreshAuth();
   }
 
-  return (
-    <div className="admin-shell min-h-screen flex flex-col">
-      {/* Simple, Calm Top Bar */}
-      <header className="sticky top-0 z-30 border-b border-border/80 bg-background/90 backdrop-blur-md">
-        <div
-          className={`mx-auto flex w-full items-center justify-between gap-4 px-5 py-4 sm:px-8 ${
-            view === "home" ? "max-w-5xl" : "max-w-6xl"
-          }`}
-        >
-          <div className="min-w-0">
+  function renderSidebarList() {
+    return (
+      <nav aria-label="Admin menu" className="flex h-full flex-col justify-between p-3.5">
+        <ul className="space-y-1">
+          <li>
             <button
               type="button"
               onClick={() => openView("home")}
-              className="flex items-center gap-2.5 text-left cursor-pointer group"
+              aria-current={view === "home" ? "page" : undefined}
+              className={`flex w-full items-center gap-3 rounded-lg px-3 py-2.5 text-left text-sm transition cursor-pointer ${
+                view === "home"
+                  ? "bg-primary/15 font-semibold text-primary"
+                  : "text-foreground/85 hover:bg-white/[0.05] hover:text-foreground"
+              }`}
             >
-              <img
-                src="/images/emblem.png"
-                alt="Prime Fresh"
-                className="h-7 w-7 shrink-0 rounded-full bg-card p-0.5 ring-1 ring-primary/25"
-              />
-              <span className="brand-serif text-xl sm:text-2xl tracking-tight text-foreground group-hover:text-primary transition-colors">
-                Prime Fresh
-              </span>
+              <Home className="h-4 w-4 shrink-0" />
+              <span>Dashboard</span>
             </button>
-            <p className="mt-0.5 text-sm text-muted-foreground">
-              Welcome, {firstNameOf(principal.fullName)}
-            </p>
+          </li>
+
+          <li aria-hidden="true" className="my-2 border-t border-border/70" />
+
+          {sidebarItems.map((item) => {
+            const Icon = item.icon;
+            const active = view === item.key;
+            return (
+              <li key={item.key}>
+                <button
+                  type="button"
+                  onClick={() => openView(item.key)}
+                  aria-current={active ? "page" : undefined}
+                  className={`flex w-full items-center gap-3 rounded-lg px-3 py-2.5 text-left text-sm transition cursor-pointer ${
+                    active
+                      ? "bg-primary/15 font-semibold text-primary"
+                      : "text-foreground/80 hover:bg-white/[0.05] hover:text-foreground"
+                  }`}
+                >
+                  <Icon className="h-4 w-4 shrink-0" />
+                  <span>{item.label}</span>
+                </button>
+              </li>
+            );
+          })}
+        </ul>
+
+        <div className="mt-6 border-t border-border/70 pt-3">
+          <a
+            href="/"
+            target="_blank"
+            rel="noopener noreferrer"
+            onClick={() => setMobileMenuOpen(false)}
+            className="flex w-full items-center justify-between rounded-lg px-3 py-2.5 text-sm text-muted-foreground transition hover:bg-white/[0.05] hover:text-foreground"
+          >
+            <span>Open Website</span>
+            <ExternalLink className="h-3.5 w-3.5 shrink-0" />
+          </a>
+        </div>
+      </nav>
+    );
+  }
+
+  return (
+    <div className="admin-shell flex min-h-screen flex-col">
+      {/* Simple, Calm Top Bar */}
+      <header className="sticky top-0 z-30 border-b border-border/80 bg-background/90 backdrop-blur-md">
+        <div className="flex w-full items-center justify-between gap-4 px-4 py-3.5 sm:px-6 lg:px-8">
+          <div className="flex min-w-0 items-center gap-3">
+            <button
+              type="button"
+              onClick={() => setMobileMenuOpen(true)}
+              aria-label="Open menu"
+              className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-border bg-card text-foreground transition hover:border-primary/40 hover:text-primary lg:hidden cursor-pointer"
+            >
+              <Menu className="h-4 w-4" />
+            </button>
+
+            <div className="min-w-0">
+              <button
+                type="button"
+                onClick={() => openView("home")}
+                className="flex items-center gap-2.5 text-left cursor-pointer group"
+              >
+                <img
+                  src="/images/emblem.png"
+                  alt="Prime Fresh"
+                  className="h-7 w-7 shrink-0 rounded-full bg-card p-0.5 ring-1 ring-primary/25"
+                />
+                <span className="brand-serif text-xl sm:text-2xl tracking-tight text-foreground group-hover:text-primary transition-colors">
+                  Prime Fresh
+                </span>
+              </button>
+              <p className="mt-0.5 text-xs sm:text-sm text-muted-foreground">
+                Welcome, {firstNameOf(principal.fullName)}
+              </p>
+            </div>
           </div>
 
           <div className="flex items-center gap-3 sm:gap-5 shrink-0">
@@ -328,63 +418,10 @@ export function AdminPage() {
               {formattedToday()}
             </span>
 
-            {/* Quiet secondary menu keeps all existing tools accessible without cluttering the dashboard */}
-            <div ref={moreRef} className="relative">
-              <button
-                type="button"
-                aria-expanded={moreOpen}
-                aria-haspopup="menu"
-                onClick={() => setMoreOpen((v) => !v)}
-                className="inline-flex items-center gap-1 rounded-lg border border-border px-3 py-1.5 text-sm font-medium text-muted-foreground transition hover:border-primary/40 hover:text-foreground cursor-pointer"
-              >
-                <span>More</span>
-                <ChevronDown
-                  className={`h-3.5 w-3.5 transition-transform ${moreOpen ? "rotate-180" : ""}`}
-                />
-              </button>
-
-              {moreOpen && (
-                <div
-                  role="menu"
-                  className="absolute right-0 mt-2 w-56 rounded-xl border border-border bg-card p-1.5 shadow-2xl z-50"
-                >
-                  {secondaryItems.map((item) => (
-                    <button
-                      key={item.key}
-                      type="button"
-                      role="menuitem"
-                      onClick={() => openView(item.key)}
-                      className={`flex w-full items-center justify-between rounded-lg px-3 py-2 text-left text-sm transition cursor-pointer ${
-                        view === item.key
-                          ? "bg-primary/15 font-medium text-primary"
-                          : "text-foreground/85 hover:bg-white/[0.05] hover:text-foreground"
-                      }`}
-                    >
-                      <span>{item.label}</span>
-                    </button>
-                  ))}
-
-                  <div className="my-1.5 border-t border-border/80" />
-
-                  <a
-                    href="/"
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    role="menuitem"
-                    onClick={() => setMoreOpen(false)}
-                    className="flex w-full items-center justify-between rounded-lg px-3 py-2 text-sm text-muted-foreground transition hover:bg-white/[0.05] hover:text-foreground"
-                  >
-                    <span>Open Website</span>
-                    <ExternalLink className="h-3.5 w-3.5" />
-                  </a>
-                </div>
-              )}
-            </div>
-
             <button
               type="button"
               onClick={handleLogout}
-              className="rounded-lg px-2.5 py-1.5 text-sm font-medium text-muted-foreground transition hover:bg-white/[0.05] hover:text-foreground cursor-pointer"
+              className="rounded-lg border border-border/80 px-3 py-1.5 text-sm font-medium text-muted-foreground transition hover:border-primary/40 hover:bg-white/[0.04] hover:text-foreground cursor-pointer"
             >
               Sign out
             </button>
@@ -392,208 +429,237 @@ export function AdminPage() {
         </div>
       </header>
 
-      {/* Main Content */}
-      <main
-        key={view}
-        className={`admin-view-enter mx-auto w-full flex-1 px-5 py-8 sm:px-8 sm:py-10 ${
-          view === "home" ? "max-w-5xl" : "max-w-6xl"
-        }`}
-      >
-        {/* Mobile date line on Home */}
-        {view === "home" && (
-          <p className="mb-6 text-sm text-muted-foreground md:hidden">{formattedToday()}</p>
-        )}
-
-        {/* Back bar on every focused sub-screen */}
-        {view !== "home" && (
-          <div className="mb-6 flex flex-wrap items-center justify-between gap-3 border-b border-border/70 pb-4">
-            <div className="flex flex-wrap items-center gap-3">
+      {/* Mobile Slide-Over Left Bar */}
+      {mobileMenuOpen && (
+        <div className="fixed inset-0 z-50 flex lg:hidden" role="dialog" aria-modal="true" aria-label="Admin navigation">
+          <div
+            className="fixed inset-0 bg-background/80 backdrop-blur-sm"
+            onClick={() => setMobileMenuOpen(false)}
+            aria-hidden="true"
+          />
+          <aside className="relative z-10 flex h-full w-64 max-w-[82vw] flex-col border-r border-border bg-card shadow-2xl">
+            <div className="flex items-center justify-between border-b border-border/80 px-4 py-3.5">
+              <span className="brand-serif text-lg text-foreground">Menu</span>
               <button
                 type="button"
-                onClick={() => openView("home")}
-                className="inline-flex items-center gap-1.5 rounded-lg border border-border bg-card px-3.5 py-2 text-sm font-medium text-foreground transition hover:border-primary/40 hover:text-primary cursor-pointer"
+                onClick={() => setMobileMenuOpen(false)}
+                aria-label="Close menu"
+                className="rounded-lg p-1.5 text-muted-foreground transition hover:bg-white/[0.06] hover:text-foreground cursor-pointer"
               >
-                <ArrowLeft className="h-4 w-4" />
-                <span>Back to Dashboard</span>
+                <X className="h-4 w-4" />
               </button>
-              <h1 className="text-xl sm:text-2xl font-semibold tracking-tight text-foreground">
-                {VIEW_LABELS[view]}
-              </h1>
             </div>
+            <div className="flex-1 overflow-y-auto">{renderSidebarList()}</div>
+          </aside>
+        </div>
+      )}
+
+      {/* Desktop Left Sidebar + Main Workspace */}
+      <div className="flex flex-1 min-h-0">
+        <aside className="hidden lg:block w-60 shrink-0 border-r border-border/80 bg-card/40">
+          <div className="sticky top-[73px] h-[calc(100vh-73px)] overflow-y-auto">
+            {renderSidebarList()}
           </div>
-        )}
+        </aside>
 
-        {/* MAIN DASHBOARD */}
-        {view === "home" && (
-          <DashboardModule principal={principal} onNavigate={navigateFromDashboard} />
-        )}
+        {/* Main Content */}
+        <main key={view} className="admin-view-enter min-w-0 flex-1 px-5 py-8 sm:px-8 sm:py-10">
+          <div className={`mx-auto w-full ${view === "home" ? "max-w-5xl" : "max-w-6xl"}`}>
+            {/* Mobile date line on Home */}
+            {view === "home" && (
+              <p className="mb-6 text-sm text-muted-foreground md:hidden">{formattedToday()}</p>
+            )}
 
-        {/* FOCUSED SCREENS */}
-        {view === "enquiries" && canAccess("enquiries") && (
-          <EnquiriesModule
-            principal={principal}
-            initialEnquiryId={focusTarget?.enquiryId}
-            initialStatus={focusTarget?.enquiryStatus}
-            onStartQuotation={(ctx) => {
-              setQuotePrefill(ctx);
-              openView("quotations");
-            }}
-          />
-        )}
-
-        {view === "orders" && canAccess("orders") && (
-          <OrdersModule
-            principal={principal}
-            highlightOrderId={focusTarget?.orderId}
-            initialOpenForm={focusTarget?.openForm}
-            onOpenDispatch={(orderId) =>
-              openView("dispatch", orderId ? { preselectOrderId: orderId, openForm: true } : undefined)
-            }
-            onRecordPayment={(orderId) => openView("payments", { orderId })}
-          />
-        )}
-
-        {view === "stock" && canAccess("inventory") && (
-          <OperationsModule
-            principal={principal}
-            section="inventory"
-            highlightItemName={focusTarget?.stockItemName}
-            initialOpenForm={focusTarget?.openForm}
-          />
-        )}
-
-        {view === "payments" && canAccess("orders") && (
-          <MoneyModule principal={principal} highlightOrderId={focusTarget?.orderId} />
-        )}
-
-        {/* SECONDARY SCREENS (accessible via "More") */}
-        {view === "customers" && canAccess("customers") && (
-          <CustomersModule
-            principal={principal}
-            initialOpenForm={focusTarget?.openForm}
-            onStartQuotation={(customerId) => {
-              setQuotePrefill({ customerId });
-              openView("quotations");
-            }}
-            onOpenOrders={(orderId) => openView("orders", orderId ? { orderId } : undefined)}
-            onCollectPayment={(orderId) => openView("payments", orderId ? { orderId } : undefined)}
-          />
-        )}
-
-        {view === "quotations" && canAccess("quotations") && (
-          <QuotationsModule
-            principal={principal}
-            prefill={quotePrefill}
-            initialOpenForm={focusTarget?.openForm}
-            onPrefillConsumed={() => setQuotePrefill(null)}
-            onOrderCreated={() => openView("orders")}
-          />
-        )}
-
-        {view === "dispatch" && canAccess("dispatch") && (
-          <OperationsModule
-            principal={principal}
-            section="dispatch"
-            initialOpenForm={focusTarget?.openForm}
-            preselectOrderId={focusTarget?.preselectOrderId}
-          />
-        )}
-
-        {(view === "purchases" || view === "production" || view === "suppliers") &&
-          canAccess("inventory") && (
-            <FactoryOpsModule
-              principal={principal}
-              section={view}
-              initialOpenForm={focusTarget?.openForm}
-            />
-          )}
-
-        {view === "pricing" && canAccess("products") && (
-          <PricingLogisticsModule principal={principal} />
-        )}
-
-        {view === "catalog" && visibleCatalogSubTabs.length > 0 && (
-          <div className="space-y-5">
-            {visibleCatalogSubTabs.length > 1 && (
-              <div className="flex flex-wrap gap-2">
-                {visibleCatalogSubTabs.map((sub) => (
-                  <button
-                    key={sub.key}
-                    type="button"
-                    onClick={() => setCatalogSubTab(sub.key)}
-                    className={`rounded-lg border px-3.5 py-1.5 text-sm font-medium transition cursor-pointer ${
-                      activeCatalogSubTab === sub.key
-                        ? "border-primary/40 bg-primary/15 text-primary"
-                        : "border-border bg-card text-muted-foreground hover:text-foreground"
-                    }`}
-                  >
-                    {sub.label}
-                  </button>
-                ))}
+            {/* Clean page header on every focused screen */}
+            {view !== "home" && (
+              <div className="mb-6 flex flex-wrap items-center gap-3 border-b border-border/70 pb-4">
+                <button
+                  type="button"
+                  onClick={() => openView("home")}
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-border bg-card px-3 py-1.5 text-xs font-medium text-foreground transition hover:border-primary/40 hover:text-primary lg:hidden cursor-pointer"
+                >
+                  <ArrowLeft className="h-3.5 w-3.5" />
+                  <span>Dashboard</span>
+                </button>
+                <h1 className="text-xl sm:text-2xl font-semibold tracking-tight text-foreground">
+                  {VIEW_LABELS[view]}
+                </h1>
               </div>
             )}
-            <ProductsModule principal={principal} section={activeCatalogSubTab} />
-          </div>
-        )}
 
-        {view === "reports" && canAccess("reports") && (
-          <BusinessModule
-            principal={principal}
-            section="reports"
-            focusPayments={focusTarget?.reportSection === "payments"}
-          />
-        )}
+            {/* MAIN DASHBOARD */}
+            {view === "home" && (
+              <DashboardModule principal={principal} onNavigate={navigateFromDashboard} />
+            )}
 
-        {view === "settings" && visibleSettingsTabs.length > 0 && (
-          <div className="space-y-5">
-            {visibleSettingsTabs.length > 1 && (
-              <div className="flex flex-wrap gap-2">
-                {visibleSettingsTabs.map((tab) => (
-                  <button
-                    key={tab.key}
-                    type="button"
-                    onClick={() => setSettingsTab(tab.key)}
-                    className={`rounded-lg border px-3.5 py-1.5 text-sm font-medium transition cursor-pointer ${
-                      activeSettingsTab === tab.key
-                        ? "border-primary/40 bg-primary/15 text-primary"
-                        : "border-border bg-card text-muted-foreground hover:text-foreground"
-                    }`}
-                  >
-                    {tab.label}
-                  </button>
-                ))}
+            {/* FOCUSED SCREENS */}
+            {view === "enquiries" && canAccess("enquiries") && (
+              <EnquiriesModule
+                principal={principal}
+                initialEnquiryId={focusTarget?.enquiryId}
+                initialStatus={focusTarget?.enquiryStatus}
+                onStartQuotation={(ctx) => {
+                  setQuotePrefill(ctx);
+                  openView("quotations");
+                }}
+              />
+            )}
+
+            {view === "orders" && canAccess("orders") && (
+              <OrdersModule
+                principal={principal}
+                highlightOrderId={focusTarget?.orderId}
+                initialOpenForm={focusTarget?.openForm}
+                onOpenDispatch={(orderId) =>
+                  openView("dispatch", orderId ? { preselectOrderId: orderId, openForm: true } : undefined)
+                }
+                onRecordPayment={(orderId) => openView("payments", { orderId })}
+              />
+            )}
+
+            {view === "stock" && canAccess("inventory") && (
+              <OperationsModule
+                principal={principal}
+                section="inventory"
+                highlightItemName={focusTarget?.stockItemName}
+                initialOpenForm={focusTarget?.openForm}
+              />
+            )}
+
+            {view === "payments" && canAccess("orders") && (
+              <MoneyModule principal={principal} highlightOrderId={focusTarget?.orderId} />
+            )}
+
+            {/* SIDEBAR SCREENS */}
+            {view === "customers" && canAccess("customers") && (
+              <CustomersModule
+                principal={principal}
+                initialOpenForm={focusTarget?.openForm}
+                onStartQuotation={(customerId) => {
+                  setQuotePrefill({ customerId });
+                  openView("quotations");
+                }}
+                onOpenOrders={(orderId) => openView("orders", orderId ? { orderId } : undefined)}
+                onCollectPayment={(orderId) => openView("payments", orderId ? { orderId } : undefined)}
+              />
+            )}
+
+            {view === "quotations" && canAccess("quotations") && (
+              <QuotationsModule
+                principal={principal}
+                prefill={quotePrefill}
+                initialOpenForm={focusTarget?.openForm}
+                onPrefillConsumed={() => setQuotePrefill(null)}
+                onOrderCreated={() => openView("orders")}
+              />
+            )}
+
+            {view === "dispatch" && canAccess("dispatch") && (
+              <OperationsModule
+                principal={principal}
+                section="dispatch"
+                initialOpenForm={focusTarget?.openForm}
+                preselectOrderId={focusTarget?.preselectOrderId}
+              />
+            )}
+
+            {(view === "purchases" || view === "production" || view === "suppliers") &&
+              canAccess("inventory") && (
+                <FactoryOpsModule
+                  principal={principal}
+                  section={view}
+                  initialOpenForm={focusTarget?.openForm}
+                />
+              )}
+
+            {view === "pricing" && canAccess("products") && (
+              <PricingLogisticsModule principal={principal} />
+            )}
+
+            {view === "catalog" && visibleCatalogSubTabs.length > 0 && (
+              <div className="space-y-5">
+                {visibleCatalogSubTabs.length > 1 && (
+                  <div className="flex flex-wrap gap-2">
+                    {visibleCatalogSubTabs.map((sub) => (
+                      <button
+                        key={sub.key}
+                        type="button"
+                        onClick={() => setCatalogSubTab(sub.key)}
+                        className={`rounded-lg border px-3.5 py-1.5 text-sm font-medium transition cursor-pointer ${
+                          activeCatalogSubTab === sub.key
+                            ? "border-primary/40 bg-primary/15 text-primary"
+                            : "border-border bg-card text-muted-foreground hover:text-foreground"
+                        }`}
+                      >
+                        {sub.label}
+                      </button>
+                    ))}
+                  </div>
+                )}
+                <ProductsModule principal={principal} section={activeCatalogSubTab} />
               </div>
             )}
-            {activeSettingsTab === "business" && <SystemModule section="settings" />}
-            {activeSettingsTab === "documents" && (
-              <BusinessModule principal={principal} section="documents" />
+
+            {view === "reports" && canAccess("reports") && (
+              <BusinessModule
+                principal={principal}
+                section="reports"
+                focusPayments={focusTarget?.reportSection === "payments"}
+              />
             )}
-            {activeSettingsTab === "staff" && <SystemModule section="staff" />}
-            {activeSettingsTab === "audit" && <SystemModule section="audit" />}
-            {activeSettingsTab === "website" && (
-              <div className="space-y-4">
-                <div className="flex flex-wrap gap-2">
-                  {visibleWebsiteSubTabs.map((sub) => (
-                    <button
-                      key={sub.key}
-                      type="button"
-                      onClick={() => setWebsiteSubTab(sub.key)}
-                      className={`rounded-lg border px-3 py-1.5 text-xs font-medium transition cursor-pointer ${
-                        activeWebsiteSubTab === sub.key
-                          ? "border-primary/40 bg-primary/15 text-primary"
-                          : "border-border bg-card text-muted-foreground hover:text-foreground"
-                      }`}
-                    >
-                      {sub.label}
-                    </button>
-                  ))}
-                </div>
-                <CmsModule principal={principal} section={activeWebsiteSubTab} />
+
+            {view === "settings" && visibleSettingsTabs.length > 0 && (
+              <div className="space-y-5">
+                {visibleSettingsTabs.length > 1 && (
+                  <div className="flex flex-wrap gap-2">
+                    {visibleSettingsTabs.map((tab) => (
+                      <button
+                        key={tab.key}
+                        type="button"
+                        onClick={() => setSettingsTab(tab.key)}
+                        className={`rounded-lg border px-3.5 py-1.5 text-sm font-medium transition cursor-pointer ${
+                          activeSettingsTab === tab.key
+                            ? "border-primary/40 bg-primary/15 text-primary"
+                            : "border-border bg-card text-muted-foreground hover:text-foreground"
+                        }`}
+                      >
+                        {tab.label}
+                      </button>
+                    ))}
+                  </div>
+                )}
+                {activeSettingsTab === "business" && <SystemModule section="settings" />}
+                {activeSettingsTab === "documents" && (
+                  <BusinessModule principal={principal} section="documents" />
+                )}
+                {activeSettingsTab === "staff" && <SystemModule section="staff" />}
+                {activeSettingsTab === "audit" && <SystemModule section="audit" />}
+                {activeSettingsTab === "website" && (
+                  <div className="space-y-4">
+                    <div className="flex flex-wrap gap-2">
+                      {visibleWebsiteSubTabs.map((sub) => (
+                        <button
+                          key={sub.key}
+                          type="button"
+                          onClick={() => setWebsiteSubTab(sub.key)}
+                          className={`rounded-lg border px-3 py-1.5 text-xs font-medium transition cursor-pointer ${
+                            activeWebsiteSubTab === sub.key
+                              ? "border-primary/40 bg-primary/15 text-primary"
+                              : "border-border bg-card text-muted-foreground hover:text-foreground"
+                          }`}
+                        >
+                          {sub.label}
+                        </button>
+                      ))}
+                    </div>
+                    <CmsModule principal={principal} section={activeWebsiteSubTab} />
+                  </div>
+                )}
               </div>
             )}
           </div>
-        )}
-      </main>
+        </main>
+      </div>
     </div>
   );
 }

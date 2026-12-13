@@ -188,6 +188,24 @@ export const VENDOR_BASE_RATES: Record<
     rateUnitConfirmed: true,
     minOrderQty: null,
   },
+  "black sesame seeds": {
+    ratePerUnitPaise: 16000, // ₹160 / kg
+    rateUnit: "kg",
+    rateUnitConfirmed: true,
+    minOrderQty: null,
+  },
+  "yellow mustard cake": {
+    ratePerUnitPaise: 5500, // ₹55 / kg
+    rateUnit: "kg",
+    rateUnitConfirmed: true,
+    minOrderQty: null,
+  },
+  "black mustard cake": {
+    ratePerUnitPaise: 5500, // ₹55 / kg
+    rateUnit: "kg",
+    rateUnitConfirmed: true,
+    minOrderQty: null,
+  },
 };
 
 export const DEFAULT_PRICING_LOGISTICS: PricingLogisticsConfig = {

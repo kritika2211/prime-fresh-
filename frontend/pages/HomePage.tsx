@@ -67,21 +67,30 @@ function makeFallbackProduct(
 }
 
 const DEFAULT_PRODUCTS: CatalogItem[] = [
-  makeFallbackProduct("Yellow Mustard Oil", "Our bestselling oil.", "Oils", undefined, true),
+  makeFallbackProduct(
+    "Yellow Mustard Oil",
+    "Our bestselling oil.",
+    "Oils",
+    "/images/yellow-mustard-oil.jpg",
+    true,
+  ),
   makeFallbackProduct(
     "Black Mustard Oil",
     "Cold-pressed & expeller black mustard oil for wholesale buyers.",
     "Oils",
+    "/images/black-mustard-oil.jpg",
   ),
   makeFallbackProduct(
     "Groundnut Oil",
     "Pure groundnut oil for food brands and bulk distributors.",
     "Oils",
+    "/images/groundnut-oil.jpg",
   ),
   makeFallbackProduct(
     "White Sesame Seed Oil",
     "White sesame seed oil for bulk and private-label enquiries.",
     "Oils",
+    "/images/white-sesame-seed-oil.jpg",
   ),
   makeFallbackProduct(
     "Yellow Mustard Seeds",
@@ -130,6 +139,7 @@ const DEFAULT_PRODUCTS: CatalogItem[] = [
 ];
 
 const DEFAULT_ORDER = new Map(DEFAULT_PRODUCTS.map((p, idx) => [p.name.toLowerCase(), idx]));
+const DEFAULT_BY_NAME = new Map(DEFAULT_PRODUCTS.map((p) => [p.name.toLowerCase(), p]));
 const CAT_ORDER: Record<Cat, number> = { Oils: 0, Seeds: 1, Cakes: 2 };
 
 function mapSupabaseProducts(remote: ProductDetail[]): CatalogItem[] {
@@ -140,11 +150,12 @@ function mapSupabaseProducts(remote: ProductDetail[]): CatalogItem[] {
       const key = p.name.toLowerCase();
       const isDefault = DEFAULT_ORDER.has(key);
       const rawImg = (p.main_image_url || "").trim();
+      const fallbackImg = DEFAULT_BY_NAME.get(key)?.imgUrl;
       const imgUrl = rawImg
         ? rawImg.startsWith("/") || rawImg.startsWith("http://") || rawImg.startsWith("https://")
           ? rawImg
           : `/images/${rawImg}`
-        : undefined;
+        : fallbackImg;
       return {
         id: p.id,
         slug: p.slug,
@@ -1101,6 +1112,10 @@ export function HomePage({
         onDeliveryLocationChange={handleDeliveryLocationChange}
         onClose={() => setSelectedProduct(null)}
         onAddToCart={handleAddToCart}
+        onBuyNow={(item) => {
+          setSelectedProduct(null);
+          handleBuyNow(item);
+        }}
         onOpenBasket={() => {
           setBasketInitialStep("basket");
           setBasketOpen(true);
