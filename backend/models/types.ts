@@ -648,6 +648,13 @@ export type BusinessProfile = {
   defaultGstRatePercent: number;
   defaultPaymentTerms: string;
   inventoryWorkflowNote: string;
+  businessHours?: string | undefined;
+  bankAccountName?: string | undefined;
+  bankName?: string | undefined;
+  bankAccountNumber?: string | undefined;
+  bankIfsc?: string | undefined;
+  bankBranch?: string | undefined;
+  upiId?: string | undefined;
 };
 
 export type HomepageCms = {

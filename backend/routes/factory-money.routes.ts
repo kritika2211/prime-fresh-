@@ -255,6 +255,15 @@ export const downloadInvoicePdfFn = createServerFn({ method: "POST" })
     }),
   );
 
+export const downloadProformaInvoicePdfFn = createServerFn({ method: "POST" })
+  .validator(z.object({ orderId: z.string().uuid() }))
+  .handler(async ({ data }) =>
+    wrap(async () => {
+      const { moneyController } = await import("@backend/controllers/money.controller");
+      return moneyController.downloadProformaInvoicePdf(data.orderId);
+    }),
+  );
+
 export const downloadPaymentReceiptPdfFn = createServerFn({ method: "POST" })
   .validator(z.object({ id: z.string().uuid() }))
   .handler(async ({ data }) =>

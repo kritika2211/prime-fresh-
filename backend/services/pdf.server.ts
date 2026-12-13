@@ -1,7 +1,7 @@
 import type { BusinessProfile } from "@backend/models/types";
 
 export type PdfQuotationData = {
-  documentKind?: "quotation" | "invoice";
+  documentKind?: "quotation" | "proforma" | "invoice";
   quotationNumber: string;
   issueDate: string;
   validityDate: string;
@@ -143,16 +143,29 @@ export function generateQuotationPdfBytes(data: PdfQuotationData): Uint8Array {
 
   // Right title badge
   const isInvoice = data.documentKind === "invoice";
-  drawText(428, 806, isInvoice ? "GST TAX" : "COMMERCIAL", { size: 10, bold: true, rgb: [0.91, 0.77, 0.42] });
-  drawText(428, 788, isInvoice ? "INVOICE" : "QUOTATION", { size: 17, bold: true, rgb: [0.98, 0.97, 0.94] });
+  const isProforma = data.documentKind === "proforma";
+  drawText(428, 806, isInvoice ? "GST TAX" : isProforma ? "PROFORMA" : "COMMERCIAL", {
+    size: 10,
+    bold: true,
+    rgb: [0.91, 0.77, 0.42],
+  });
+  drawText(428, 788, isInvoice || isProforma ? "INVOICE" : "QUOTATION", {
+    size: 17,
+    bold: true,
+    rgb: [0.98, 0.97, 0.94],
+  });
   drawText(428, 769, `Status: ${data.status}`, { size: 8.5, rgb: [0.84, 0.86, 0.82] });
 
-  // Quotation / Invoice Metadata & Customer Box
+  // Quotation / Proforma / Invoice Metadata & Customer Box
   let y = 720;
   drawRect(42, y - 82, 252, 86, [0.98, 0.975, 0.955], [0.85, 0.84, 0.8]);
   drawRect(306, y - 82, 247, 86, [0.98, 0.975, 0.955], [0.85, 0.84, 0.8]);
 
-  drawText(52, y - 10, isInvoice ? "BILL TO" : "QUOTATION FOR", { size: 8, bold: true, rgb: [0.16, 0.31, 0.21] });
+  drawText(52, y - 10, isInvoice || isProforma ? "BILL TO" : "QUOTATION FOR", {
+    size: 8,
+    bold: true,
+    rgb: [0.16, 0.31, 0.21],
+  });
   drawText(52, y - 25, data.customer.businessName, { size: 11, bold: true });
   drawText(52, y - 39, `Attn: ${data.customer.contactPerson}`, { size: 9 });
   drawText(52, y - 51, `Phone: ${data.customer.phone}${data.customer.email ? ` | ${data.customer.email}` : ""}`, { size: 8.2 });
@@ -164,15 +177,18 @@ export function generateQuotationPdfBytes(data: PdfQuotationData): Uint8Array {
     drawText(52, y - (data.customer.gstin ? 75 : 64) - i * 10, line, { size: 8, rgb: [0.32, 0.34, 0.32] });
   });
 
-  drawText(316, y - 10, isInvoice ? "INVOICE DETAILS" : "QUOTATION DETAILS", {
-    size: 8,
-    bold: true,
-    rgb: [0.16, 0.31, 0.21],
-  });
-  drawText(316, y - 27, isInvoice ? "Invoice No.:" : "Quotation No.:", {
-    size: 9,
-    rgb: [0.35, 0.37, 0.35],
-  });
+  drawText(
+    316,
+    y - 10,
+    isInvoice ? "INVOICE DETAILS" : isProforma ? "PROFORMA DETAILS" : "QUOTATION DETAILS",
+    { size: 8, bold: true, rgb: [0.16, 0.31, 0.21] },
+  );
+  drawText(
+    316,
+    y - 27,
+    isInvoice ? "Invoice No.:" : isProforma ? "Proforma No.:" : "Quotation No.:",
+    { size: 9, rgb: [0.35, 0.37, 0.35] },
+  );
   drawText(412, y - 27, data.quotationNumber, { size: 9.5, bold: true });
   drawText(316, y - 43, isInvoice ? "Invoice Date:" : "Issue Date:", {
     size: 9,
@@ -234,19 +250,39 @@ export function generateQuotationPdfBytes(data: PdfQuotationData): Uint8Array {
   drawText(338, sy - 10, "GRAND TOTAL", { size: 10.5, bold: true, rgb: [0.11, 0.21, 0.15] });
   drawText(456, sy - 10, money(data.totalPaise), { size: 10.5, bold: true, rgb: [0.11, 0.21, 0.15] });
 
-  // Terms & Notes on Left
+  // Terms, Bank Details (when configured) & Notes on Left
   drawText(42, y - 6, "PAYMENT & COMMERCIAL TERMS", { size: 8.5, bold: true, rgb: [0.16, 0.31, 0.21] });
-  const termLines = wrapText(data.paymentTerms || "As per mutual commercial agreement.", 50).slice(0, 4);
+  const termLines = wrapText(data.paymentTerms || "As per mutual commercial agreement.", 50).slice(0, 3);
   termLines.forEach((line, i) => {
-    drawText(42, y - 22 - i * 12, line, { size: 8.5 });
+    drawText(42, y - 20 - i * 11, line, { size: 8.3 });
   });
-  if (data.notes) {
-    const ny = y - 28 - termLines.length * 12;
-    drawText(42, ny, "ADDITIONAL NOTES", { size: 8.5, bold: true, rgb: [0.16, 0.31, 0.21] });
+  let leftCursorY = y - 24 - termLines.length * 11;
+  const bankSummaryParts = [
+    data.business.bankAccountName ? `A/c Name: ${data.business.bankAccountName}` : "",
+    data.business.bankName ? `Bank: ${data.business.bankName}` : "",
+    data.business.bankAccountNumber ? `A/c No.: ${data.business.bankAccountNumber}` : "",
+    data.business.bankIfsc ? `IFSC: ${data.business.bankIfsc}` : "",
+    data.business.bankBranch ? `Branch: ${data.business.bankBranch}` : "",
+    data.business.upiId ? `UPI: ${data.business.upiId}` : "",
+  ].filter(Boolean);
+  if (bankSummaryParts.length > 0) {
+    drawText(42, leftCursorY, "BANK & PAYMENT DETAILS", {
+      size: 8.2,
+      bold: true,
+      rgb: [0.16, 0.31, 0.21],
+    });
+    const bankLines = wrapText(bankSummaryParts.join(" | "), 52).slice(0, 3);
+    bankLines.forEach((line, i) => {
+      drawText(42, leftCursorY - 12 - i * 10, line, { size: 8, rgb: [0.25, 0.27, 0.25] });
+    });
+    leftCursorY -= 18 + bankLines.length * 10;
+  }
+  if (data.notes && leftCursorY > 140) {
+    drawText(42, leftCursorY, "ADDITIONAL NOTES", { size: 8.2, bold: true, rgb: [0.16, 0.31, 0.21] });
     wrapText(data.notes, 50)
-      .slice(0, 3)
+      .slice(0, 2)
       .forEach((line, i) => {
-        drawText(42, ny - 14 - i * 11, line, { size: 8.2, rgb: [0.3, 0.32, 0.3] });
+        drawText(42, leftCursorY - 12 - i * 10, line, { size: 8, rgb: [0.3, 0.32, 0.3] });
       });
   }
 
@@ -263,7 +299,7 @@ export function generateQuotationPdfBytes(data: PdfQuotationData): Uint8Array {
   drawText(
     42,
     24,
-    `System-generated ${isInvoice ? "GST Tax Invoice" : "quotation"} by ${data.business.legalName} | GSTIN ${data.business.gstin} | FSSAI ${data.business.fssai}`,
+    `System-generated ${isInvoice ? "GST Tax Invoice" : isProforma ? "Proforma Invoice" : "quotation"} by ${data.business.legalName} | GSTIN ${data.business.gstin} | FSSAI ${data.business.fssai}`,
     { size: 7.5, rgb: [0.48, 0.5, 0.48] },
   );
 
@@ -662,6 +698,155 @@ export function generateDeliveryChallanPdfBytes(data: PdfDeliveryChallanData): U
     42,
     24,
     `System-generated Delivery Challan by ${data.business.legalName} | GSTIN ${data.business.gstin} | FSSAI ${data.business.fssai}`,
+    { size: 7.5, rgb: [0.48, 0.5, 0.48] },
+  );
+
+  return compileSinglePagePdf(ops);
+}
+
+export type PdfProductCatalogueData = {
+  generatedDate: string;
+  business: BusinessProfile;
+  pricingNote: string;
+  products: {
+    name: string;
+    category: string;
+    rateLabel: string;
+    moqLabel: string;
+    packagingLabel: string;
+  }[];
+};
+
+/**
+ * Generates an official A4 Wholesale Product Catalogue & Ex-Factory Rate Sheet PDF.
+ */
+export function generateProductCataloguePdfBytes(data: PdfProductCatalogueData): Uint8Array {
+  const ops: string[] = [];
+  const drawRect = (
+    x: number,
+    y: number,
+    w: number,
+    h: number,
+    fillRgb?: [number, number, number],
+    strokeRgb?: [number, number, number],
+  ) => {
+    ops.push("q");
+    if (fillRgb) ops.push(`${fillRgb[0]} ${fillRgb[1]} ${fillRgb[2]} rg`);
+    if (strokeRgb) ops.push(`${strokeRgb[0]} ${strokeRgb[1]} ${strokeRgb[2]} RG 0.6 w`);
+    ops.push(`${x} ${y} ${w} ${h} re ${fillRgb && strokeRgb ? "B" : fillRgb ? "f" : "S"}`);
+    ops.push("Q");
+  };
+  const drawText = (
+    x: number,
+    y: number,
+    text: string,
+    opts?: { size?: number; bold?: boolean; rgb?: [number, number, number] },
+  ) => {
+    const size = opts?.size ?? 9.5;
+    const font = opts?.bold ? "/F2" : "/F1";
+    const [r, g, b] = opts?.rgb ?? [0.12, 0.14, 0.12];
+    ops.push(`BT ${font} ${size} Tf ${r} ${g} ${b} rg 1 0 0 1 ${x} ${y} Tm (${escPdf(text)}) Tj ET`);
+  };
+  const drawLine = (
+    x1: number,
+    y1: number,
+    x2: number,
+    y2: number,
+    rgb: [number, number, number] = [0.82, 0.81, 0.77],
+  ) => {
+    ops.push(`q ${rgb[0]} ${rgb[1]} ${rgb[2]} RG 0.7 w ${x1} ${y1} m ${x2} ${y2} l S Q`);
+  };
+
+  drawRect(0, 742, 595, 100, [0.11, 0.21, 0.15]);
+  drawRect(0, 738, 595, 4, [0.76, 0.59, 0.22]);
+
+  drawText(42, 804, data.business.legalName, { size: 19, bold: true, rgb: [0.98, 0.97, 0.94] });
+  drawText(42, 786, `${data.business.addressLine1} ${data.business.addressLine2}`, {
+    size: 8.4,
+    rgb: [0.84, 0.86, 0.82],
+  });
+  drawText(
+    42,
+    772,
+    `${data.business.city}, ${data.business.state} | Phone: ${data.business.phone} | Email: ${data.business.email}`,
+    { size: 8.4, rgb: [0.84, 0.86, 0.82] },
+  );
+  drawText(42, 756, `GSTIN: ${data.business.gstin}   |   FSSAI Reg. No.: ${data.business.fssai}`, {
+    size: 8.5,
+    bold: true,
+    rgb: [0.91, 0.77, 0.42],
+  });
+
+  drawText(418, 804, "B2B WHOLESALE", { size: 9.5, bold: true, rgb: [0.91, 0.77, 0.42] });
+  drawText(418, 786, "CATALOGUE", { size: 17, bold: true, rgb: [0.98, 0.97, 0.94] });
+  drawText(418, 766, `Date: ${data.generatedDate}`, { size: 8.4, rgb: [0.84, 0.86, 0.82] });
+
+  // Ex-factory disclosure banner
+  drawRect(42, 696, 511, 28, [0.98, 0.975, 0.955], [0.85, 0.84, 0.8]);
+  drawText(52, 707, data.pricingNote, { size: 8.4, bold: true, rgb: [0.16, 0.31, 0.21] });
+
+  // Table header
+  let y = 678;
+  drawRect(42, y - 18, 511, 22, [0.11, 0.21, 0.15]);
+  drawText(50, y - 10, "#", { size: 8.3, bold: true, rgb: [0.98, 0.97, 0.94] });
+  drawText(68, y - 10, "PRODUCT & CATEGORY", { size: 8.3, bold: true, rgb: [0.98, 0.97, 0.94] });
+  drawText(238, y - 10, "EX-FACTORY RATE", { size: 8.3, bold: true, rgb: [0.98, 0.97, 0.94] });
+  drawText(346, y - 10, "MOQ", { size: 8.3, bold: true, rgb: [0.98, 0.97, 0.94] });
+  drawText(416, y - 10, "PACKAGING OPTIONS", { size: 8.3, bold: true, rgb: [0.98, 0.97, 0.94] });
+
+  y -= 34;
+  data.products.slice(0, 16).forEach((p, idx) => {
+    if (idx % 2 === 1) {
+      drawRect(42, y - 9, 511, 28, [0.985, 0.98, 0.965]);
+    }
+    drawText(50, y + 4, String(idx + 1).padStart(2, "0"), { size: 8.8 });
+    drawText(68, y + 6, p.name.slice(0, 28), { size: 9.2, bold: true });
+    drawText(68, y - 5, p.category.slice(0, 28), { size: 7.6, rgb: [0.42, 0.44, 0.42] });
+    drawText(238, y + 3, p.rateLabel.slice(0, 20), {
+      size: 8.8,
+      bold: true,
+      rgb: [0.16, 0.31, 0.21],
+    });
+    drawText(346, y + 3, (p.moqLabel || "Flexible").slice(0, 14), { size: 8.4 });
+    drawText(416, y + 3, (p.packagingLabel || "On request").slice(0, 26), {
+      size: 8,
+      rgb: [0.35, 0.37, 0.35],
+    });
+    drawLine(42, y - 9, 553, y - 9, [0.89, 0.88, 0.85]);
+    y -= 29;
+  });
+
+  // Contact & Commercial Note Box
+  const footerY = Math.min(y - 16, 136);
+  drawRect(42, footerY - 58, 511, 66, [0.98, 0.975, 0.955], [0.82, 0.81, 0.77]);
+  drawText(54, footerY - 8, "ORDERING & CUSTOM BULK ENQUIRIES", {
+    size: 8.5,
+    bold: true,
+    rgb: [0.16, 0.31, 0.21],
+  });
+  drawText(
+    54,
+    footerY - 23,
+    `Call / WhatsApp: ${data.business.phone}   |   Email: ${data.business.email}${data.business.businessHours ? `   |   Hours: ${data.business.businessHours}` : ""}`,
+    { size: 8.5 },
+  );
+  drawText(
+    54,
+    footerY - 38,
+    "Target delivery window: Within 7 days of confirmation (subject to stock, location & logistics availability).",
+    { size: 8.2, rgb: [0.35, 0.37, 0.35] },
+  );
+  drawText(
+    54,
+    footerY - 50,
+    "Rates are subject to market confirmation at the time of formal quotation.",
+    { size: 8, rgb: [0.45, 0.47, 0.45] },
+  );
+
+  drawText(
+    42,
+    24,
+    `${data.business.legalName} | Plot 56, Shree Krishna Vihar, Jaipur, Rajasthan | GSTIN ${data.business.gstin} | FSSAI ${data.business.fssai}`,
     { size: 7.5, rgb: [0.48, 0.5, 0.48] },
   );
 

@@ -671,6 +671,30 @@ export async function recordPaymentTransaction(
       .eq("id", input.orderId);
   }
 
+  if (input.direction === "paid" && input.orderId) {
+    const { data: order, error: ordErr } = await sb
+      .from("orders")
+      .select("id, total_paise, paid_paise")
+      .eq("id", input.orderId)
+      .single();
+    if (ordErr || !order) throw new Error("Order not found.");
+    const currentPaid = Number(order.paid_paise ?? 0);
+    if (input.amountPaise > currentPaid) {
+      throw new Error("Refund amount cannot exceed the amount already paid on this order.");
+    }
+    const nextPaid = Math.max(0, currentPaid - input.amountPaise);
+    const nextStatus: PaymentStatus =
+      nextPaid <= 0 ? "Unpaid" : nextPaid >= Number(order.total_paise) ? "Paid" : "Partial";
+    await sb
+      .from("orders")
+      .update({
+        paid_paise: nextPaid,
+        payment_status: nextStatus,
+        updated_at: new Date().toISOString(),
+      })
+      .eq("id", input.orderId);
+  }
+
   if (input.direction === "paid" && input.purchaseId) {
     const { data: pur, error: purErr } = await sb
       .from("purchases")
@@ -1009,6 +1033,86 @@ export async function generateInvoicePdf(actor: StaffPrincipal, invoiceId: strin
 
   return {
     fileName: `${String(inv.invoice_number)}.pdf`,
+    base64: Buffer.from(bytes).toString("base64"),
+  };
+}
+
+export async function generateProformaInvoicePdf(actor: StaffPrincipal, orderId: string) {
+  const sb = getSupabaseAdmin();
+  const { data: order, error: ordErr } = await sb
+    .from("orders")
+    .select("*")
+    .eq("id", orderId)
+    .single();
+  if (ordErr || !order) throw new Error("Order not found.");
+
+  const [itemsRes, custRes, addrRes, bizRes] = await Promise.all([
+    sb.from("order_items").select("*").eq("order_id", orderId),
+    sb.from("customers").select("*").eq("id", String(order.customer_id)).single(),
+    sb.from("customer_addresses").select("*").eq("customer_id", String(order.customer_id)),
+    sb.from("business_settings").select("value_json").eq("setting_key", "business_profile").maybeSingle(),
+  ]);
+
+  const biz: BusinessProfile = {
+    ...DEFAULT_BUSINESS_PROFILE,
+    ...((bizRes.data?.value_json as Partial<BusinessProfile> | undefined) ?? {}),
+  };
+  const cust = (custRes.data ?? {}) as Record<string, unknown>;
+  const addrs = (addrRes.data ?? []) as Record<string, unknown>[];
+  const billing = addrs.find((a) => a["address_type"] === "billing") ?? addrs[0];
+  const billingText =
+    String(order.billing_address ?? "").trim() ||
+    (billing
+      ? [billing["line1"], billing["line2"], billing["city"], billing["state"], billing["postal_code"]]
+          .filter(Boolean)
+          .join(", ")
+      : String(order.delivery_address ?? ""));
+
+  const proformaNumber = `PF-PI-${String(order.order_number ?? orderId.slice(0, 8)).replace(/^PF-ORD-/i, "")}`;
+  const validUntil = new Date(Date.now() + 7 * 86400000).toISOString().slice(0, 10);
+
+  const bytes = generateQuotationPdfBytes({
+    documentKind: "proforma",
+    quotationNumber: proformaNumber,
+    issueDate: formatDateIN(new Date().toISOString()),
+    validityDate: formatDateIN(validUntil),
+    status: String(order.status ?? "Confirmed"),
+    business: biz,
+    customer: {
+      businessName: String(cust["business_name"] ?? "Customer"),
+      contactPerson: String(cust["contact_person"] ?? ""),
+      email: String(cust["email"] ?? ""),
+      phone: String(cust["phone"] ?? ""),
+      gstin: String(cust["gstin"] ?? ""),
+      billingAddress: billingText,
+    },
+    items: ((itemsRes.data ?? []) as Record<string, unknown>[]).map((i) => ({
+      productName: String(i["product_name"]),
+      packaging: String(i["packaging"] ?? ""),
+      quantity: Number(i["quantity"] ?? 0),
+      unit: String(i["unit"] ?? ""),
+      unitPricePaise: Number(i["unit_price_paise"] ?? 0),
+      gstRateBps: Number(i["gst_rate_bps"] ?? 0),
+      lineSubtotalPaise: Number(i["line_subtotal_paise"] ?? 0),
+      lineTaxPaise: Number(i["line_tax_paise"] ?? 0),
+      lineTotalPaise: Number(i["line_total_paise"] ?? 0),
+    })),
+    subtotalPaise: Number(order.subtotal_paise ?? 0),
+    discountPaise: Number(order.discount_paise ?? 0),
+    taxPaise: Number(order.tax_paise ?? 0),
+    freightPaise: Number(order.freight_paise ?? 0),
+    totalPaise: Number(order.total_paise ?? 0),
+    paymentTerms: biz.defaultPaymentTerms || "As per agreed commercial terms.",
+    notes: String(order.notes ?? ""),
+  });
+
+  await sbRecordAuditLog(actor, "download_proforma_pdf", "order", orderId, {
+    proformaNumber,
+    orderNumber: order.order_number,
+  });
+
+  return {
+    fileName: `${proformaNumber}.pdf`,
     base64: Buffer.from(bytes).toString("base64"),
   };
 }

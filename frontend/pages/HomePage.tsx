@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { ClipboardList, MessageCircle, ShoppingBag } from "lucide-react";
+import { ClipboardList, Download, MessageCircle, ShoppingBag } from "lucide-react";
 import { BUSINESS, MAPS_URL } from "@backend/utils/business";
 import { validateEnquiry } from "@frontend/services/workflow";
-import { submitPublicRfq } from "@backend/routes/public.routes";
+import { downloadPublicCataloguePdfFn, submitPublicRfq } from "@backend/routes/public.routes";
 import { getCustomerAuthStateFn, syncCustomerCartFn } from "@backend/routes/customer.routes";
 import type {
   CustomerOrderRecord,
@@ -343,6 +343,7 @@ export function HomePage({
   const [quoteLink, setQuoteLink] = useState("");
   const [quoteRef, setQuoteRef] = useState("");
   const [requestId, setRequestId] = useState(createRequestId);
+  const [downloadingCatalogue, setDownloadingCatalogue] = useState(false);
 
   // B2B Product Details, Order Basket & My Orders state
   const [selectedProduct, setSelectedProduct] = useState<CatalogItem | null>(null);
@@ -694,11 +695,41 @@ export function HomePage({
               ))}
             </div>
           </div>
-          <div className="mt-5 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-primary/20 bg-primary/[0.04] px-4 py-2.5 text-xs text-muted-foreground">
+          <div className="mt-5 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-primary/20 bg-primary/[0.04] px-4 py-2.5 text-xs text-muted-foreground">
             <span>{EX_FACTORY_PRICING_NOTE}</span>
-            <span className="shrink-0 font-medium text-foreground">
-              {list.length} {list.length === 1 ? "product" : "products"} shown
-            </span>
+            <div className="flex flex-wrap items-center gap-3 shrink-0">
+              <span className="font-medium text-foreground">
+                {list.length} {list.length === 1 ? "product" : "products"} shown
+              </span>
+              <button
+                type="button"
+                disabled={downloadingCatalogue}
+                onClick={async () => {
+                  setDownloadingCatalogue(true);
+                  try {
+                    const res = await downloadPublicCataloguePdfFn();
+                    if (res.ok) {
+                      const bin = atob(res.data.base64);
+                      const bytes = new Uint8Array(bin.length);
+                      for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+                      const blob = new Blob([bytes], { type: "application/pdf" });
+                      const url = URL.createObjectURL(blob);
+                      const a = document.createElement("a");
+                      a.href = url;
+                      a.download = res.data.fileName;
+                      a.click();
+                      URL.revokeObjectURL(url);
+                    }
+                  } finally {
+                    setDownloadingCatalogue(false);
+                  }
+                }}
+                className="inline-flex items-center gap-1.5 rounded-lg border border-primary/40 bg-background/80 px-3 py-1.5 text-xs font-medium text-foreground transition hover:border-primary hover:text-primary disabled:opacity-50 cursor-pointer"
+              >
+                <Download className="h-3.5 w-3.5 text-primary" />
+                {downloadingCatalogue ? "Preparing PDF…" : "Download Catalogue (PDF)"}
+              </button>
+            </div>
           </div>
           <ul className="mt-6 grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
             {list.map((p) => (

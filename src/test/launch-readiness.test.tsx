@@ -4,12 +4,14 @@ import { DEFAULT_BUSINESS_PROFILE } from "@backend/config/database.server";
 import {
   generateDeliveryChallanPdfBytes,
   generatePaymentReceiptPdfBytes,
+  generateProductCataloguePdfBytes,
   generateQuotationPdfBytes,
 } from "@backend/services/pdf.server";
 import {
   _resetRateLimiterForTests,
   enforceRateLimit,
 } from "@backend/middlewares/rate-limit.server";
+import { dispatchAdminNewActivityAlert } from "@backend/services/notifications.server";
 import { PolicyPage } from "@frontend/pages/PolicyPage";
 
 describe("Launch Readiness — PDFs, Rate Limiting, and Legal Policy Pages", () => {
@@ -108,6 +110,85 @@ describe("Launch Readiness — PDFs, Rate Limiting, and Legal Policy Pages", () 
     expect(challanText).toContain("DELIVERY CHALLAN");
     expect(challanText).toContain("EWB123456789012");
     expect(challanText).toContain("RJ14GA1234");
+
+    const proformaPdf = generateQuotationPdfBytes({
+      documentKind: "proforma",
+      quotationNumber: "PF-PI-2026-0001",
+      issueDate: "14 Dec 2026",
+      validityDate: "21 Dec 2026",
+      status: "Confirmed",
+      business: {
+        ...DEFAULT_BUSINESS_PROFILE,
+        bankAccountName: "PRIME FRESH OIL MILLS",
+        bankName: "HDFC Bank",
+        bankAccountNumber: "50200012345678",
+        bankIfsc: "HDFC0001234",
+        upiId: "primefresh@hdfcbank",
+      },
+      customer: {
+        businessName: "Jaipur Agro Foods",
+        contactPerson: "Rajesh Sharma",
+        email: "rajesh@jaipuragro.in",
+        phone: "9876543210",
+        gstin: "08ABCDE1234F1Z5",
+        billingAddress: "Sitapura, Jaipur",
+      },
+      items: [
+        {
+          productName: "Yellow Mustard Oil",
+          packaging: "15 Litre Tin",
+          quantity: 150,
+          unit: "litres",
+          unitPricePaise: 24000,
+          gstRateBps: 500,
+          lineSubtotalPaise: 3600000,
+          lineTaxPaise: 180000,
+          lineTotalPaise: 3780000,
+        },
+      ],
+      subtotalPaise: 3600000,
+      discountPaise: 0,
+      taxPaise: 180000,
+      freightPaise: 0,
+      totalPaise: 3780000,
+      paymentTerms: "50% advance, 50% before dispatch",
+      notes: "",
+    });
+    const proformaText = new TextDecoder().decode(proformaPdf);
+    expect(proformaText.startsWith("%PDF-1.4")).toBe(true);
+    expect(proformaText).toContain("PROFORMA DETAILS");
+    expect(proformaText).toContain("PF-PI-2026-0001");
+    expect(proformaText).toContain("BANK & PAYMENT DETAILS");
+    expect(proformaText).toContain("HDFC0001234");
+    expect(proformaText).toContain("primefresh@hdfcbank");
+
+    const cataloguePdf = generateProductCataloguePdfBytes({
+      generatedDate: "14 Dec 2026",
+      business: DEFAULT_BUSINESS_PROFILE,
+      pricingNote: "Prices mentioned are ex-factory rates.",
+      products: [
+        {
+          name: "Yellow Mustard Oil",
+          category: "Edible Oils",
+          rateLabel: "INR 240.00 / litre",
+          moqLabel: "100 litres",
+          packagingLabel: "15 Litre Tin, 5 Litre Jar",
+        },
+        {
+          name: "Black Sesame Seeds",
+          category: "Raw Seeds",
+          rateLabel: "INR 160.00 / kg",
+          moqLabel: "No min.",
+          packagingLabel: "25 kg Bag, 50 kg Bag",
+        },
+      ],
+    });
+    const catalogueText = new TextDecoder().decode(cataloguePdf);
+    expect(catalogueText.startsWith("%PDF-1.4")).toBe(true);
+    expect(catalogueText).toContain("CATALOGUE");
+    expect(catalogueText).toContain("Yellow Mustard Oil");
+    expect(catalogueText).toContain("Black Sesame Seeds");
+    expect(catalogueText).toContain("08ABKFP4312R1ZN");
   });
 
   it("enforces sliding-window rate limits cleanly on public endpoints", () => {
@@ -140,5 +221,21 @@ describe("Launch Readiness — PDFs, Rate Limiting, and Legal Policy Pages", () 
       expect(screen.getAllByText(/22226067009835/).length).toBeGreaterThanOrEqual(1);
       unmount();
     }
+  });
+
+  it("reports honest unconfigured admin alert status without throwing when live provider keys are absent", async () => {
+    const res = await dispatchAdminNewActivityAlert({
+      kind: "new_order",
+      referenceCode: "PF-ORD-2026-0099",
+      companyName: "Jaipur Agro Foods",
+      contactName: "Rajesh Sharma",
+      phone: "9876543210",
+      summary: "1 product line · Jaipur",
+      notifyEmail: "owner@example.com",
+      notifyWhatsapp: "919057292529",
+    });
+    expect(res.deliveredAny).toBe(false);
+    expect(res.emailDelivered).toBe(false);
+    expect(res.whatsappDelivered).toBe(false);
   });
 });

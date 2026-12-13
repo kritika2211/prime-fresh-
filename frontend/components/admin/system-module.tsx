@@ -320,6 +320,13 @@ export function SystemModule({
         orderPrefix: String(fd.get("orderPrefix") ?? b.orderPrefix),
         defaultGstRatePercent: Number(fd.get("defaultGstRatePercent") ?? b.defaultGstRatePercent),
         defaultPaymentTerms: String(fd.get("defaultPaymentTerms") ?? b.defaultPaymentTerms),
+        businessHours: String(fd.get("businessHours") ?? b.businessHours ?? ""),
+        bankAccountName: String(fd.get("bankAccountName") ?? b.bankAccountName ?? ""),
+        bankName: String(fd.get("bankName") ?? b.bankName ?? ""),
+        bankAccountNumber: String(fd.get("bankAccountNumber") ?? b.bankAccountNumber ?? ""),
+        bankIfsc: String(fd.get("bankIfsc") ?? b.bankIfsc ?? ""),
+        bankBranch: String(fd.get("bankBranch") ?? b.bankBranch ?? ""),
+        upiId: String(fd.get("upiId") ?? b.upiId ?? ""),
       };
       const integrations: IntegrationsConfig = {
         email: {
@@ -431,9 +438,78 @@ export function SystemModule({
               Default GST Rate (%)
               <input name="defaultGstRatePercent" type="number" step="0.01" defaultValue={b.defaultGstRatePercent} className={`${adminInput} mt-1`} />
             </label>
-            <label className="text-xs font-medium sm:col-span-2">
+            <label className="text-xs font-medium">
+              Business Hours (optional)
+              <input
+                name="businessHours"
+                placeholder="e.g. Mon–Sat, 9:00 AM – 7:00 PM"
+                defaultValue={b.businessHours ?? ""}
+                className={`${adminInput} mt-1`}
+              />
+            </label>
+            <label className="text-xs font-medium">
               Default Payment Terms
               <input name="defaultPaymentTerms" defaultValue={b.defaultPaymentTerms} className={`${adminInput} mt-1`} />
+            </label>
+          </div>
+
+          <div className="rounded-xl border border-border bg-card p-6 grid gap-4 sm:grid-cols-2">
+            <div className="sm:col-span-2">
+              <h3 className="font-display text-2xl">Bank &amp; UPI Payment Details (Optional)</h3>
+              <p className="mt-0.5 text-xs text-muted-foreground">
+                When filled in, these details automatically print on Quotations, Proforma Invoices, and GST Tax Invoices.
+              </p>
+            </div>
+            <label className="text-xs font-medium">
+              Account Holder Name
+              <input
+                name="bankAccountName"
+                placeholder="e.g. PRIME FRESH OIL MILLS"
+                defaultValue={b.bankAccountName ?? ""}
+                className={`${adminInput} mt-1`}
+              />
+            </label>
+            <label className="text-xs font-medium">
+              Bank Name
+              <input
+                name="bankName"
+                placeholder="e.g. HDFC Bank / State Bank of India"
+                defaultValue={b.bankName ?? ""}
+                className={`${adminInput} mt-1`}
+              />
+            </label>
+            <label className="text-xs font-medium">
+              Account Number
+              <input
+                name="bankAccountNumber"
+                defaultValue={b.bankAccountNumber ?? ""}
+                className={`${adminInput} mt-1 font-mono`}
+              />
+            </label>
+            <label className="text-xs font-medium">
+              IFSC Code
+              <input
+                name="bankIfsc"
+                defaultValue={b.bankIfsc ?? ""}
+                className={`${adminInput} mt-1 font-mono uppercase`}
+              />
+            </label>
+            <label className="text-xs font-medium">
+              Branch
+              <input
+                name="bankBranch"
+                defaultValue={b.bankBranch ?? ""}
+                className={`${adminInput} mt-1`}
+              />
+            </label>
+            <label className="text-xs font-medium">
+              UPI ID (optional)
+              <input
+                name="upiId"
+                placeholder="e.g. primefresh@upi"
+                defaultValue={b.upiId ?? ""}
+                className={`${adminInput} mt-1`}
+              />
             </label>
           </div>
 

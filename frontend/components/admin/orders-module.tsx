@@ -28,6 +28,7 @@ import {
   updateAdminOrderFn,
   updateAdminOrderPricingFn,
 } from "@backend/routes/admin.routes";
+import { downloadProformaInvoicePdfFn } from "@backend/routes/factory-money.routes";
 import { hasPermission } from "@backend/middlewares/rbac";
 import {
   ORDER_STATUSES,
@@ -1379,6 +1380,32 @@ export function OrdersModule({
                           <CheckCircle2 className="h-3.5 w-3.5 text-emerald-400" /> Mark Confirmed
                         </button>
                       )}
+
+                    {o.pricing_confirmed && o.status !== "Cancelled" && (
+                      <button
+                        type="button"
+                        disabled={busy}
+                        onClick={async () => {
+                          setBusy(true);
+                          const res = await downloadProformaInvoicePdfFn({
+                            data: { orderId: o.id },
+                          });
+                          setBusy(false);
+                          if (res.ok) {
+                            downloadBase64File(
+                              res.data.base64,
+                              res.data.fileName,
+                              "application/pdf",
+                            );
+                          } else {
+                            setNotice({ type: "error", text: res.message });
+                          }
+                        }}
+                        className={adminBtnSecondary}
+                      >
+                        <FileDown className="h-3.5 w-3.5" /> Proforma PDF
+                      </button>
+                    )}
 
                     {o.pricing_confirmed &&
                       o.status !== "Cancelled" &&

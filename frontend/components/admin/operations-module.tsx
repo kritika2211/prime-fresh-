@@ -1,12 +1,14 @@
 import { useEffect, useState, type FormEvent } from "react";
-import { AlertTriangle, CheckCircle2, FileText, Plus, Truck } from "lucide-react";
+import { AlertTriangle, CheckCircle2, ExternalLink, FileText, Plus, Truck, Upload } from "lucide-react";
 import {
+  downloadDocumentFn,
   fetchAdminCatalog,
   fetchAdminDispatches,
   fetchAdminInventory,
   fetchAdminOrders,
   recordStockMovementFn,
   saveAdminDispatchFn,
+  uploadDocumentFn,
 } from "@backend/routes/admin.routes";
 import { downloadDeliveryChallanPdfFn } from "@backend/routes/factory-money.routes";
 import { hasPermission } from "@backend/middlewares/rbac";
@@ -26,6 +28,7 @@ import {
   adminBtnSecondary,
   adminInput,
   downloadBase64File,
+  readFileAsBase64,
 } from "./admin-ui";
 
 type InventoryData = Extract<Awaited<ReturnType<typeof fetchAdminInventory>>, { ok: true }>["data"];
@@ -580,6 +583,102 @@ export function OperationsModule({
                 )}
               </div>
               <div className="flex flex-wrap items-center gap-2">
+                {d.document_url &&
+                  (d.document_url.startsWith("doc:") ? (
+                    <button
+                      type="button"
+                      disabled={busy}
+                      onClick={async () => {
+                        setBusy(true);
+                        const docId = d.document_url.slice(4);
+                        const res = await downloadDocumentFn({ data: { id: docId } });
+                        setBusy(false);
+                        if (res.ok) {
+                          downloadBase64File(res.data.base64, res.data.fileName, res.data.mimeType);
+                        } else {
+                          setNotice({ type: "error", text: res.message });
+                        }
+                      }}
+                      className={adminBtnSecondary}
+                    >
+                      <ExternalLink className="h-3.5 w-3.5" /> View POD
+                    </button>
+                  ) : (
+                    <a
+                      href={d.document_url}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className={adminBtnSecondary}
+                    >
+                      <ExternalLink className="h-3.5 w-3.5" /> View POD
+                    </a>
+                  ))}
+                {canManageDispatch && (
+                  <label className={`${adminBtnSecondary} cursor-pointer`}>
+                    <Upload className="h-3.5 w-3.5" />
+                    <span>{d.document_url ? "Replace POD" : "Upload POD"}</span>
+                    <input
+                      type="file"
+                      accept="image/*,application/pdf"
+                      className="hidden"
+                      onChange={async (e) => {
+                        const file = e.target.files?.[0];
+                        if (!file) return;
+                        setBusy(true);
+                        try {
+                          const base64Data = await readFileAsBase64(file);
+                          const upRes = await uploadDocumentFn({
+                            data: {
+                              title: `POD — ${d.dispatch_number}`,
+                              category: "Dispatch",
+                              originalName: file.name,
+                              mimeType: file.type || "application/pdf",
+                              base64Data,
+                              isConfidential: true,
+                              notes: `Proof of delivery for ${d.dispatch_number} (${d.order_number})`,
+                            },
+                          });
+                          if (!upRes.ok) {
+                            setNotice({ type: "error", text: upRes.message });
+                            return;
+                          }
+                          const saveRes = await saveAdminDispatchFn({
+                            data: {
+                              id: d.id,
+                              orderId: d.order_id,
+                              warehouse: d.warehouse,
+                              transporterName: d.transporter_name,
+                              vehicleNumber: d.vehicle_number,
+                              lrNumber: d.lr_number,
+                              dispatchDate: d.dispatch_date,
+                              expectedArrival: d.expected_arrival ?? undefined,
+                              deliveryNotes: d.delivery_notes,
+                              documentUrl: `doc:${upRes.data.id}`,
+                              status: d.status,
+                            },
+                          });
+                          if (saveRes.ok) {
+                            setNotice({
+                              type: "success",
+                              text: `Proof of Delivery uploaded for ${d.dispatch_number}.`,
+                            });
+                            void load();
+                          } else {
+                            setNotice({ type: "error", text: saveRes.message });
+                          }
+                        } catch (err) {
+                          setNotice({
+                            type: "error",
+                            text: err instanceof Error ? err.message : "Could not upload POD.",
+                          });
+                        } finally {
+                          setBusy(false);
+                          e.target.value = "";
+                        }
+                      }}
+                    />
+                  </label>
+                )}
                 <button
                   type="button"
                   disabled={busy}

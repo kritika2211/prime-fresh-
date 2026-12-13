@@ -7,6 +7,7 @@ import {
 import { getSupabaseAdmin, verifySupabaseConnection } from "@backend/config/supabase.server";
 import { sbRecordAuditLog } from "@backend/services/supabase-auth.server";
 import { generateQuotationPdfBytes } from "@backend/services/pdf.server";
+import { dispatchAdminNewActivityAlert } from "@backend/services/notifications.server";
 import { sbRemoveStorageObject } from "@backend/services/supabase-uploads.server";
 import {
   getPricingLogisticsConfig,
@@ -358,15 +359,26 @@ export async function sbSubmitPublicEnquiry(input: PublicEnquiryInput) {
     entity_id: inserted.id,
   });
 
-  const emailConfigured = Boolean(
-    integrations.email.enabled && process.env["SMTP_WEBHOOK_URL"] && process.env["SMTP_API_KEY"],
-  );
+  const adminAlert = await dispatchAdminNewActivityAlert({
+    kind: "new_enquiry",
+    referenceCode: enquiryCode,
+    companyName: input.companyName,
+    contactName: input.fullName,
+    phone: input.phone,
+    summary: `${input.productName} (${input.quantity} ${input.unit})${deliverySuffix}`,
+    notifyEmail: integrations.email.enabled
+      ? integrations.email.notifyAdminEmail || business.email
+      : undefined,
+    notifyWhatsapp: integrations.whatsapp.enabled
+      ? integrations.whatsapp.phoneNumber || business.whatsappNumber
+      : undefined,
+  });
 
   return {
     enquiryId: inserted.id as string,
     enquiryCode,
     duplicate: false,
-    emailNotified: emailConfigured,
+    emailNotified: adminAlert.emailDelivered,
   };
 }
 

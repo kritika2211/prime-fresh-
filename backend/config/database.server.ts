@@ -593,6 +593,13 @@ export const DEFAULT_BUSINESS_PROFILE = {
   defaultPaymentTerms: "To be confirmed per commercial agreement.",
   inventoryWorkflowNote:
     "Inventory and dispatch workflows are configurable. Confirm unit tracking and warehouse rules with operations management.",
+  businessHours: "",
+  bankAccountName: "",
+  bankName: "",
+  bankAccountNumber: "",
+  bankIfsc: "",
+  bankBranch: "",
+  upiId: "",
 };
 
 export const DEFAULT_HOMEPAGE_CMS = {

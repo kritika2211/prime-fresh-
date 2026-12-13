@@ -511,3 +511,72 @@ export async function dispatchOtpMessage(params: {
     channels: outcomes,
   };
 }
+
+/**
+ * Alerts the factory owner / admin desk via configured Email and/or WhatsApp when a new
+ * website order or bulk quotation enquiry arrives. Never fabricates delivery success and
+ * never throws to disrupt a buyer submission.
+ */
+export async function dispatchAdminNewActivityAlert(params: {
+  kind: "new_order" | "new_enquiry";
+  referenceCode: string;
+  companyName: string;
+  contactName: string;
+  phone: string;
+  summary: string;
+  notifyEmail?: string | undefined;
+  notifyWhatsapp?: string | undefined;
+}): Promise<{
+  deliveredAny: boolean;
+  emailDelivered: boolean;
+  whatsappDelivered: boolean;
+}> {
+  const subject =
+    params.kind === "new_order"
+      ? `New Bulk Order ${params.referenceCode} — ${params.companyName}`
+      : `New Bulk Quote Request ${params.referenceCode} — ${params.companyName}`;
+  const body =
+    `${subject}\n` +
+    `Contact: ${params.contactName} (${params.phone})\n` +
+    `Details: ${params.summary}\n` +
+    `Review and respond inside Prime Fresh Admin (/admin).`;
+
+  let emailDelivered = false;
+  let whatsappDelivered = false;
+
+  const targetEmail = (params.notifyEmail || readEnv("ADMIN_ALERT_EMAIL")).trim();
+  if (targetEmail) {
+    try {
+      const res = await sendViaChannel({
+        channel: "email",
+        recipient: targetEmail,
+        subject,
+        body,
+      });
+      emailDelivered = res.status === "sent";
+    } catch {
+      emailDelivered = false;
+    }
+  }
+
+  const targetWa = (params.notifyWhatsapp || readEnv("ADMIN_ALERT_WHATSAPP")).trim();
+  if (targetWa) {
+    try {
+      const res = await sendViaChannel({
+        channel: "whatsapp",
+        recipient: targetWa,
+        subject,
+        body,
+      });
+      whatsappDelivered = res.status === "sent";
+    } catch {
+      whatsappDelivered = false;
+    }
+  }
+
+  return {
+    deliveredAny: emailDelivered || whatsappDelivered,
+    emailDelivered,
+    whatsappDelivered,
+  };
+}

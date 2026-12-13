@@ -10,6 +10,7 @@ import type { DbClient } from "@backend/config/sqlite-driver.server";
 import { isSupabaseConfigured, verifySupabaseConnection } from "@backend/config/supabase.server";
 import { hashPassword, recordAuditLog } from "@backend/middlewares/auth.middleware";
 import { generateQuotationPdfBytes } from "@backend/services/pdf.server";
+import { dispatchAdminNewActivityAlert } from "@backend/services/notifications.server";
 import { removeStoredFileIfLocal } from "@backend/services/uploads.server";
 import * as sbStore from "@backend/services/supabase-store.server";
 import {
@@ -362,18 +363,26 @@ export async function submitPublicEnquiry(input: PublicEnquiryInput) {
       ],
     );
 
-    // Honest email integration check: only mark true if real SMTP/API webhook is actually configured and succeeded
-    const emailConfigured = Boolean(
-      integrations.email.enabled &&
-        process.env["SMTP_WEBHOOK_URL"] &&
-        process.env["SMTP_API_KEY"],
-    );
+    const adminAlert = await dispatchAdminNewActivityAlert({
+      kind: "new_enquiry",
+      referenceCode: enquiryCode,
+      companyName: input.companyName,
+      contactName: input.fullName,
+      phone: input.phone,
+      summary: `${input.productName} (${input.quantity} ${input.unit})${deliverySuffix}`,
+      notifyEmail: integrations.email.enabled
+        ? integrations.email.notifyAdminEmail || business.email
+        : undefined,
+      notifyWhatsapp: integrations.whatsapp.enabled
+        ? integrations.whatsapp.phoneNumber || business.whatsappNumber
+        : undefined,
+    });
 
     return {
       enquiryId: id,
       enquiryCode,
       duplicate: false,
-      emailNotified: emailConfigured,
+      emailNotified: adminAlert.emailDelivered,
     };
   });
 }

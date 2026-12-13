@@ -41,6 +41,7 @@ import {
   getPublicStockAvailability,
 } from "@backend/services/pricing-logistics.server";
 import {
+  dispatchAdminNewActivityAlert,
   dispatchCustomerLifecycleNotification,
   isMigration006MissingError,
 } from "@backend/services/notifications.server";
@@ -1045,6 +1046,15 @@ export async function submitPublicBulkOrder(
       totalPaise: orderTotalPaise,
     });
 
+    await dispatchAdminNewActivityAlert({
+      kind: "new_order",
+      referenceCode: orderNumber,
+      companyName: input.businessName.trim(),
+      contactName: input.contactPerson.trim(),
+      phone: input.phone.trim(),
+      summary: `${input.items.length} product line(s) · Delivery: ${(input.deliveryAddress || input.deliveryLocation || "To be confirmed").trim()}`,
+    });
+
     return {
       orderId: String(order.id),
       orderNumber,
@@ -1393,6 +1403,14 @@ export async function submitPublicBulkOrder(
       email: normalizedEmail,
       eventType: "order_received",
       totalPaise: created.orderTotalPaise,
+    });
+    await dispatchAdminNewActivityAlert({
+      kind: "new_order",
+      referenceCode: created.orderNumber,
+      companyName: input.businessName.trim(),
+      contactName: input.contactPerson.trim(),
+      phone: input.phone.trim(),
+      summary: `${input.items.length} product line(s) · Delivery: ${(input.deliveryAddress || input.deliveryLocation || "To be confirmed").trim()}`,
     });
     return {
       orderId: created.orderId,

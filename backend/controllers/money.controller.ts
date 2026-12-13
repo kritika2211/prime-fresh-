@@ -39,6 +39,10 @@ export const moneyController = {
     const actor = await requireStaff("orders.view");
     return factorySvc.generateInvoicePdf(actor, id);
   },
+  downloadProformaInvoicePdf: async (orderId: string) => {
+    const actor = await requireStaff("orders.view");
+    return factorySvc.generateProformaInvoicePdf(actor, orderId);
+  },
   downloadPaymentReceiptPdf: async (id: string) => {
     const actor = await requireStaff("orders.view");
     return factorySvc.generatePaymentReceiptPdf(actor, id);

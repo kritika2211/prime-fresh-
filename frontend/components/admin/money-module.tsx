@@ -113,6 +113,7 @@ export function MoneyModule({
   const [dateInput, setDateInput] = useState(() => new Date().toISOString().slice(0, 10));
   const [showExpenseForm, setShowExpenseForm] = useState(false);
   const [showInvoiceForm, setShowInvoiceForm] = useState(false);
+  const [showRefundForm, setShowRefundForm] = useState(false);
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState<{ type: "success" | "error"; text: string } | null>(null);
 
@@ -319,6 +320,59 @@ export function MoneyModule({
       setNotice({ type: "error", text: res.message });
     }
   }
+
+  async function handleRecordRefund(e: FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    const form = e.currentTarget;
+    const fd = new FormData(form);
+    const orderId = String(fd.get("orderId") ?? "");
+    const order = orders.find((o) => o.id === orderId);
+    if (!order) {
+      setNotice({ type: "error", text: "Select an order to refund." });
+      return;
+    }
+    const rupees = Number(fd.get("amount") ?? 0);
+    if (!Number.isFinite(rupees) || rupees <= 0) {
+      setNotice({ type: "error", text: "Enter a valid refund amount greater than zero." });
+      return;
+    }
+    const amountPaise = Math.round(rupees * 100);
+    if (amountPaise > order.paid_paise) {
+      setNotice({
+        type: "error",
+        text: `Refund cannot exceed the paid amount (${formatINR(order.paid_paise)}).`,
+      });
+      return;
+    }
+    const reason = String(fd.get("reason") ?? "").trim();
+    setBusy(true);
+    const res = await recordPaymentTransactionFn({
+      data: {
+        direction: "paid",
+        orderId: order.id,
+        partyName: order.customer_name,
+        amountPaise,
+        paymentDate: String(fd.get("paymentDate") ?? new Date().toISOString().slice(0, 10)),
+        paymentMode: String(fd.get("paymentMode") ?? "Bank Transfer") as (typeof PAYMENT_MODES)[number],
+        referenceNumber: String(fd.get("referenceNumber") ?? ""),
+        notes: reason ? `Refund: ${reason}` : `Refund for ${order.order_number}`,
+      },
+    });
+    setBusy(false);
+    if (res.ok) {
+      form.reset();
+      setShowRefundForm(false);
+      setNotice({
+        type: "success",
+        text: `Recorded refund of ${formatINR(amountPaise)} for ${order.order_number}.`,
+      });
+      void load();
+    } else {
+      setNotice({ type: "error", text: res.message });
+    }
+  }
+
+  const refundableOrders = orders.filter((o) => o.paid_paise > 0);
 
   const tabs: { key: MoneyTab; label: string }[] = [
     { key: "collect", label: `Money Customers Owe (${toCollectOrders.length})` },
@@ -960,83 +1014,177 @@ export function MoneyModule({
       {tab === "history" &&
         (schemaPending ? (
           <MigrationNotice />
-        ) : transactions.length === 0 ? (
-          <AdminEmpty
-            title="No payment transactions logged yet"
-            description="Every buyer payment received and supplier payment made will appear here with date, mode, and reference number."
-          />
         ) : (
-          <div className="overflow-hidden rounded-2xl border border-border bg-card">
-            <div className="overflow-x-auto">
-              <table className="w-full text-left text-sm">
-                <thead className="border-b border-border bg-background/40 text-[11px] uppercase tracking-wider text-muted-foreground">
-                  <tr>
-                    <th className="px-5 py-3">Date</th>
-                    <th className="px-4 py-3">Type</th>
-                    <th className="px-4 py-3">Party</th>
-                    <th className="px-4 py-3">Mode &amp; Reference</th>
-                    <th className="px-4 py-3 text-right">Amount</th>
-                    <th className="px-5 py-3 text-right">Receipt</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-border">
-                  {transactions.map((tx) => (
-                    <tr key={tx.id}>
-                      <td className="px-5 py-3 text-xs text-muted-foreground whitespace-nowrap">
-                        {formatDateIN(tx.payment_date)}
-                      </td>
-                      <td className="px-4 py-3">
-                        <span
-                          className={`rounded-full border px-2.5 py-0.5 text-xs font-medium ${
-                            tx.direction === "received"
-                              ? "border-emerald-500/25 bg-emerald-500/15 text-emerald-300"
-                              : "border-amber-500/25 bg-amber-500/15 text-amber-300"
-                          }`}
-                        >
-                          {tx.direction === "received" ? "Received" : "Paid Out"}
-                        </span>
-                      </td>
-                      <td className="px-4 py-3 font-medium text-foreground">{tx.party_name}</td>
-                      <td className="px-4 py-3 text-xs text-muted-foreground">
-                        {tx.payment_mode}
-                        {tx.reference_number ? ` · Ref: ${tx.reference_number}` : ""}
-                      </td>
-                      <td
-                        className={`px-4 py-3 text-right font-semibold tabular-nums ${
-                          tx.direction === "received" ? "text-emerald-300" : "text-foreground"
-                        }`}
-                      >
-                        {tx.direction === "received" ? "+" : "−"}
-                        {formatINR(tx.amount_paise)}
-                      </td>
-                      <td className="px-5 py-3 text-right whitespace-nowrap">
-                        <button
-                          type="button"
-                          disabled={busy}
-                          onClick={async () => {
-                            setBusy(true);
-                            const res = await downloadPaymentReceiptPdfFn({ data: { id: tx.id } });
-                            setBusy(false);
-                            if (res.ok) {
-                              downloadBase64File(
-                                res.data.base64,
-                                res.data.fileName,
-                                "application/pdf",
-                              );
-                            } else {
-                              setNotice({ type: "error", text: res.message });
-                            }
-                          }}
-                          className={adminBtnSecondary}
-                        >
-                          <FileText className="h-3.5 w-3.5" /> PDF
-                        </button>
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
+          <div className="space-y-4">
+            {canManage && refundableOrders.length > 0 && (
+              <div className="flex justify-end">
+                <button
+                  type="button"
+                  onClick={() => setShowRefundForm((v) => !v)}
+                  className={adminBtnSecondary}
+                >
+                  <Plus className="h-3.5 w-3.5" />{" "}
+                  {showRefundForm ? "Close Refund Form" : "Record Customer Refund"}
+                </button>
+              </div>
+            )}
+
+            {showRefundForm && canManage && (
+              <form
+                onSubmit={handleRecordRefund}
+                className="grid gap-4 rounded-2xl border border-border bg-card p-5 sm:grid-cols-3"
+              >
+                <h3 className="sm:col-span-3 text-sm font-semibold">Record Customer Refund</h3>
+                <label className="text-xs font-medium sm:col-span-2">
+                  Order *
+                  <select name="orderId" required className={`${adminInput} mt-1`}>
+                    <option value="">Choose a paid order…</option>
+                    {refundableOrders.map((o) => (
+                      <option key={o.id} value={o.id}>
+                        {o.order_number} — {o.customer_name} (Paid: {formatINR(o.paid_paise)})
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <label className="text-xs font-medium">
+                  Refund Amount (₹) *
+                  <input
+                    name="amount"
+                    type="number"
+                    min="0.01"
+                    step="0.01"
+                    required
+                    className={`${adminInput} mt-1 tabular-nums`}
+                  />
+                </label>
+                <label className="text-xs font-medium">
+                  Refund Date
+                  <input
+                    name="paymentDate"
+                    type="date"
+                    defaultValue={new Date().toISOString().slice(0, 10)}
+                    className={`${adminInput} mt-1`}
+                  />
+                </label>
+                <label className="text-xs font-medium">
+                  Refund Mode
+                  <select name="paymentMode" defaultValue="Bank Transfer" className={`${adminInput} mt-1`}>
+                    {PAYMENT_MODES.map((m) => (
+                      <option key={m}>{m}</option>
+                    ))}
+                  </select>
+                </label>
+                <label className="text-xs font-medium">
+                  UTR / Reference No.
+                  <input name="referenceNumber" className={`${adminInput} mt-1`} />
+                </label>
+                <label className="text-xs font-medium sm:col-span-3">
+                  Reason / Notes
+                  <input name="reason" placeholder="e.g. Cancelled before dispatch / quantity adjustment" className={`${adminInput} mt-1`} />
+                </label>
+                <div className="sm:col-span-3 flex gap-2">
+                  <button type="submit" disabled={busy} className={adminBtnPrimary}>
+                    Save Refund
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setShowRefundForm(false)}
+                    className={adminBtnSecondary}
+                  >
+                    Cancel
+                  </button>
+                </div>
+              </form>
+            )}
+
+            {transactions.length === 0 ? (
+              <AdminEmpty
+                title="No payment transactions logged yet"
+                description="Every buyer payment received, refund issued, and supplier payment made will appear here with date, mode, and reference number."
+              />
+            ) : (
+              <div className="overflow-hidden rounded-2xl border border-border bg-card">
+                <div className="overflow-x-auto">
+                  <table className="w-full text-left text-sm">
+                    <thead className="border-b border-border bg-background/40 text-[11px] uppercase tracking-wider text-muted-foreground">
+                      <tr>
+                        <th className="px-5 py-3">Date</th>
+                        <th className="px-4 py-3">Type</th>
+                        <th className="px-4 py-3">Party</th>
+                        <th className="px-4 py-3">Mode &amp; Reference</th>
+                        <th className="px-4 py-3 text-right">Amount</th>
+                        <th className="px-5 py-3 text-right">Receipt</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-border">
+                      {transactions.map((tx) => {
+                        const isRefund = tx.direction === "paid" && Boolean(tx.order_id);
+                        return (
+                          <tr key={tx.id}>
+                            <td className="px-5 py-3 text-xs text-muted-foreground whitespace-nowrap">
+                              {formatDateIN(tx.payment_date)}
+                            </td>
+                            <td className="px-4 py-3">
+                              <span
+                                className={`rounded-full border px-2.5 py-0.5 text-xs font-medium ${
+                                  tx.direction === "received"
+                                    ? "border-emerald-500/25 bg-emerald-500/15 text-emerald-300"
+                                    : isRefund
+                                      ? "border-rose-500/25 bg-rose-500/15 text-rose-300"
+                                      : "border-amber-500/25 bg-amber-500/15 text-amber-300"
+                                }`}
+                              >
+                                {tx.direction === "received"
+                                  ? "Received"
+                                  : isRefund
+                                    ? "Refund"
+                                    : "Paid Out"}
+                              </span>
+                            </td>
+                            <td className="px-4 py-3 font-medium text-foreground">{tx.party_name}</td>
+                            <td className="px-4 py-3 text-xs text-muted-foreground">
+                              {tx.payment_mode}
+                              {tx.reference_number ? ` · Ref: ${tx.reference_number}` : ""}
+                            </td>
+                            <td
+                              className={`px-4 py-3 text-right font-semibold tabular-nums ${
+                                tx.direction === "received" ? "text-emerald-300" : "text-foreground"
+                              }`}
+                            >
+                              {tx.direction === "received" ? "+" : "−"}
+                              {formatINR(tx.amount_paise)}
+                            </td>
+                            <td className="px-5 py-3 text-right whitespace-nowrap">
+                              <button
+                                type="button"
+                                disabled={busy}
+                                onClick={async () => {
+                                  setBusy(true);
+                                  const res = await downloadPaymentReceiptPdfFn({ data: { id: tx.id } });
+                                  setBusy(false);
+                                  if (res.ok) {
+                                    downloadBase64File(
+                                      res.data.base64,
+                                      res.data.fileName,
+                                      "application/pdf",
+                                    );
+                                  } else {
+                                    setNotice({ type: "error", text: res.message });
+                                  }
+                                }}
+                                className={adminBtnSecondary}
+                              >
+                                <FileText className="h-3.5 w-3.5" /> PDF
+                              </button>
+                            </td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            )}
           </div>
         ))}
     </div>
