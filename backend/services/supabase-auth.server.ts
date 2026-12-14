@@ -131,6 +131,18 @@ export async function sbSignInStaff(input: { email: string; password: string }) 
   const authClient = getSupabaseAuthClient();
   const email = input.email.trim().toLowerCase();
 
+  // Persistent DB-backed rate limit across all Cloudflare Worker isolates (10 failed attempts / 15 min)
+  const windowStartIso = new Date(Date.now() - 15 * 60 * 1000).toISOString();
+  const { count: recentFailures } = await sb
+    .from("login_history")
+    .select("id", { count: "exact", head: true })
+    .eq("email", email)
+    .eq("succeeded", false)
+    .gte("created_at", windowStartIso);
+  if ((recentFailures ?? 0) >= 10) {
+    throw new Error("Too many sign-in attempts. Please wait 15 minutes and try again.");
+  }
+
   const { data: authData, error: authErr } = await authClient.auth.signInWithPassword({
     email,
     password: input.password,
@@ -146,12 +158,24 @@ export async function sbSignInStaff(input: { email: string; password: string }) 
     throw new Error("Invalid email or password.");
   }
 
-  const { data: profile, error: profErr } = await sb
+  // Safe parameterized lookups (no raw PostgREST .or() string interpolation)
+  let { data: profile, error: profErr } = await sb
     .from("profiles")
     .select("id, email, full_name, role_id, is_active, auth_user_id, roles(name)")
-    .or(`auth_user_id.eq.${authData.user.id},email.eq.${email}`)
+    .eq("auth_user_id", authData.user.id)
     .limit(1)
     .maybeSingle();
+
+  if (!profErr && !profile) {
+    const byEmail = await sb
+      .from("profiles")
+      .select("id, email, full_name, role_id, is_active, auth_user_id, roles(name)")
+      .eq("email", email)
+      .limit(1)
+      .maybeSingle();
+    profile = byEmail.data;
+    profErr = byEmail.error;
+  }
 
   if (profErr || !profile || !profile.is_active) {
     await sb.from("login_history").insert({

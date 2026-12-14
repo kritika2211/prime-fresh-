@@ -25,6 +25,9 @@ export const Route = createFileRoute("/")({
       };
     }
   },
+  headers: () => ({
+    "Cache-Control": "public, max-age=0, s-maxage=60, stale-while-revalidate=300",
+  }),
   head: () => ({
     meta: [
       { title: "Prime Fresh Oil Mills — Edible Seeds, Oils & De-oiled Cakes" },
