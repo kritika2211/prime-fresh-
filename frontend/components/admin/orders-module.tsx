@@ -252,7 +252,7 @@ export function OrdersModule({
         quantity: item.quantity,
         unit: item.unit,
         unitPriceRupees: item.unit_price_paise > 0 ? String(item.unit_price_paise / 100) : "",
-        gstPercent: String(item.gst_rate_bps / 100),
+        gstPercent: String(item.gst_rate_bps > 0 ? item.gst_rate_bps / 100 : 5),
       })),
       packagingRupees: latestRev ? String(latestRev.packagingPaise / 100) : "0",
       otherChargesRupees: latestRev ? String(latestRev.otherChargesPaise / 100) : "0",
@@ -390,9 +390,27 @@ export function OrdersModule({
   }
 
   // Live preview of pricing calculation inside editor
-  let pricingPreviewTotal: number | null = null;
+  let pricingPreview: {
+    baseSubtotalPaise: number;
+    gstPaise: number;
+    packagingPaise: number;
+    freightPaise: number;
+    otherChargesPaise: number;
+    discountPaise: number;
+    finalPayablePaise: number;
+  } | null = null;
   if (pricingDraft && pricingDraft.items.length > 0) {
     try {
+      const discountPaise = Math.max(0, Math.round((Number(pricingDraft.discountRupees) || 0) * 100));
+      const freightPaise = Math.max(0, Math.round((Number(pricingDraft.freightRupees) || 0) * 100));
+      const packagingPaise = Math.max(
+        0,
+        Math.round((Number(pricingDraft.packagingRupees) || 0) * 100),
+      );
+      const otherChargesPaise = Math.max(
+        0,
+        Math.round((Number(pricingDraft.otherChargesRupees) || 0) * 100),
+      );
       const calc = calculateQuotationTotals(
         pricingDraft.items.map((it) => ({
           productId: "",
@@ -403,17 +421,23 @@ export function OrdersModule({
           unitPricePaise: Math.max(0, Math.round((Number(it.unitPriceRupees) || 0) * 100)),
           gstRateBps: Math.max(0, Math.min(10000, Math.round((Number(it.gstPercent) || 0) * 100))),
         })),
-        Math.max(0, Math.round((Number(pricingDraft.discountRupees) || 0) * 100)),
-        Math.max(0, Math.round((Number(pricingDraft.freightRupees) || 0) * 100)),
+        discountPaise,
+        freightPaise,
       );
-      pricingPreviewTotal =
-        calc.totalPaise +
-        Math.max(0, Math.round((Number(pricingDraft.packagingRupees) || 0) * 100)) +
-        Math.max(0, Math.round((Number(pricingDraft.otherChargesRupees) || 0) * 100));
+      pricingPreview = {
+        baseSubtotalPaise: calc.subtotalPaise,
+        gstPaise: calc.taxPaise,
+        packagingPaise,
+        freightPaise,
+        otherChargesPaise,
+        discountPaise,
+        finalPayablePaise: calc.totalPaise + packagingPaise + otherChargesPaise,
+      };
     } catch {
-      pricingPreviewTotal = null;
+      pricingPreview = null;
     }
   }
+  const pricingPreviewTotal = pricingPreview?.finalPayablePaise ?? null;
 
   return (
     <div className="space-y-5">
@@ -1072,6 +1096,29 @@ export function OrdersModule({
                         className={`${adminInput} mt-1 py-1.5 text-xs`}
                       />
                     </label>
+
+                    {pricingPreview && (
+                      <div className="rounded-lg border border-primary/25 bg-primary/[0.05] px-3.5 py-2.5 text-xs space-y-1">
+                        <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 text-muted-foreground">
+                          <span>Base: <strong className="text-foreground tabular-nums">{formatINR(pricingPreview.baseSubtotalPaise)}</strong></span>
+                          <span>GST: <strong className="text-foreground tabular-nums">{formatINR(pricingPreview.gstPaise)}</strong></span>
+                          <span>Packaging: <strong className="text-foreground tabular-nums">{formatINR(pricingPreview.packagingPaise)}</strong></span>
+                          <span>Transportation: <strong className="text-foreground tabular-nums">{formatINR(pricingPreview.freightPaise)}</strong></span>
+                          {pricingPreview.otherChargesPaise > 0 && (
+                            <span>Other: <strong className="text-foreground tabular-nums">{formatINR(pricingPreview.otherChargesPaise)}</strong></span>
+                          )}
+                          {pricingPreview.discountPaise > 0 && (
+                            <span>Discount: <strong className="text-emerald-400 tabular-nums">− {formatINR(pricingPreview.discountPaise)}</strong></span>
+                          )}
+                        </div>
+                        <div className="flex items-center justify-between border-t border-border/70 pt-1.5 font-semibold">
+                          <span className="text-foreground">Recalculated Final Payable Amount</span>
+                          <span className="text-sm text-primary tabular-nums">
+                            {formatINR(pricingPreview.finalPayablePaise)}
+                          </span>
+                        </div>
+                      </div>
+                    )}
 
                     <div className="flex flex-wrap gap-2">
                       <button type="submit" disabled={busy} className={adminBtnPrimary}>

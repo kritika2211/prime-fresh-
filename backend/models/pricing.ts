@@ -4,11 +4,17 @@ import type { ProductFamily, QuantityUnit } from "./types";
 export const EX_FACTORY_PRICING_NOTE =
   "Prices mentioned are ex-factory rates. GST, packaging and transportation charges are additional.";
 
+export const FIXED_GST_RATE_BPS = 500; // 5% fixed GST
+export const FIXED_GST_PERCENT = 5;
+
 export const EDIBLE_OIL_MOQ_LITRES = 100;
 export const EDIBLE_OIL_MOQ_MESSAGE =
   "Minimum order quantity for edible oils is 100 litres.";
 
-export const TRANSPORT_TBC_MESSAGE = "Transportation charges to be confirmed.";
+export const PACKAGING_TBC_MESSAGE = "To be confirmed";
+export const TRANSPORT_TBC_MESSAGE = "To be confirmed";
+export const PENDING_CHARGES_NOTICE =
+  "Final payable amount will be confirmed by the admin after packaging and transportation charges are finalised.";
 
 export const INDIAN_STATES = [
   "Andhra Pradesh",
@@ -211,7 +217,7 @@ export const VENDOR_BASE_RATES: Record<
 export const DEFAULT_PRICING_LOGISTICS: PricingLogisticsConfig = {
   defaultDeliveryDays: 7,
   defaultDeliveryNote: "Within 7 days",
-  defaultGstRateBps: null,
+  defaultGstRateBps: FIXED_GST_RATE_BPS,
   productPricing: {},
   deliveryZones: [],
   otherCharges: [],
@@ -230,7 +236,7 @@ export function buildVendorSeedPricingConfig(
         ratePerUnitPaise: vendor.ratePerUnitPaise,
         rateUnit: vendor.rateUnit,
         rateUnitConfirmed: vendor.rateUnitConfirmed,
-        gstRateBps: null,
+        gstRateBps: FIXED_GST_RATE_BPS,
         minOrderQty: vendor.minOrderQty,
         availability: "available",
         deliveryDaysOverride: null,
@@ -242,7 +248,7 @@ export function buildVendorSeedPricingConfig(
         ratePerUnitPaise: null,
         rateUnit: "litres",
         rateUnitConfirmed: false,
-        gstRateBps: null,
+        gstRateBps: FIXED_GST_RATE_BPS,
         minOrderQty: EDIBLE_OIL_MOQ_LITRES,
         availability: "available",
         deliveryDaysOverride: null,
@@ -318,6 +324,7 @@ export type LinePricingBreakdown = {
 };
 
 export type TransportStatus = "estimated" | "free" | "to_be_confirmed" | "unserviceable";
+export type PackagingStatus = "confirmed" | "partial" | "to_be_confirmed";
 
 export type DeliveryTimelineResult = {
   canPromiseWindow: boolean;
@@ -332,8 +339,11 @@ export type DeliveryTimelineResult = {
 
 export type OrderPricingEstimate = {
   lines: LinePricingBreakdown[];
+  gstRateBps: number;
   totalOilAndGoodsPaise: number | null;
+  packagingStatus: PackagingStatus;
   totalPackagingPaise: number;
+  confirmedPackagingPaise: number | null;
   hasUnpricedItems: boolean;
   hasUnpricedPackaging: boolean;
   hasUnconfiguredGst: boolean;
@@ -347,6 +357,8 @@ export type OrderPricingEstimate = {
   totalOtherChargesPaise: number;
   totalGstPaise: number | null;
   estimatedGrandTotalPaise: number | null;
+  hasPendingCharges: boolean;
+  pendingChargeLabels: string[];
   requiresConfirmation: boolean;
   deliveryTimeline: DeliveryTimelineResult;
   validationErrors: string[];
@@ -373,7 +385,7 @@ export function getProductPricingRule(
       ratePerUnitPaise: null,
       rateUnit: fallbackUnit,
       rateUnitConfirmed: false,
-      gstRateBps: config.defaultGstRateBps ?? null,
+      gstRateBps: FIXED_GST_RATE_BPS,
       minOrderQty: defaultMinQty,
       availability: "available",
       deliveryDaysOverride: null,
@@ -385,7 +397,7 @@ export function getProductPricingRule(
     ratePerUnitPaise: raw.ratePerUnitPaise ?? null,
     rateUnit: raw.rateUnit || fallbackUnit,
     rateUnitConfirmed: raw.rateUnitConfirmed ?? false,
-    gstRateBps: raw.gstRateBps !== undefined ? raw.gstRateBps : (config.defaultGstRateBps ?? null),
+    gstRateBps: FIXED_GST_RATE_BPS,
     minOrderQty: raw.minOrderQty !== undefined ? raw.minOrderQty : defaultMinQty,
     availability: raw.availability ?? "available",
     deliveryDaysOverride: raw.deliveryDaysOverride ?? null,
@@ -516,10 +528,11 @@ export function calculateOrderEstimate(params: {
 
   let totalGoodsAcc = 0;
   let totalPackagingAcc = 0;
+  let confirmedPackagingLineCount = 0;
   let totalGstAcc = 0;
   let hasUnpricedItems = false;
   let hasUnpricedPackaging = false;
-  let hasUnconfiguredGst = false;
+  const hasUnconfiguredGst = false;
   let hasUnconfirmedRateUnit = false;
   let totalUnitsForTransport = 0;
   let totalPacksForTransport = 0;
@@ -550,13 +563,12 @@ export function calculateOrderEstimate(params: {
       hasUnpricedItems = true;
     }
 
-    // Packaging cost (never invented — null when admin has not configured a packaging price)
+    // Packaging cost — NEVER treat unconfirmed packaging as confirmed ₹0.
+    // Only priced when an explicit packaging charge is configured by the admin for the selected variant.
     let packagingRatePaise: number | null = null;
     let packagingCostPaise: number | null = null;
-    if (line.packagingMode === "bulk" || packCount === 0) {
-      packagingRatePaise = 0;
-      packagingCostPaise = 0;
-    } else if (
+    if (
+      packCount > 0 &&
       line.packagingVariantId &&
       Object.prototype.hasOwnProperty.call(rule.packagingChargesPaise, line.packagingVariantId)
     ) {
@@ -564,6 +576,7 @@ export function calculateOrderEstimate(params: {
       if (configuredRate !== null) {
         packagingRatePaise = configuredRate;
         packagingCostPaise = Math.round(configuredRate * packCount);
+        confirmedPackagingLineCount += 1;
       } else {
         hasUnpricedPackaging = true;
       }
@@ -571,22 +584,18 @@ export function calculateOrderEstimate(params: {
       hasUnpricedPackaging = true;
     }
 
+    // Applicable taxable subtotal: base product cost (+ confirmed packaging charge only if finalised)
     const lineSubtotalPaise =
       productCostPaise !== null ? productCostPaise + (packagingCostPaise ?? 0) : null;
 
-    // GST (NEVER invented — null when gstRateBps is null!)
-    const effectiveGstBps = rule.gstRateBps ?? config.defaultGstRateBps ?? null;
-    let gstPaise: number | null = null;
-    let gstRequiresConfirmation = false;
-    if (effectiveGstBps !== null && lineSubtotalPaise !== null) {
-      gstPaise = Math.round((lineSubtotalPaise * effectiveGstBps) / 10000);
-    } else {
-      gstRequiresConfirmation = true;
-      hasUnconfiguredGst = true;
-    }
+    // GST is fixed at 5% (500 bps) on the applicable taxable amount
+    const effectiveGstBps = FIXED_GST_RATE_BPS;
+    const gstPaise =
+      lineSubtotalPaise !== null ? Math.round((lineSubtotalPaise * effectiveGstBps) / 10000) : null;
+    const gstRequiresConfirmation = false;
 
     const lineTotalPaise =
-      lineSubtotalPaise !== null ? lineSubtotalPaise + (gstPaise ?? 0) : null;
+      lineSubtotalPaise !== null && gstPaise !== null ? lineSubtotalPaise + gstPaise : null;
 
     if (productCostPaise !== null) totalGoodsAcc += productCostPaise;
     if (packagingCostPaise !== null) totalPackagingAcc += packagingCostPaise;
@@ -753,30 +762,48 @@ export function calculateOrderEstimate(params: {
     ),
   });
 
+  const packagingStatus: PackagingStatus =
+    lines.length > 0 && !hasUnpricedPackaging
+      ? "confirmed"
+      : confirmedPackagingLineCount > 0
+        ? "partial"
+        : "to_be_confirmed";
+  const confirmedPackagingPaise =
+    packagingStatus === "to_be_confirmed" ? null : totalPackagingAcc;
+
   const totalOilAndGoodsPaise = !hasUnpricedItems && lines.length > 0 ? totalGoodsAcc : null;
-  const totalGstPaise = !hasUnpricedItems && !hasUnconfiguredGst && lines.length > 0 ? totalGstAcc : null;
+  const totalGstPaise = !hasUnpricedItems && lines.length > 0 ? totalGstAcc : null;
 
   const estimatedGrandTotalPaise =
     totalOilAndGoodsPaise !== null
       ? totalOilAndGoodsPaise +
-        totalPackagingAcc +
+        (confirmedPackagingPaise ?? 0) +
         (transportChargePaise ?? 0) +
         totalOtherChargesPaise +
         (totalGstPaise ?? 0)
       : null;
 
+  const pendingChargeLabels: string[] = [];
+  if (packagingStatus !== "confirmed") pendingChargeLabels.push("packaging");
+  if (transportStatus === "to_be_confirmed" || transportStatus === "unserviceable") {
+    pendingChargeLabels.push("transportation");
+  }
+  const hasPendingCharges = pendingChargeLabels.length > 0 || hasUnpricedItems;
+
   const requiresConfirmation =
     hasUnpricedItems ||
     hasUnpricedPackaging ||
-    hasUnconfiguredGst ||
     hasUnconfirmedRateUnit ||
     transportStatus === "to_be_confirmed" ||
     transportStatus === "unserviceable";
 
   return {
     lines: calculatedLines,
+    gstRateBps: FIXED_GST_RATE_BPS,
     totalOilAndGoodsPaise,
+    packagingStatus,
     totalPackagingPaise: totalPackagingAcc,
+    confirmedPackagingPaise,
     hasUnpricedItems,
     hasUnpricedPackaging,
     hasUnconfiguredGst,
@@ -790,6 +817,8 @@ export function calculateOrderEstimate(params: {
     totalOtherChargesPaise,
     totalGstPaise,
     estimatedGrandTotalPaise,
+    hasPendingCharges,
+    pendingChargeLabels,
     requiresConfirmation,
     deliveryTimeline,
     validationErrors,

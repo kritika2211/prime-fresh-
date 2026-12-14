@@ -307,13 +307,13 @@ export function buildNotificationCopy(params: {
       };
     case "quotation_sent":
       return {
-        subject: `Quotation${vLabel} Ready for Review — ${ref} | Prime Fresh Oil Mills`,
-        body: `Dear ${params.businessName}, quotation${vLabel}${totalStr} for order ${ref} is ready for your approval. Open /track?ref=${encodeURIComponent(ref)} to review pricing and Accept, Request Changes, or Reject.${noteSuffix}`,
+        subject: `Final Quotation${vLabel} Ready — ${ref} | Prime Fresh Oil Mills`,
+        body: `Dear ${params.businessName}, packaging and transportation charges have been finalised for order ${ref}. Your formal quotation${vLabel} with final payable amount${totalStr} is ready for approval. Open /track?ref=${encodeURIComponent(ref)} to review and Accept, Request Changes, or Reject.${noteSuffix}`,
       };
     case "quotation_revised":
       return {
-        subject: `Revised Quotation${vLabel} Sent — ${ref} | Prime Fresh Oil Mills`,
-        body: `Dear ${params.businessName}, we have issued revised quotation${vLabel}${totalStr} for order ${ref}. Previous quotation versions have been superseded and your approval of${vLabel} is required before confirmation. Review at /track?ref=${encodeURIComponent(ref)}.${noteSuffix}`,
+        subject: `Revised Final Quotation${vLabel} Sent — ${ref} | Prime Fresh Oil Mills`,
+        body: `Dear ${params.businessName}, we have issued revised quotation${vLabel} with updated charges and final payable amount${totalStr} for order ${ref}. Previous quotation versions have been superseded and your approval of${vLabel} is required before confirmation. Review at /track?ref=${encodeURIComponent(ref)}.${noteSuffix}`,
       };
     case "quotation_accepted":
       return {

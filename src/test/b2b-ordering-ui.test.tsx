@@ -484,7 +484,7 @@ describe("Prime Fresh B2B Storefront Ordering UI", () => {
     expect(within(dialog).getByText(/Within 7 days/i)).toBeInTheDocument();
     expect(within(dialog).getByText("₹31,500.00")).toBeInTheDocument();
     expect(within(dialog).getByText("₹850.00")).toBeInTheDocument();
-    expect(within(dialog).getByText("Transportation charges to be confirmed.")).toBeInTheDocument();
+    expect(within(dialog).getByText("To be confirmed")).toBeInTheDocument();
 
     // 2. Enter Rajasthan + PIN 302013 -> Jaipur Local zone activates (₹2/L × 150L = ₹300.00, Within 3 days)
     fireEvent.change(within(dialog).getByLabelText("Delivery state"), {
@@ -548,7 +548,7 @@ describe("Prime Fresh B2B Storefront Ordering UI", () => {
     );
   });
 
-  it("shows ex-factory note, enforces 100L edible oil MOQ without restricting seeds, and displays unconfigured GST/packaging/transport honestly", async () => {
+  it("calculates fixed 5% GST, shows pending Packaging & Transportation as 'To be confirmed' (never ₹0), labels GST-inclusive subtotal, and displays the admin confirmation notice in Product Modal & Order Basket", async () => {
     const vendorConfig: PricingLogisticsConfig = {
       defaultDeliveryDays: 7,
       defaultDeliveryNote: "Within 7 days",
@@ -557,7 +557,7 @@ describe("Prime Fresh B2B Storefront Ordering UI", () => {
         [SAMPLE_PRODUCTS[0]!.id]: {
           ratePerUnitPaise: 24000, // ₹240 Yellow Mustard Oil
           rateUnit: "litres",
-          rateUnitConfirmed: false,
+          rateUnitConfirmed: true,
           gstRateBps: null,
           minOrderQty: 100,
           availability: "available",
@@ -568,7 +568,7 @@ describe("Prime Fresh B2B Storefront Ordering UI", () => {
         [SAMPLE_PRODUCTS[1]!.id]: {
           ratePerUnitPaise: 10700, // ₹107 Yellow Mustard Seeds
           rateUnit: "kg",
-          rateUnitConfirmed: false,
+          rateUnitConfirmed: true,
           gstRateBps: null,
           minOrderQty: null,
           availability: "available",
@@ -601,9 +601,22 @@ describe("Prime Fresh B2B Storefront Ordering UI", () => {
     // Attempting to add below 100L does NOT add to cart
     fireEvent.click(within(dialog).getByRole("button", { name: /Add to Cart/i }));
     expect(within(dialog).queryByText(/Added .* to your cart/i)).not.toBeInTheDocument();
-    // Unconfigured GST & packaging & transport show honestly (no fabricated rates)
-    expect(within(dialog).getAllByText("To be confirmed").length).toBeGreaterThanOrEqual(2);
-    expect(within(dialog).getByText("Transportation charges to be confirmed.")).toBeInTheDocument();
+
+    // Raise to 10 × 15L = 150 litres -> Base: ₹36,000.00, GST (5%): ₹1,800.00, Est. Subtotal: ₹37,800.00
+    fireEvent.change(within(dialog).getByLabelText("Number of packs"), { target: { value: "10" } });
+    expect(within(dialog).getByText("GST (5%)")).toBeInTheDocument();
+    expect(within(dialog).getByText("₹36,000.00")).toBeInTheDocument();
+    expect(within(dialog).getByText("₹1,800.00")).toBeInTheDocument();
+    expect(within(dialog).getByText("₹37,800.00")).toBeInTheDocument();
+    expect(within(dialog).getAllByText("To be confirmed")).toHaveLength(2); // Packaging + Transportation
+    expect(
+      within(dialog).getByText(
+        "Final payable amount will be confirmed by the admin after packaging and transportation charges are finalised.",
+      ),
+    ).toBeInTheDocument();
+
+    // Add to Cart and inspect Order Basket breakdown
+    fireEvent.click(within(dialog).getByRole("button", { name: /Add to Cart/i }));
     fireEvent.click(within(dialog).getByRole("button", { name: "Close product details" }));
 
     // Open Raw Seeds -> 1 × 50 kg = 50 kg is allowed (100L MOQ is NOT applied to seeds!)
@@ -611,7 +624,30 @@ describe("Prime Fresh B2B Storefront Ordering UI", () => {
     dialog = screen.getByRole("dialog");
     fireEvent.change(within(dialog).getByLabelText(/Number of bags/i), { target: { value: "1" } });
     expect(within(dialog).getAllByText("₹5,350.00").length).toBeGreaterThanOrEqual(1); // ₹107 × 50
+    expect(within(dialog).getByText("₹267.50")).toBeInTheDocument(); // 5% GST on ₹5,350
     fireEvent.click(within(dialog).getByRole("button", { name: /Add to Cart/i }));
     expect(within(dialog).getByText(/Added 50 kg/i)).toBeInTheDocument();
+
+    // Open Order Basket -> Base: ₹41,350.00, GST (5%): ₹2,067.50, Packaging: To be confirmed, Transport: To be confirmed, Est Subtotal: ₹43,417.50
+    fireEvent.click(within(dialog).getByRole("button", { name: /Open Cart/i }));
+    dialog = screen.getByRole("dialog");
+    expect(within(dialog).getByText("Base Product Cost")).toBeInTheDocument();
+    expect(within(dialog).getByText("GST (5%)")).toBeInTheDocument();
+    expect(within(dialog).getByText("Packaging Charges")).toBeInTheDocument();
+    expect(within(dialog).getByText("Transportation")).toBeInTheDocument();
+    expect(within(dialog).getByText("₹41,350.00")).toBeInTheDocument();
+    expect(within(dialog).getByText("₹2,067.50")).toBeInTheDocument();
+    expect(within(dialog).getByText("₹43,417.50")).toBeInTheDocument();
+    expect(within(dialog).getByText("Estimated Subtotal (incl. 5% GST)")).toBeInTheDocument();
+    expect(
+      within(dialog).getByText("Excluding pending packaging & transportation charges"),
+    ).toBeInTheDocument();
+    expect(within(dialog).getAllByText("To be confirmed").length).toBeGreaterThanOrEqual(2);
+    expect(within(dialog).queryByText("₹0.00")).not.toBeInTheDocument();
+    expect(
+      within(dialog).getByText(
+        "Final payable amount will be confirmed by the admin after packaging and transportation charges are finalised.",
+      ),
+    ).toBeInTheDocument();
   });
 });

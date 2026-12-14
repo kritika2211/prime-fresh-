@@ -18,6 +18,8 @@ import {
   DEFAULT_PRICING_LOGISTICS,
   EX_FACTORY_PRICING_NOTE,
   INDIAN_STATES,
+  PACKAGING_TBC_MESSAGE,
+  PENDING_CHARGES_NOTICE,
   TRANSPORT_TBC_MESSAGE,
   calculateOrderEstimate,
   type DeliveryLocationInput,
@@ -511,21 +513,31 @@ export function OrderBasketDrawer({
                     Server-Verified Estimate
                   </p>
                   <div className="flex justify-between">
-                    <span className="text-muted-foreground">Goods / Oil Cost</span>
+                    <span className="text-muted-foreground">Base Product Cost</span>
                     <span className="font-medium tabular-nums">
                       {submittedRef.pricingEstimate.totalOilAndGoodsPaise !== null
                         ? formatINR(submittedRef.pricingEstimate.totalOilAndGoodsPaise)
-                        : "To Be Confirmed"}
+                        : "To be confirmed"}
                     </span>
                   </div>
-                  {submittedRef.pricingEstimate.totalPackagingPaise > 0 && (
-                    <div className="flex justify-between">
-                      <span className="text-muted-foreground">Packaging Charges</span>
-                      <span className="font-medium tabular-nums">
-                        {formatINR(submittedRef.pricingEstimate.totalPackagingPaise)}
-                      </span>
-                    </div>
-                  )}
+                  <div className="flex justify-between">
+                    <span className="text-muted-foreground">GST (5%)</span>
+                    <span className="font-medium tabular-nums">
+                      {submittedRef.pricingEstimate.totalGstPaise !== null
+                        ? formatINR(submittedRef.pricingEstimate.totalGstPaise)
+                        : "To be confirmed"}
+                    </span>
+                  </div>
+                  <div className="flex justify-between gap-2">
+                    <span className="text-muted-foreground">Packaging Charges</span>
+                    <span className="text-right font-medium tabular-nums">
+                      {submittedRef.pricingEstimate.packagingStatus === "confirmed"
+                        ? formatINR(submittedRef.pricingEstimate.totalPackagingPaise)
+                        : submittedRef.pricingEstimate.packagingStatus === "partial"
+                          ? `${formatINR(submittedRef.pricingEstimate.totalPackagingPaise)} + ${PACKAGING_TBC_MESSAGE}`
+                          : PACKAGING_TBC_MESSAGE}
+                    </span>
+                  </div>
                   <div className="flex justify-between gap-2">
                     <span className="text-muted-foreground">Transportation</span>
                     <span className="text-right font-medium tabular-nums">
@@ -536,22 +548,30 @@ export function OrderBasketDrawer({
                           : TRANSPORT_TBC_MESSAGE}
                     </span>
                   </div>
-                  <div className="flex justify-between">
-                    <span className="text-muted-foreground">GST</span>
-                    <span className="font-medium tabular-nums">
-                      {submittedRef.pricingEstimate.totalGstPaise !== null
-                        ? formatINR(submittedRef.pricingEstimate.totalGstPaise)
-                        : "To Be Confirmed"}
-                    </span>
-                  </div>
-                  <div className="flex justify-between border-t border-border pt-1.5 text-sm font-semibold">
-                    <span>Estimated Grand Total</span>
-                    <span className="text-primary tabular-nums">
+                  <div className="flex items-start justify-between gap-2 border-t border-border pt-1.5 text-sm font-semibold">
+                    <div>
+                      <span>
+                        {submittedRef.pricingEstimate.hasPendingCharges
+                          ? "Estimated Subtotal (incl. 5% GST)"
+                          : "Estimated Grand Total (incl. 5% GST)"}
+                      </span>
+                      {submittedRef.pricingEstimate.hasPendingCharges &&
+                        submittedRef.pricingEstimate.pendingChargeLabels.length > 0 && (
+                          <p className="text-[10px] font-normal text-muted-foreground">
+                            Excluding pending{" "}
+                            {submittedRef.pricingEstimate.pendingChargeLabels.join(" & ")} charges
+                          </p>
+                        )}
+                    </div>
+                    <span className="text-primary tabular-nums shrink-0">
                       {submittedRef.pricingEstimate.estimatedGrandTotalPaise !== null
                         ? formatINR(submittedRef.pricingEstimate.estimatedGrandTotalPaise)
                         : "Confirmation Pending"}
                     </span>
                   </div>
+                  <p className="pt-1 text-[11px] leading-relaxed text-amber-300/90">
+                    {PENDING_CHARGES_NOTICE}
+                  </p>
                 </div>
               )}
 
@@ -774,17 +794,15 @@ export function OrderBasketDrawer({
                       <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border/60 pt-2 text-[11px] text-muted-foreground">
                         <span>
                           {lineCalc.unitRatePaise !== null && lineCalc.unitRatePaise > 0
-                            ? `Rate: ${formatINR(lineCalc.unitRatePaise)}${lineCalc.rateUnitConfirmed ? `/${lineCalc.rateUnit === "litres" ? "L" : "kg"}` : ""} · Base: ${formatINR(lineCalc.productCostPaise ?? 0)}`
+                            ? `Rate: ${formatINR(lineCalc.unitRatePaise)}${lineCalc.rateUnitConfirmed ? `/${lineCalc.rateUnit === "litres" ? "L" : "kg"}` : ""} · Base: ${formatINR(lineCalc.productCostPaise ?? 0)} · GST (5%): ${formatINR(lineCalc.gstPaise ?? 0)}`
                             : "Rate: Requires confirmation"}
-                          {lineCalc.packCount > 0 && lineCalc.packagingCostPaise !== null
-                            ? ` · Pack: ${formatINR(lineCalc.packagingCostPaise)}`
-                            : lineCalc.packCount > 0
-                              ? " · Pack: TBC"
-                              : ""}
+                          {lineCalc.packagingCostPaise !== null
+                            ? ` · Packaging: ${formatINR(lineCalc.packagingCostPaise)}`
+                            : " · Packaging: To be confirmed"}
                         </span>
                         <span className="font-medium text-foreground tabular-nums">
                           {lineCalc.lineTotalPaise !== null
-                            ? `${formatINR(lineCalc.lineTotalPaise)}${lineCalc.gstPaise !== null ? " (incl. GST)" : " (excl. GST)"}`
+                            ? `${formatINR(lineCalc.lineTotalPaise)} (incl. 5% GST)`
                             : "Est. pending"}
                         </span>
                       </div>
@@ -862,19 +880,25 @@ export function OrderBasketDrawer({
                       </dd>
                     </div>
                     <div className="flex justify-between">
-                      <dt className="text-muted-foreground">Packaging Charges</dt>
-                      <dd className="font-medium text-foreground tabular-nums">
-                        {estimate.hasUnpricedPackaging && estimate.totalPackagingPaise === 0
-                          ? "To be confirmed"
-                          : formatINR(estimate.totalPackagingPaise)}
-                      </dd>
-                    </div>
-                    <div className="flex justify-between">
-                      <dt className="text-muted-foreground">GST</dt>
+                      <dt className="text-muted-foreground">GST (5%)</dt>
                       <dd className="font-medium text-foreground tabular-nums">
                         {estimate.totalGstPaise !== null
                           ? formatINR(estimate.totalGstPaise)
-                          : "To be confirmed"}
+                          : "Requires confirmation"}
+                      </dd>
+                    </div>
+                    <div className="flex justify-between gap-2">
+                      <dt className="text-muted-foreground">Packaging Charges</dt>
+                      <dd className="text-right font-medium text-foreground tabular-nums">
+                        {estimate.packagingStatus === "confirmed" ? (
+                          formatINR(estimate.totalPackagingPaise)
+                        ) : estimate.packagingStatus === "partial" ? (
+                          <span className="text-amber-300">
+                            {formatINR(estimate.totalPackagingPaise)} + {PACKAGING_TBC_MESSAGE}
+                          </span>
+                        ) : (
+                          <span className="text-amber-300">{PACKAGING_TBC_MESSAGE}</span>
+                        )}
                       </dd>
                     </div>
                     <div className="flex justify-between gap-2">
@@ -883,14 +907,16 @@ export function OrderBasketDrawer({
                         {estimate.transportZoneName ? ` (${estimate.transportZoneName})` : ""}
                       </dt>
                       <dd className="text-right font-medium text-foreground tabular-nums">
-                        {estimate.transportStatus === "free"
-                          ? "Free"
-                          : estimate.transportStatus === "estimated" &&
-                              estimate.transportChargePaise !== null
-                            ? formatINR(estimate.transportChargePaise)
-                            : estimate.transportStatus === "unserviceable"
-                              ? "Unavailable"
-                              : TRANSPORT_TBC_MESSAGE}
+                        {estimate.transportStatus === "free" ? (
+                          "Free"
+                        ) : estimate.transportStatus === "estimated" &&
+                          estimate.transportChargePaise !== null ? (
+                          formatINR(estimate.transportChargePaise)
+                        ) : estimate.transportStatus === "unserviceable" ? (
+                          "Unavailable"
+                        ) : (
+                          <span className="text-amber-300">{TRANSPORT_TBC_MESSAGE}</span>
+                        )}
                       </dd>
                     </div>
                     {estimate.otherCharges.map((chg) => (
@@ -901,15 +927,30 @@ export function OrderBasketDrawer({
                         </dd>
                       </div>
                     ))}
-                    <div className="flex items-baseline justify-between border-t border-border pt-2 text-sm font-semibold">
-                      <dt className="text-foreground">Estimated Grand Total</dt>
-                      <dd className="text-primary tabular-nums">
+                    <div className="flex items-start justify-between gap-2 border-t border-border pt-2 text-sm font-semibold">
+                      <dt className="text-foreground">
+                        <span>
+                          {estimate.hasPendingCharges
+                            ? "Estimated Subtotal (incl. 5% GST)"
+                            : "Estimated Grand Total (incl. 5% GST)"}
+                        </span>
+                        {estimate.hasPendingCharges && estimate.pendingChargeLabels.length > 0 && (
+                          <span className="mt-0.5 block text-[11px] font-normal text-muted-foreground">
+                            Excluding pending {estimate.pendingChargeLabels.join(" & ")} charges
+                          </span>
+                        )}
+                      </dt>
+                      <dd className="text-primary tabular-nums shrink-0">
                         {estimate.estimatedGrandTotalPaise !== null
                           ? formatINR(estimate.estimatedGrandTotalPaise)
                           : "Confirmation Required"}
                       </dd>
                     </div>
                   </dl>
+
+                  <p className="rounded-lg border border-amber-500/25 bg-amber-500/10 px-3 py-2 text-[11px] leading-relaxed text-amber-200">
+                    {PENDING_CHARGES_NOTICE}
+                  </p>
 
                   {/* Delivery Window */}
                   <div className="flex items-start gap-2 rounded-lg border border-border/80 bg-background/60 px-3 py-2 text-xs">
@@ -1029,7 +1070,7 @@ export function OrderBasketDrawer({
                 </ul>
 
                 {estimate && (
-                  <div className="space-y-1 border-t border-border pt-2 text-xs">
+                  <div className="space-y-1.5 border-t border-border pt-2 text-xs">
                     <div className="flex justify-between">
                       <span className="text-muted-foreground">Base Product Cost</span>
                       <span className="font-medium tabular-nums">
@@ -1039,19 +1080,25 @@ export function OrderBasketDrawer({
                       </span>
                     </div>
                     <div className="flex justify-between">
-                      <span className="text-muted-foreground">Packaging Charges</span>
-                      <span className="font-medium tabular-nums">
-                        {estimate.hasUnpricedPackaging && estimate.totalPackagingPaise === 0
-                          ? "To be confirmed"
-                          : formatINR(estimate.totalPackagingPaise)}
-                      </span>
-                    </div>
-                    <div className="flex justify-between">
-                      <span className="text-muted-foreground">GST</span>
+                      <span className="text-muted-foreground">GST (5%)</span>
                       <span className="font-medium tabular-nums">
                         {estimate.totalGstPaise !== null
                           ? formatINR(estimate.totalGstPaise)
                           : "To be confirmed"}
+                      </span>
+                    </div>
+                    <div className="flex justify-between gap-2">
+                      <span className="text-muted-foreground">Packaging Charges</span>
+                      <span className="text-right font-medium tabular-nums">
+                        {estimate.packagingStatus === "confirmed" ? (
+                          formatINR(estimate.totalPackagingPaise)
+                        ) : estimate.packagingStatus === "partial" ? (
+                          <span className="text-amber-300">
+                            {formatINR(estimate.totalPackagingPaise)} + {PACKAGING_TBC_MESSAGE}
+                          </span>
+                        ) : (
+                          <span className="text-amber-300">{PACKAGING_TBC_MESSAGE}</span>
+                        )}
                       </span>
                     </div>
                     <div className="flex justify-between gap-2">
@@ -1060,11 +1107,13 @@ export function OrderBasketDrawer({
                         {estimate.transportZoneName ? ` (${estimate.transportZoneName})` : ""}
                       </span>
                       <span className="text-right font-medium tabular-nums">
-                        {estimate.transportStatus === "free"
-                          ? "Free"
-                          : estimate.transportChargePaise !== null
-                            ? formatINR(estimate.transportChargePaise)
-                            : TRANSPORT_TBC_MESSAGE}
+                        {estimate.transportStatus === "free" ? (
+                          "Free"
+                        ) : estimate.transportChargePaise !== null ? (
+                          formatINR(estimate.transportChargePaise)
+                        ) : (
+                          <span className="text-amber-300">{TRANSPORT_TBC_MESSAGE}</span>
+                        )}
                       </span>
                     </div>
                     {estimate.otherCharges.map((chg) => (
@@ -1075,15 +1124,29 @@ export function OrderBasketDrawer({
                         </span>
                       </div>
                     ))}
-                    <div className="flex justify-between border-t border-border pt-1.5 text-sm font-semibold">
-                      <span>Estimated Grand Total</span>
-                      <span className="text-primary tabular-nums">
+                    <div className="flex items-start justify-between gap-2 border-t border-border pt-1.5 text-sm font-semibold">
+                      <div>
+                        <span>
+                          {estimate.hasPendingCharges
+                            ? "Estimated Subtotal (incl. 5% GST)"
+                            : "Estimated Grand Total (incl. 5% GST)"}
+                        </span>
+                        {estimate.hasPendingCharges && estimate.pendingChargeLabels.length > 0 && (
+                          <p className="text-[10px] font-normal text-muted-foreground">
+                            Excluding pending {estimate.pendingChargeLabels.join(" & ")} charges
+                          </p>
+                        )}
+                      </div>
+                      <span className="text-primary tabular-nums shrink-0">
                         {estimate.estimatedGrandTotalPaise !== null
                           ? formatINR(estimate.estimatedGrandTotalPaise)
                           : "Price Confirmation Pending"}
                       </span>
                     </div>
-                    <p className="pt-1 text-[11px] text-muted-foreground">
+                    <p className="rounded-lg border border-amber-500/25 bg-amber-500/10 px-2.5 py-2 text-[11px] leading-relaxed text-amber-200">
+                      {PENDING_CHARGES_NOTICE}
+                    </p>
+                    <p className="pt-0.5 text-[11px] text-muted-foreground">
                       <strong className="text-foreground">Delivery:</strong>{" "}
                       {estimate.deliveryTimeline.label}. {EX_FACTORY_PRICING_NOTE}
                     </p>

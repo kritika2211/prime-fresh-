@@ -70,11 +70,11 @@ describe("B2B Bulk Ordering, Customer Privacy & Admin Pricing E2E", () => {
       oil && blackOil && groundnutOil && whiteSesameOil && seeds && blackSeeds && groundnutSeeds && whiteSesameSeeds && cake,
     ).toBeTruthy();
 
-    // Verify all 8 confirmed vendor base rates seeded with confirmed units (per litre / per kg), null GST, 100L MOQ for oils & null MOQ for seeds
+    // Verify all 8 confirmed vendor base rates seeded with confirmed units (per litre / per kg), fixed 5% GST (500 bps), 100L MOQ for oils & null MOQ for seeds
     expect(site.pricingLogistics.productPricing[oil.id]?.ratePerUnitPaise).toBe(24000);
     expect(site.pricingLogistics.productPricing[oil.id]?.rateUnit).toBe("litres");
     expect(site.pricingLogistics.productPricing[oil.id]?.rateUnitConfirmed).toBe(true);
-    expect(site.pricingLogistics.productPricing[oil.id]?.gstRateBps).toBeNull();
+    expect(site.pricingLogistics.productPricing[oil.id]?.gstRateBps).toBe(500);
     expect(site.pricingLogistics.productPricing[oil.id]?.minOrderQty).toBe(100);
     expect(site.pricingLogistics.productPricing[blackOil.id]?.ratePerUnitPaise).toBe(21000);
     expect(site.pricingLogistics.productPricing[groundnutOil.id]?.ratePerUnitPaise).toBe(23000);

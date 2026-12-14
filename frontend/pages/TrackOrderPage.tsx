@@ -1054,15 +1054,21 @@ export function TrackOrderPage() {
                             {/* Breakdown */}
                             <div className="rounded-lg border border-border bg-background/80 p-3 text-xs space-y-1">
                               <div className="flex justify-between text-muted-foreground">
-                                <span>Goods Subtotal</span>
+                                <span>Base Product Cost</span>
                                 <span>{formatINR(latest.subtotalPaise)}</span>
                               </div>
-                              {latest.packagingPaise > 0 && (
-                                <div className="flex justify-between text-muted-foreground">
-                                  <span>Packaging Charges</span>
-                                  <span>{formatINR(latest.packagingPaise)}</span>
-                                </div>
-                              )}
+                              <div className="flex justify-between text-muted-foreground">
+                                <span>GST</span>
+                                <span>{formatINR(latest.taxPaise)}</span>
+                              </div>
+                              <div className="flex justify-between text-muted-foreground">
+                                <span>Packaging Charges</span>
+                                <span>{formatINR(latest.packagingPaise)}</span>
+                              </div>
+                              <div className="flex justify-between text-muted-foreground">
+                                <span>Transportation / Freight</span>
+                                <span>{formatINR(latest.freightPaise)}</span>
+                              </div>
                               {latest.otherChargesPaise > 0 && (
                                 <div className="flex justify-between text-muted-foreground">
                                   <span>Other Charges</span>
@@ -1075,20 +1081,8 @@ export function TrackOrderPage() {
                                   <span>− {formatINR(latest.discountPaise)}</span>
                                 </div>
                               )}
-                              <div className="flex justify-between text-muted-foreground">
-                                <span>GST</span>
-                                <span>{formatINR(latest.taxPaise)}</span>
-                              </div>
-                              <div className="flex justify-between text-muted-foreground">
-                                <span>Transportation / Freight</span>
-                                <span>
-                                  {latest.freightPaise > 0
-                                    ? formatINR(latest.freightPaise)
-                                    : "₹0 / Included or Ex-Factory"}
-                                </span>
-                              </div>
                               <div className="flex justify-between border-t border-border pt-2 text-sm font-semibold text-foreground">
-                                <span>Final Quotation Total (v{latest.versionNumber})</span>
+                                <span>Final Payable Amount (v{latest.versionNumber})</span>
                                 <span className="text-primary">{formatINR(latest.totalPaise)}</span>
                               </div>
                             </div>
@@ -1287,8 +1281,8 @@ export function TrackOrderPage() {
                             </div>
                           ))}
                           <p className="text-[11px] text-amber-400">
-                            Provisional request received — our mill desk will confirm final rates,
-                            packaging, GST, and transport charges in your formal quotation.
+                            Final payable amount will be confirmed by the admin after packaging and
+                            transportation charges are finalised.
                           </p>
                         </div>
                       )}

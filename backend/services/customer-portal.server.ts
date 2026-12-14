@@ -195,32 +195,38 @@ function composeOrderNotes(
   }
   const summaryParts: string[] = [];
   if (estimate.totalOilAndGoodsPaise !== null) {
-    summaryParts.push(`Goods: ${formatINR(estimate.totalOilAndGoodsPaise)}`);
+    summaryParts.push(`Base Product Cost: ${formatINR(estimate.totalOilAndGoodsPaise)}`);
   }
-  if (estimate.totalPackagingPaise > 0) {
+  if (estimate.totalGstPaise !== null) {
+    summaryParts.push(`GST (5%): ${formatINR(estimate.totalGstPaise)}`);
+  }
+  if (estimate.packagingStatus === "confirmed") {
     summaryParts.push(`Packaging: ${formatINR(estimate.totalPackagingPaise)}`);
+  } else if (estimate.packagingStatus === "partial") {
+    summaryParts.push(`Packaging: ${formatINR(estimate.totalPackagingPaise)} + To be confirmed`);
+  } else {
+    summaryParts.push("Packaging: To be confirmed");
   }
   if (estimate.transportStatus === "free") {
     summaryParts.push(
-      `Transport (${estimate.transportZoneName ?? "Zone"}): Free`,
+      `Transportation (${estimate.transportZoneName ?? "Zone"}): Free`,
     );
   } else if (estimate.transportChargePaise !== null) {
     summaryParts.push(
-      `Transport (${estimate.transportZoneName ?? "Est."}): ${formatINR(estimate.transportChargePaise)}`,
+      `Transportation (${estimate.transportZoneName ?? "Est."}): ${formatINR(estimate.transportChargePaise)}`,
     );
   } else {
-    summaryParts.push("Transport: To Be Confirmed");
+    summaryParts.push("Transportation: To be confirmed");
   }
   if (estimate.totalOtherChargesPaise > 0) {
     summaryParts.push(`Other Charges: ${formatINR(estimate.totalOtherChargesPaise)}`);
   }
-  if (estimate.totalGstPaise !== null) {
-    summaryParts.push(`GST: ${formatINR(estimate.totalGstPaise)}`);
-  } else {
-    summaryParts.push("GST: To Be Confirmed");
-  }
   if (estimate.estimatedGrandTotalPaise !== null) {
-    summaryParts.push(`Est. Total: ${formatINR(estimate.estimatedGrandTotalPaise)}`);
+    summaryParts.push(
+      estimate.hasPendingCharges
+        ? `Est. Subtotal (incl. 5% GST, excl. pending ${estimate.pendingChargeLabels.join(" & ")}): ${formatINR(estimate.estimatedGrandTotalPaise)}`
+        : `Est. Grand Total (incl. 5% GST): ${formatINR(estimate.estimatedGrandTotalPaise)}`,
+    );
   }
   summaryParts.push(`Delivery Window: ${estimate.deliveryTimeline.label}`);
   if (summaryParts.length > 0) {

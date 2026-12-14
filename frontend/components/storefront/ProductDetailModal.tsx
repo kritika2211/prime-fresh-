@@ -17,6 +17,8 @@ import {
   DEFAULT_PRICING_LOGISTICS,
   EX_FACTORY_PRICING_NOTE,
   INDIAN_STATES,
+  PACKAGING_TBC_MESSAGE,
+  PENDING_CHARGES_NOTICE,
   TRANSPORT_TBC_MESSAGE,
   calculateOrderEstimate,
   formatRateUnitBadge,
@@ -856,47 +858,44 @@ export function ProductDetailModal({
                     </dd>
                   </div>
 
-                  {liveLine.packCount > 0 && (
-                    <div className="flex justify-between gap-2">
-                      <dt>Packaging Charges</dt>
-                      <dd className="font-medium text-foreground tabular-nums">
-                        {liveLine.packagingCostPaise !== null
-                          ? formatINR(liveLine.packagingCostPaise)
-                          : "To be confirmed"}
-                      </dd>
-                    </div>
-                  )}
-
                   <div className="flex justify-between gap-2">
-                    <dt>
-                      GST
-                      {liveLine.gstRateBps !== null
-                        ? ` (${(liveLine.gstRateBps / 100).toFixed(1).replace(/\.0$/, "")}%)`
-                        : ""}
-                    </dt>
+                    <dt>GST (5%)</dt>
                     <dd className="font-medium text-foreground tabular-nums">
                       {liveLine.gstPaise !== null
                         ? formatINR(liveLine.gstPaise)
-                        : "To be confirmed"}
+                        : "Requires confirmation"}
+                    </dd>
+                  </div>
+
+                  <div className="flex justify-between gap-2">
+                    <dt>Packaging Charges</dt>
+                    <dd className="font-medium text-foreground tabular-nums">
+                      {liveLine.packagingCostPaise !== null ? (
+                        formatINR(liveLine.packagingCostPaise)
+                      ) : (
+                        <span className="text-amber-300">{PACKAGING_TBC_MESSAGE}</span>
+                      )}
                     </dd>
                   </div>
 
                   <div className="flex justify-between gap-2">
                     <dt>
-                      Transportation Charges
+                      Transportation
                       {liveEstimate.transportZoneName
                         ? ` (${liveEstimate.transportZoneName})`
                         : ""}
                     </dt>
                     <dd className="text-right font-medium text-foreground tabular-nums">
-                      {liveEstimate.transportStatus === "free"
-                        ? "Free"
-                        : liveEstimate.transportStatus === "estimated" &&
-                            liveEstimate.transportChargePaise !== null
-                          ? formatINR(liveEstimate.transportChargePaise)
-                          : liveEstimate.transportStatus === "unserviceable"
-                            ? "Unavailable"
-                            : TRANSPORT_TBC_MESSAGE}
+                      {liveEstimate.transportStatus === "free" ? (
+                        "Free"
+                      ) : liveEstimate.transportStatus === "estimated" &&
+                        liveEstimate.transportChargePaise !== null ? (
+                        formatINR(liveEstimate.transportChargePaise)
+                      ) : liveEstimate.transportStatus === "unserviceable" ? (
+                        "Unavailable"
+                      ) : (
+                        <span className="text-amber-300">{TRANSPORT_TBC_MESSAGE}</span>
+                      )}
                     </dd>
                   </div>
 
@@ -909,9 +908,21 @@ export function ProductDetailModal({
                     </div>
                   ))}
 
-                  <div className="flex items-baseline justify-between gap-2 border-t border-border/80 pt-2 text-sm">
-                    <dt className="font-semibold text-foreground">Estimated Grand Total</dt>
-                    <dd className="font-semibold text-primary tabular-nums">
+                  <div className="flex items-start justify-between gap-2 border-t border-border/80 pt-2 text-sm">
+                    <dt className="font-semibold text-foreground">
+                      <span>
+                        {liveEstimate.hasPendingCharges
+                          ? "Estimated Subtotal (incl. 5% GST)"
+                          : "Estimated Grand Total (incl. 5% GST)"}
+                      </span>
+                      {liveEstimate.hasPendingCharges &&
+                        liveEstimate.pendingChargeLabels.length > 0 && (
+                          <span className="mt-0.5 block text-[11px] font-normal text-muted-foreground">
+                            Excluding pending {liveEstimate.pendingChargeLabels.join(" & ")} charges
+                          </span>
+                        )}
+                    </dt>
+                    <dd className="font-semibold text-primary tabular-nums shrink-0">
                       {liveEstimate.estimatedGrandTotalPaise !== null
                         ? formatINR(liveEstimate.estimatedGrandTotalPaise)
                         : "Price Confirmation Required"}
@@ -919,9 +930,12 @@ export function ProductDetailModal({
                   </div>
                 </dl>
 
+                <p className="rounded-lg border border-amber-500/25 bg-amber-500/10 px-2.5 py-2 text-[11px] leading-relaxed text-amber-200">
+                  {PENDING_CHARGES_NOTICE}
+                </p>
+
                 <p className="text-[11px] leading-relaxed text-muted-foreground">
-                  {EX_FACTORY_PRICING_NOTE} Final amount may change after confirmation of
-                  applicable GST, packaging, and transportation charges.
+                  {EX_FACTORY_PRICING_NOTE}
                 </p>
               </div>
             )}
