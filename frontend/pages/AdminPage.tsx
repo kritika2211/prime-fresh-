@@ -136,6 +136,7 @@ export function AdminPage() {
   const [auth, setAuth] = useState<Awaited<ReturnType<typeof getAdminAuthState>> | null>(null);
   const [loadingAuth, setLoadingAuth] = useState(true);
   const [view, setView] = useState<AdminView>("home");
+  const [viewHistory, setViewHistory] = useState<AdminView[]>([]);
   const [catalogSubTab, setCatalogSubTab] = useState<CatalogSubTab>("products");
   const [settingsTab, setSettingsTab] = useState<SettingsTabKey>("business");
   const [websiteSubTab, setWebsiteSubTab] = useState<WebsiteSubTab>("homepage");
@@ -180,58 +181,100 @@ export function AdminPage() {
     return () => document.removeEventListener("keydown", onKeyDown);
   }, [mobileMenuOpen]);
 
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    function onPopState(e: PopStateEvent) {
+      const state = e.state as { adminView?: AdminView } | null;
+      if (state?.adminView) {
+        setView(state.adminView);
+        setViewHistory((prev) => prev.slice(0, -1));
+        setFocusTarget(null);
+      } else {
+        setView("home");
+        setViewHistory([]);
+        setFocusTarget(null);
+      }
+    }
+    window.addEventListener("popstate", onPopState);
+    return () => window.removeEventListener("popstate", onPopState);
+  }, []);
+
   function openView(nextView: AdminView, focus?: DashboardFocusTarget) {
     setMobileMenuOpen(false);
     setFocusTarget(focus ?? null);
+    if (nextView === "home") {
+      setViewHistory([]);
+      setView("home");
+      if (typeof window !== "undefined") {
+        window.history.replaceState({ adminView: "home" }, "");
+      }
+      return;
+    }
+    if (nextView !== view) {
+      setViewHistory((prev) => [...prev.slice(-14), view]);
+      if (typeof window !== "undefined") {
+        window.history.pushState({ adminView: nextView }, "");
+      }
+    }
     setView(nextView);
   }
 
-  function navigateFromDashboard(mod: DashboardNavDestination, focus?: DashboardFocusTarget) {
+  function goBack() {
     setMobileMenuOpen(false);
-    setFocusTarget(focus ?? null);
+    setFocusTarget(null);
+    if (viewHistory.length > 0) {
+      const prevView = viewHistory[viewHistory.length - 1]!;
+      setViewHistory((prev) => prev.slice(0, -1));
+      setView(prevView);
+      return;
+    }
+    setView("home");
+  }
+
+  function navigateFromDashboard(mod: DashboardNavDestination, focus?: DashboardFocusTarget) {
     if (mod === "dashboard") {
-      setView("home");
+      openView("home", focus);
     } else if (mod === "enquiries") {
-      setView("enquiries");
+      openView("enquiries", focus);
     } else if (mod === "orders") {
-      setView("orders");
+      openView("orders", focus);
     } else if (mod === "inventory") {
-      setView("stock");
+      openView("stock", focus);
     } else if (mod === "money") {
-      setView("payments");
+      openView("payments", focus);
     } else if (mod === "customers") {
-      setView("customers");
+      openView("customers", focus);
     } else if (mod === "quotations") {
-      setView("quotations");
+      openView("quotations", focus);
     } else if (mod === "dispatch") {
-      setView("dispatch");
+      openView("dispatch", focus);
     } else if (mod === "purchases") {
-      setView("purchases");
+      openView("purchases", focus);
     } else if (mod === "production") {
-      setView("production");
+      openView("production", focus);
     } else if (mod === "suppliers") {
-      setView("suppliers");
+      openView("suppliers", focus);
     } else if (mod === "products" || mod === "categories" || mod === "packaging") {
-      setView("catalog");
       setCatalogSubTab(mod);
+      openView("catalog", focus);
     } else if (mod === "reports") {
-      setView("reports");
+      openView("reports", focus);
     } else if (mod === "settings") {
-      setView("settings");
       setSettingsTab("business");
+      openView("settings", focus);
     } else if (mod === "documents") {
-      setView("settings");
       setSettingsTab("documents");
+      openView("settings", focus);
     } else if (mod === "staff") {
-      setView("settings");
       setSettingsTab("staff");
+      openView("settings", focus);
     } else if (mod === "audit") {
-      setView("settings");
       setSettingsTab("audit");
+      openView("settings", focus);
     } else {
-      setView("settings");
       setSettingsTab("website");
       setWebsiteSubTab(mod);
+      openView("settings", focus);
     }
   }
 
@@ -319,6 +362,7 @@ export function AdminPage() {
   async function handleLogout() {
     await staffSignOut();
     setView("home");
+    setViewHistory([]);
     setFocusTarget(null);
     setMobileMenuOpen(false);
     void refreshAuth();
@@ -478,22 +522,40 @@ export function AdminPage() {
               <p className="mb-6 text-sm text-muted-foreground md:hidden">{formattedToday()}</p>
             )}
 
-            {/* Clean page header on every focused screen */}
-            {view !== "home" && (
-              <div className="mb-6 flex flex-wrap items-center gap-3 border-b border-border/70 pb-4">
-                <button
-                  type="button"
-                  onClick={() => openView("home")}
-                  className="inline-flex items-center gap-1.5 rounded-lg border border-border bg-card px-3 py-1.5 text-xs font-medium text-foreground transition hover:border-primary/40 hover:text-primary lg:hidden cursor-pointer"
-                >
-                  <ArrowLeft className="h-3.5 w-3.5" />
-                  <span>Dashboard</span>
-                </button>
-                <h1 className="text-xl sm:text-2xl font-semibold tracking-tight text-foreground">
-                  {VIEW_LABELS[view]}
-                </h1>
-              </div>
-            )}
+            {/* Clean page header with Back navigation on every screen (desktop + mobile) */}
+            {view !== "home" && (() => {
+              const previousView = viewHistory[viewHistory.length - 1] ?? "home";
+              const backLabel =
+                previousView === "home" ? "Back to Dashboard" : `Back to ${VIEW_LABELS[previousView]}`;
+              return (
+                <div className="mb-6 flex flex-wrap items-center justify-between gap-3 border-b border-border/70 pb-4">
+                  <div className="flex flex-wrap items-center gap-3">
+                    <button
+                      type="button"
+                      onClick={goBack}
+                      aria-label={backLabel}
+                      className="inline-flex items-center gap-1.5 rounded-lg border border-border bg-card px-3 py-1.5 text-xs sm:text-sm font-medium text-foreground transition hover:border-primary/40 hover:text-primary cursor-pointer"
+                    >
+                      <ArrowLeft className="h-4 w-4" />
+                      <span>{backLabel}</span>
+                    </button>
+                    <h1 className="text-xl sm:text-2xl font-semibold tracking-tight text-foreground">
+                      {VIEW_LABELS[view]}
+                    </h1>
+                  </div>
+                  {previousView !== "home" && (
+                    <button
+                      type="button"
+                      onClick={() => openView("home")}
+                      className="inline-flex items-center gap-1.5 rounded-lg border border-border/80 px-2.5 py-1.5 text-xs font-medium text-muted-foreground transition hover:border-primary/40 hover:text-primary cursor-pointer"
+                    >
+                      <Home className="h-3.5 w-3.5" />
+                      <span>Dashboard</span>
+                    </button>
+                  )}
+                </div>
+              );
+            })()}
 
             {/* MAIN DASHBOARD */}
             {view === "home" && (
