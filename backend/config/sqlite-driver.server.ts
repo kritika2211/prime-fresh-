@@ -83,6 +83,10 @@ class PythonSqliteBridge {
   constructor(private readonly dbPath: string) {}
 
   private ensureProcess(): ChildProcessWithoutNullStreams {
+    if (!import.meta.env.DEV) {
+      assertLocalSqliteAllowed();
+      throw new Error("Local SQLite worker is unavailable in production builds.");
+    }
     if (this.proc && !this.proc.killed && this.proc.exitCode === null) {
       return this.proc;
     }
@@ -224,7 +228,12 @@ function assertLocalSqliteAllowed(): void {
 }
 
 export function resolveDbPath(): string {
-  assertLocalSqliteAllowed();
+  if (!import.meta.env.DEV || isProductionRuntime()) {
+    assertLocalSqliteAllowed();
+    throw new Error(
+      "Local filesystem storage (.enquiries.local) is disabled in production. All enquiries and admin data must use Supabase.",
+    );
+  }
   const override = getServerEnv("PRIME_FRESH_DB_PATH");
   if (override) return override;
   const dir = join(process.cwd(), ".enquiries.local");
@@ -260,6 +269,12 @@ export async function runInTransaction<T>(
   operation: (db: DbClient, dbPath: string) => Promise<T>,
   options?: { init?: (db: DbClient) => Promise<void> },
 ): Promise<T> {
+  if (!import.meta.env.DEV || isProductionRuntime()) {
+    assertLocalSqliteAllowed();
+    throw new Error(
+      "Local filesystem storage (.enquiries.local) is disabled in production. All enquiries and admin data must use Supabase.",
+    );
+  }
   const dbPath = resolveDbPath();
   const prev = queues.get(dbPath) ?? Promise.resolve();
   let release!: () => void;

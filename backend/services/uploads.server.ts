@@ -58,7 +58,7 @@ export async function uploadMediaFile(
   },
 ) {
   if (isSupabaseConfigured()) return sbUploadMediaFile(actor, input);
-  if (isProductionRuntime()) {
+  if (!import.meta.env.DEV || isProductionRuntime()) {
     assertSupabaseConfiguredForProduction();
     throw new Error("Local filesystem media uploads are disabled in production. Use Supabase Storage.");
   }
@@ -125,7 +125,7 @@ export async function uploadComplianceDocument(
   },
 ) {
   if (isSupabaseConfigured()) return sbUploadComplianceDocument(actor, input);
-  if (isProductionRuntime()) {
+  if (!import.meta.env.DEV || isProductionRuntime()) {
     assertSupabaseConfiguredForProduction();
     throw new Error("Local filesystem document storage is disabled in production. Use Supabase Storage.");
   }
@@ -197,7 +197,7 @@ export async function uploadComplianceDocument(
 
 export async function downloadDocumentPayload(actor: StaffPrincipal, documentId: string) {
   if (isSupabaseConfigured()) return sbDownloadDocumentPayload(actor, documentId);
-  if (isProductionRuntime()) {
+  if (!import.meta.env.DEV || isProductionRuntime()) {
     assertSupabaseConfiguredForProduction();
     throw new Error("Local filesystem document reads are disabled in production. Use Supabase Storage.");
   }
@@ -243,7 +243,7 @@ export async function downloadDocumentPayload(actor: StaffPrincipal, documentId:
 }
 
 export function removeStoredFileIfLocal(fileUrl: string) {
-  if (isProductionRuntime()) return;
+  if (!import.meta.env.DEV || isProductionRuntime()) return;
   try {
     if (fileUrl.startsWith("confidential://")) {
       const target = join(getConfidentialStorageDir(), basename(fileUrl.replace("confidential://", "")));

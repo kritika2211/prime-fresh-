@@ -1084,7 +1084,7 @@ export async function initializeSchemaAndSeed(db: DbClient) {
 }
 
 export async function withB2BDb<T>(operation: (db: DbClient) => Promise<T>): Promise<T> {
-  if (isProductionRuntime()) {
+  if (!import.meta.env.DEV || isProductionRuntime()) {
     assertSupabaseConfiguredForProduction();
     throw new Error(
       "Local filesystem storage (.enquiries.local) is disabled in production. All persistent records must use Supabase.",
@@ -1125,6 +1125,6 @@ export function getUploadsDir(): string {
 }
 
 export function hasLegacyQuotesDb(): boolean {
-  if (isProductionRuntime()) return false;
+  if (!import.meta.env.DEV || isProductionRuntime()) return false;
   return existsSync(join(process.cwd(), ".enquiries.local", "quotes.sqlite"));
 }

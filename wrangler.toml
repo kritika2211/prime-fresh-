@@ -6,7 +6,7 @@
 # Add encrypted secrets (SUPABASE_SECRET_KEY, GUEST_SESSION_SECRET, etc.)
 # strictly in the Cloudflare Dashboard (Settings -> Variables and Secrets -> Secret).
 
-compatibility_date = "2025-09-01"
+compatibility_date = "2025-10-01"
 compatibility_flags = ["nodejs_compat"]
 
 [vars]

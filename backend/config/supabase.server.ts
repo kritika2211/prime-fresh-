@@ -81,7 +81,7 @@ export function getSupabaseConfigErrorMessage(): string {
     `Production database is not configured.${detail} ` +
     `Add SUPABASE_URL, VITE_SUPABASE_URL, VITE_SUPABASE_PUBLISHABLE_KEY, and SUPABASE_SECRET_KEY (Encrypted) ` +
     `in Cloudflare Pages → Settings → Environment variables for both Production and Preview, ` +
-    `enable nodejs_compat (compatibility date 2025-09-01), and redeploy.`
+    `enable nodejs_compat (compatibility date 2025-10-01), and redeploy.`
   );
 }
 
