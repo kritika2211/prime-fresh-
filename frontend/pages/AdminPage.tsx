@@ -154,6 +154,7 @@ export function AdminPage() {
         principal: null,
         needsBootstrap: false,
         ownerKeyEnabled: false,
+        configError: "",
       });
     } finally {
       setLoadingAuth(false);
@@ -243,6 +244,7 @@ export function AdminPage() {
       <AdminAuthScreen
         needsBootstrap={auth.needsBootstrap}
         ownerKeyEnabled={auth.ownerKeyEnabled}
+        configError={auth.configError}
         onSuccess={() => void refreshAuth()}
       />
     );

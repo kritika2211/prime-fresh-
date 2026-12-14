@@ -1,0 +1,26 @@
+# Prime Fresh Oil Mills — Cloudflare Wrangler Configuration
+# Nitro automatically merges this file into the generated production wrangler.json
+# for both Cloudflare Pages and Cloudflare Workers deployments.
+#
+# SECURITY: NEVER put secrets or API keys in this file.
+# Add encrypted secrets (SUPABASE_SECRET_KEY, GUEST_SESSION_SECRET, etc.)
+# strictly in the Cloudflare Dashboard (Settings -> Variables and Secrets -> Secret).
+
+compatibility_date = "2025-09-01"
+compatibility_flags = ["nodejs_compat"]
+
+[vars]
+# Non-secret public Supabase project configuration (safe for source control)
+SUPABASE_URL = "https://fmjrkcsefixnneqawufz.supabase.co"
+VITE_SUPABASE_URL = "https://fmjrkcsefixnneqawufz.supabase.co"
+VITE_SUPABASE_PUBLISHABLE_KEY = "sb_publishable_5WhnlCXXzW3VUdgpvyfd7w_UgpC2B_B"
+
+# Optional non-secret production settings — uncomment once configured:
+# SITE_URL = "https://your-official-domain.com"
+# VITE_SITE_URL = "https://your-official-domain.com"
+# EMAIL_FROM = "Prime Fresh Oil Mills <orders@your-official-domain.com>"
+# SMS_API_URL = "https://your-sms-gateway-endpoint"
+# WHATSAPP_PHONE_NUMBER_ID = ""
+# WHATSAPP_API_URL = ""
+# ADMIN_ALERT_EMAIL = ""
+# ADMIN_ALERT_WHATSAPP = ""

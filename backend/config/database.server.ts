@@ -1,5 +1,7 @@
 import { existsSync } from "node:fs";
 import { dirname, join } from "node:path";
+import { getServerEnv, isProductionRuntime } from "@backend/config/env.server";
+import { assertSupabaseConfiguredForProduction } from "@backend/config/supabase.server";
 import { BUSINESS } from "@backend/utils/business";
 import { PRODUCTS } from "@backend/utils/catalog";
 import { buildVendorSeedPricingConfig } from "@backend/models/pricing";
@@ -1082,6 +1084,12 @@ export async function initializeSchemaAndSeed(db: DbClient) {
 }
 
 export async function withB2BDb<T>(operation: (db: DbClient) => Promise<T>): Promise<T> {
+  if (isProductionRuntime()) {
+    assertSupabaseConfiguredForProduction();
+    throw new Error(
+      "Local filesystem storage (.enquiries.local) is disabled in production. All persistent records must use Supabase.",
+    );
+  }
   return runInTransaction(
     async (db) => {
       return operation(db);
@@ -1106,7 +1114,7 @@ export async function nextSequenceNumber(db: DbClient, seqKey: string, prefix: s
 }
 
 export function getConfidentialStorageDir(): string {
-  const override = process.env["PRIME_FRESH_DB_PATH"];
+  const override = getServerEnv("PRIME_FRESH_DB_PATH");
   const base = override ? dirname(override) : join(process.cwd(), ".enquiries.local");
   const dir = join(base, "confidential");
   return dir;
@@ -1117,5 +1125,6 @@ export function getUploadsDir(): string {
 }
 
 export function hasLegacyQuotesDb(): boolean {
+  if (isProductionRuntime()) return false;
   return existsSync(join(process.cwd(), ".enquiries.local", "quotes.sqlite"));
 }

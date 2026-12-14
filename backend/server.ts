@@ -18,6 +18,32 @@ type CloudflareAugmentedRequest = Request & {
 
 let serverEntryPromise: Promise<ServerEntry> | undefined;
 
+function mergeEnvRecords(...sources: unknown[]): Record<string, unknown> {
+  const merged: Record<string, unknown> = {};
+  for (const src of sources) {
+    if (!src || typeof src !== "object") continue;
+    for (const [key, value] of Object.entries(src as Record<string, unknown>)) {
+      if (value === undefined || value === null) continue;
+      if (typeof value === "string" && value.trim() === "") continue;
+      merged[key] = value;
+    }
+  }
+  return merged;
+}
+
+async function readCloudflareWorkersEnv(): Promise<Record<string, unknown>> {
+  // Official Cloudflare Workers / Pages Functions native env module.
+  // Computed specifier keeps Vite/Node/Vitest from statically resolving it while
+  // letting Cloudflare's workerd runtime supply all bound vars & secrets reliably.
+  try {
+    const spec = "cloudflare" + ":workers";
+    const mod = (await import(/* @vite-ignore */ spec)) as { env?: unknown };
+    return mergeEnvRecords(mod?.env);
+  } catch {
+    return {};
+  }
+}
+
 async function getServerEntry(): Promise<ServerEntry> {
   if (!serverEntryPromise) {
     serverEntryPromise = import("@tanstack/react-start/server-entry").then(
@@ -79,10 +105,13 @@ async function normalizeCatastrophicSsrResponse(response: Response): Promise<Res
 
 export const serverHandler = {
   async fetch(request: Request, env: unknown, ctx: unknown) {
-    const cfEnv =
-      env ??
-      (request as CloudflareAugmentedRequest).runtime?.cloudflare?.env ??
-      (globalThis as { __env__?: unknown }).__env__;
+    const cfWorkersEnv = await readCloudflareWorkersEnv();
+    const cfEnv = mergeEnvRecords(
+      cfWorkersEnv,
+      (globalThis as { __env__?: unknown }).__env__,
+      (request as CloudflareAugmentedRequest).runtime?.cloudflare?.env,
+      env,
+    );
 
     return runWithServerEnv(cfEnv, async () => {
       try {

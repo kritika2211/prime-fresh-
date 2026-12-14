@@ -1,6 +1,6 @@
 import { render, screen } from "@testing-library/react";
-import { describe, expect, it } from "vitest";
-import { DEFAULT_BUSINESS_PROFILE } from "@backend/config/database.server";
+import { describe, expect, it, vi } from "vitest";
+import { DEFAULT_BUSINESS_PROFILE, withB2BDb } from "@backend/config/database.server";
 import {
   generateDeliveryChallanPdfBytes,
   generatePaymentReceiptPdfBytes,
@@ -15,7 +15,17 @@ import {
   buildNotificationCopy,
   dispatchAdminNewActivityAlert,
 } from "@backend/services/notifications.server";
-import { getPublicSiteUrl, getServerEnv, runWithServerEnv } from "@backend/config/env.server";
+import {
+  getPublicSiteUrl,
+  getServerEnv,
+  isProductionRuntime,
+  runWithServerEnv,
+} from "@backend/config/env.server";
+import {
+  getMissingSupabaseServerEnvVars,
+  isSupabaseConfigured,
+} from "@backend/config/supabase.server";
+import { signInStaff } from "@backend/middlewares/auth.middleware";
 import { computeReservedQuantityForUnit } from "@backend/models/pricing";
 import { PolicyPage } from "@frontend/pages/PolicyPage";
 
@@ -343,5 +353,53 @@ describe("Launch Readiness — PDFs, Rate Limiting, and Legal Policy Pages", () 
     expect(result.copy.body).toContain(
       "https://primefreshoilmills.com/track?ref=PF-ORD-2026-0042",
     );
+  });
+
+  it("never attempts to create /bundle/.enquiries.local on Cloudflare Pages and uses Supabase runtime bindings", async () => {
+    const cwdSpy = vi.spyOn(process, "cwd").mockReturnValue("/bundle");
+    const envBackup = {
+      SUPABASE_URL: process.env["SUPABASE_URL"],
+      VITE_SUPABASE_URL: process.env["VITE_SUPABASE_URL"],
+      SUPABASE_SECRET_KEY: process.env["SUPABASE_SECRET_KEY"],
+      SUPABASE_SERVICE_ROLE_KEY: process.env["SUPABASE_SERVICE_ROLE_KEY"],
+      PRIME_FRESH_DB_PATH: process.env["PRIME_FRESH_DB_PATH"],
+    };
+    delete process.env["SUPABASE_URL"];
+    delete process.env["VITE_SUPABASE_URL"];
+    delete process.env["SUPABASE_SECRET_KEY"];
+    delete process.env["SUPABASE_SERVICE_ROLE_KEY"];
+    delete process.env["PRIME_FRESH_DB_PATH"];
+
+    try {
+      expect(isProductionRuntime()).toBe(true);
+      expect(isSupabaseConfigured()).toBe(false);
+      expect(getMissingSupabaseServerEnvVars()).toContain("SUPABASE_SECRET_KEY");
+
+      // Calling withB2BDb or signInStaff in /bundle MUST throw a clean Supabase config error — NEVER mkdir /bundle/.enquiries.local
+      await expect(withB2BDb(async () => "nope")).rejects.toThrow(
+        /Production database is not configured/i,
+      );
+      await expect(
+        signInStaff({ email: "owner@example.com", password: "wrong-password" }),
+      ).rejects.toThrow(/Production database is not configured/i);
+
+      // When Cloudflare runtime env bindings supply SUPABASE_URL + SUPABASE_SECRET_KEY, Supabase is active
+      await runWithServerEnv(
+        {
+          SUPABASE_URL: "https://example.supabase.co",
+          SUPABASE_SECRET_KEY: "sb_secret_runtime_test_only",
+        },
+        () => {
+          expect(isSupabaseConfigured()).toBe(true);
+          expect(getMissingSupabaseServerEnvVars()).toEqual([]);
+        },
+      );
+    } finally {
+      cwdSpy.mockRestore();
+      for (const [k, v] of Object.entries(envBackup)) {
+        if (v === undefined) delete process.env[k];
+        else process.env[k] = v;
+      }
+    }
   });
 });

@@ -1,5 +1,5 @@
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
-import { getServerEnv } from "@backend/config/env.server";
+import { getServerEnv, isProductionRuntime } from "@backend/config/env.server";
 
 // Server-side Supabase calls use HTTP (PostgREST, Auth, Storage) only.
 // Provide a minimal WebSocket stub on Node 20 where globalThis.WebSocket is absent.
@@ -34,8 +34,16 @@ function readServerEnv(name: string): string {
   return getServerEnv(name);
 }
 
+function readPublicBuildEnv(value: unknown): string {
+  return typeof value === "string" ? value.trim() : "";
+}
+
 export function getSupabaseUrl(): string {
-  return readServerEnv("SUPABASE_URL") || readServerEnv("VITE_SUPABASE_URL");
+  return (
+    readServerEnv("SUPABASE_URL") ||
+    readServerEnv("VITE_SUPABASE_URL") ||
+    readPublicBuildEnv(import.meta.env?.["VITE_SUPABASE_URL"])
+  );
 }
 
 export function getSupabasePublishableKey(): string {
@@ -43,12 +51,44 @@ export function getSupabasePublishableKey(): string {
     readServerEnv("VITE_SUPABASE_PUBLISHABLE_KEY") ||
     readServerEnv("SUPABASE_PUBLISHABLE_KEY") ||
     readServerEnv("VITE_SUPABASE_ANON_KEY") ||
-    readServerEnv("SUPABASE_ANON_KEY")
+    readServerEnv("SUPABASE_ANON_KEY") ||
+    readPublicBuildEnv(import.meta.env?.["VITE_SUPABASE_PUBLISHABLE_KEY"]) ||
+    readPublicBuildEnv(import.meta.env?.["VITE_SUPABASE_ANON_KEY"])
   );
 }
 
+/**
+ * Server-side ONLY secret key. Never reads `VITE_*` or `import.meta.env`.
+ */
 export function getSupabaseSecretKey(): string {
   return readServerEnv("SUPABASE_SECRET_KEY") || readServerEnv("SUPABASE_SERVICE_ROLE_KEY");
+}
+
+/**
+ * Returns the list of missing required server-side Supabase env var names (never values).
+ */
+export function getMissingSupabaseServerEnvVars(): string[] {
+  const missing: string[] = [];
+  if (!getSupabaseUrl()) missing.push("SUPABASE_URL");
+  if (!getSupabaseSecretKey()) missing.push("SUPABASE_SECRET_KEY");
+  return missing;
+}
+
+export function getSupabaseConfigErrorMessage(): string {
+  const missing = getMissingSupabaseServerEnvVars();
+  const detail = missing.length > 0 ? ` Missing: ${missing.join(", ")}.` : "";
+  return (
+    `Production database is not configured.${detail} ` +
+    `Add SUPABASE_URL, VITE_SUPABASE_URL, VITE_SUPABASE_PUBLISHABLE_KEY, and SUPABASE_SECRET_KEY (Encrypted) ` +
+    `in Cloudflare Pages → Settings → Environment variables for both Production and Preview, ` +
+    `enable nodejs_compat (compatibility date 2025-09-01), and redeploy.`
+  );
+}
+
+export function assertSupabaseConfiguredForProduction(): void {
+  if (isProductionRuntime() && !isSupabaseConfigured()) {
+    throw new Error(getSupabaseConfigErrorMessage());
+  }
 }
 
 /**

@@ -1,7 +1,8 @@
 import { mkdirSync, readFileSync, unlinkSync, writeFileSync, existsSync } from "node:fs";
 import { extname, join, basename } from "node:path";
 import { getConfidentialStorageDir, getUploadsDir, withB2BDb } from "@backend/config/database.server";
-import { isSupabaseConfigured } from "@backend/config/supabase.server";
+import { isProductionRuntime } from "@backend/config/env.server";
+import { assertSupabaseConfiguredForProduction, isSupabaseConfigured } from "@backend/config/supabase.server";
 import { recordAuditLog } from "@backend/middlewares/auth.middleware";
 import {
   sbDownloadDocumentPayload,
@@ -57,6 +58,10 @@ export async function uploadMediaFile(
   },
 ) {
   if (isSupabaseConfigured()) return sbUploadMediaFile(actor, input);
+  if (isProductionRuntime()) {
+    assertSupabaseConfiguredForProduction();
+    throw new Error("Local filesystem media uploads are disabled in production. Use Supabase Storage.");
+  }
   const allowedExt = IMAGE_MIMES[input.mimeType] ?? (input.mimeType === "application/pdf" ? ".pdf" : undefined);
   if (!allowedExt) {
     throw new Error("Unsupported file type. Only JPG, PNG, WebP images and PDF files are allowed.");
@@ -120,6 +125,10 @@ export async function uploadComplianceDocument(
   },
 ) {
   if (isSupabaseConfigured()) return sbUploadComplianceDocument(actor, input);
+  if (isProductionRuntime()) {
+    assertSupabaseConfiguredForProduction();
+    throw new Error("Local filesystem document storage is disabled in production. Use Supabase Storage.");
+  }
   const allowedExt = DOC_MIMES[input.mimeType];
   if (!allowedExt) {
     throw new Error("Unsupported document format. Allowed: PDF, JPG, PNG, WebP.");
@@ -188,6 +197,10 @@ export async function uploadComplianceDocument(
 
 export async function downloadDocumentPayload(actor: StaffPrincipal, documentId: string) {
   if (isSupabaseConfigured()) return sbDownloadDocumentPayload(actor, documentId);
+  if (isProductionRuntime()) {
+    assertSupabaseConfiguredForProduction();
+    throw new Error("Local filesystem document reads are disabled in production. Use Supabase Storage.");
+  }
   const doc = await withB2BDb(async (db) => {
     const row = await db.get<{
       id: string;
@@ -230,6 +243,7 @@ export async function downloadDocumentPayload(actor: StaffPrincipal, documentId:
 }
 
 export function removeStoredFileIfLocal(fileUrl: string) {
+  if (isProductionRuntime()) return;
   try {
     if (fileUrl.startsWith("confidential://")) {
       const target = join(getConfidentialStorageDir(), basename(fileUrl.replace("confidential://", "")));

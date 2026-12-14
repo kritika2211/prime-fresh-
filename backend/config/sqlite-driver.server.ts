@@ -6,6 +6,8 @@
 import { mkdirSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { spawn, type ChildProcessWithoutNullStreams } from "node:child_process";
+import { getServerEnv, isProductionRuntime } from "@backend/config/env.server";
+import { assertSupabaseConfiguredForProduction } from "@backend/config/supabase.server";
 
 export type SqlParam = string | number | null | Uint8Array;
 
@@ -212,8 +214,18 @@ const bridges = new Map<string, PythonSqliteBridge>();
 const queues = new Map<string, Promise<unknown>>();
 const initializedPaths = new Set<string>();
 
+function assertLocalSqliteAllowed(): void {
+  if (isProductionRuntime()) {
+    assertSupabaseConfiguredForProduction();
+    throw new Error(
+      "Local filesystem storage (.enquiries.local) is disabled in production. All enquiries and admin data must use Supabase.",
+    );
+  }
+}
+
 export function resolveDbPath(): string {
-  const override = process.env["PRIME_FRESH_DB_PATH"];
+  assertLocalSqliteAllowed();
+  const override = getServerEnv("PRIME_FRESH_DB_PATH");
   if (override) return override;
   const dir = join(process.cwd(), ".enquiries.local");
   mkdirSync(dir, { recursive: true, mode: 0o700 });

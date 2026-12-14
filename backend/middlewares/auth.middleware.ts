@@ -7,9 +7,12 @@ import {
   setResponseHeader,
 } from "@tanstack/react-start/server";
 import { withB2BDb } from "@backend/config/database.server";
-import { getServerEnv } from "@backend/config/env.server";
+import { getServerEnv, isProductionRuntime } from "@backend/config/env.server";
 import type { DbClient } from "@backend/config/sqlite-driver.server";
-import { isSupabaseConfigured } from "@backend/config/supabase.server";
+import {
+  getSupabaseConfigErrorMessage,
+  isSupabaseConfigured,
+} from "@backend/config/supabase.server";
 import {
   sbBootstrapSuperAdmin,
   sbGetProfileCount,
@@ -101,6 +104,15 @@ export async function authStatus() {
   setResponseHeader("Cache-Control", "private, no-store");
   const ownerKey = getServerEnv("ADMIN_ACCESS_KEY");
   const ownerKeyConfigured = Boolean(ownerKey && ownerKey.length >= 32);
+  if (!isSupabaseConfigured() && isProductionRuntime()) {
+    return {
+      authenticated: false,
+      principal: null,
+      needsBootstrap: false,
+      ownerKeyEnabled: ownerKeyConfigured,
+      configError: getSupabaseConfigErrorMessage(),
+    };
+  }
   const profileCount = isSupabaseConfigured()
     ? await sbGetProfileCount()
     : await withB2BDb(async (db) => {
@@ -113,6 +125,7 @@ export async function authStatus() {
     principal,
     needsBootstrap: profileCount === 0,
     ownerKeyEnabled: ownerKeyConfigured,
+    configError: "",
   };
 }
 
@@ -133,6 +146,9 @@ export async function bootstrapSuperAdmin(input: {
       // Allowed in unit tests.
     }
     return res;
+  }
+  if (isProductionRuntime()) {
+    throw new Error(getSupabaseConfigErrorMessage());
   }
   const email = input.email.trim().toLowerCase();
   const passwordHash = await hashPassword(input.password);
@@ -183,6 +199,9 @@ export async function signInStaff(input: { email: string; password: string }) {
       // Allowed in unit tests.
     }
     return res;
+  }
+  if (isProductionRuntime()) {
+    throw new Error(getSupabaseConfigErrorMessage());
   }
   const email = input.email.trim().toLowerCase();
   const outcome = await withB2BDb(async (db) => {
@@ -261,6 +280,9 @@ export async function signInStaff(input: { email: string; password: string }) {
 }
 
 export async function signInWithOwnerKey(accessKey: string) {
+  if (!isSupabaseConfigured() && isProductionRuntime()) {
+    throw new Error(getSupabaseConfigErrorMessage());
+  }
   const configured = getServerEnv("ADMIN_ACCESS_KEY");
   if (!configured || configured.length < 32) {
     throw new Error("Owner access key sign-in is not configured.");
@@ -309,7 +331,7 @@ export async function signOutStaff(explicitToken?: string) {
   if (token) {
     if (isSupabaseConfigured()) {
       await sbSignOutStaff(token);
-    } else {
+    } else if (!isProductionRuntime()) {
       await withB2BDb(async (db) => {
         await db.run("DELETE FROM staff_sessions WHERE token_hash = ?", [sha256(token!)]);
       });
@@ -327,6 +349,7 @@ export async function signOutStaff(explicitToken?: string) {
 export async function getStaffByToken(token: string | undefined): Promise<StaffPrincipal | null> {
   if (!token || !/^[0-9a-f]{64}$/.test(token)) return null;
   if (isSupabaseConfigured()) return sbGetStaffByToken(token);
+  if (isProductionRuntime()) return null;
   return withB2BDb(async (db) => {
     const row = await db.get<{
       id: string;

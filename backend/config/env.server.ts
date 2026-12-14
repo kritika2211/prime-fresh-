@@ -67,10 +67,35 @@ export function getServerEnv(name: string): string {
     if (fromProcess) return fromProcess;
   }
 
-  const fromDevFile = asString(readDevEnvFile()[name]);
-  if (fromDevFile) return fromDevFile;
+  if (import.meta.env.DEV && !isReadOnlyBundleCwd()) {
+    const fromDevFile = asString(readDevEnvFile()[name]);
+    if (fromDevFile) return fromDevFile;
+  }
 
   return "";
+}
+
+function isReadOnlyBundleCwd(): boolean {
+  if (typeof process !== "undefined" && typeof process.cwd === "function") {
+    try {
+      return process.cwd() === "/bundle";
+    } catch {
+      return true;
+    }
+  }
+  return false;
+}
+
+/**
+ * Returns true when running in a deployed production bundle or read-only edge runtime
+ * (such as Cloudflare Pages/Workers where `process.cwd()` is `/bundle`).
+ * Local dev (`import.meta.env.DEV`) and isolated Vitest runs return false.
+ */
+export function isProductionRuntime(): boolean {
+  if (isReadOnlyBundleCwd()) return true;
+  if (getServerEnv("PRIME_FRESH_DB_PATH")) return false;
+  if (getServerEnv("VITEST") || getServerEnv("NODE_ENV") === "test") return false;
+  return Boolean(import.meta.env.PROD && !import.meta.env.DEV);
 }
 
 /**

@@ -8,11 +8,21 @@ export const fetchPublicSite = createServerFn({ method: "GET" }).handler(async (
 });
 
 export const checkSystemHealthFn = createServerFn({ method: "GET" }).handler(async () => {
-  const { isSupabaseConfigured } = await import("@backend/config/supabase.server");
+  const [{ getMissingSupabaseServerEnvVars, isSupabaseConfigured }, { isProductionRuntime }] =
+    await Promise.all([
+      import("@backend/config/supabase.server"),
+      import("@backend/config/env.server"),
+    ]);
+  const sbConfigured = isSupabaseConfigured();
   return {
     ok: true as const,
     service: "prime-fresh-oil-mills",
-    database: isSupabaseConfigured() ? ("supabase" as const) : ("sqlite" as const),
+    database: sbConfigured
+      ? ("supabase" as const)
+      : isProductionRuntime()
+        ? ("unconfigured" as const)
+        : ("sqlite" as const),
+    missingEnvVars: sbConfigured ? [] : getMissingSupabaseServerEnvVars(),
     timestamp: new Date().toISOString(),
   };
 });

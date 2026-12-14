@@ -10,10 +10,12 @@ import { AdminAlert, adminBtnPrimary, adminInput } from "./admin-ui";
 export function AdminAuthScreen({
   needsBootstrap,
   ownerKeyEnabled,
+  configError = "",
   onSuccess,
 }: {
   needsBootstrap: boolean;
   ownerKeyEnabled: boolean;
+  configError?: string;
   onSuccess: () => void;
 }) {
   const [mode, setMode] = useState<"staff" | "owner">("staff");
@@ -120,7 +122,11 @@ export function AdminAuthScreen({
         </div>
 
         <div className="admin-card rounded-2xl p-6 sm:p-7">
-          <AdminAlert type="error" message={error} onDismiss={() => setError("")} />
+          {error ? (
+            <AdminAlert type="error" message={error} onDismiss={() => setError("")} />
+          ) : configError ? (
+            <AdminAlert type="error" message={configError} />
+          ) : null}
 
           {needsBootstrap ? (
             <form onSubmit={handleBootstrap} className="space-y-4">
