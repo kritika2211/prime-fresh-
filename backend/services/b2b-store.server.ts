@@ -10,13 +10,19 @@ import type { DbClient } from "@backend/config/sqlite-driver.server";
 import { isSupabaseConfigured, verifySupabaseConnection } from "@backend/config/supabase.server";
 import { hashPassword, recordAuditLog } from "@backend/middlewares/auth.middleware";
 import { generateQuotationPdfBytes } from "@backend/services/pdf.server";
-import { dispatchAdminNewActivityAlert } from "@backend/services/notifications.server";
+import {
+  dispatchAdminNewActivityAlert,
+  getNotificationProviderStatus,
+  listRecentNotificationDeliveryLogs,
+} from "@backend/services/notifications.server";
 import { removeStoredFileIfLocal } from "@backend/services/uploads.server";
 import * as sbStore from "@backend/services/supabase-store.server";
 import {
+  getActiveReservedOrderLines,
   getPricingLogisticsConfig,
   getPublicStockAvailability,
 } from "@backend/services/pricing-logistics.server";
+import { computeReservedQuantityForUnit } from "@backend/models/pricing";
 import {
   getBulkOrderWorkflowMapWithDb,
   notifyOrderStatusTransition,
@@ -2230,6 +2236,7 @@ export async function deleteAdminPackagingVariant(actor: StaffPrincipal, id: str
 
 export async function getAdminInventory() {
   if (isSupabaseConfigured()) return sbStore.sbGetAdminInventory();
+  const reservedLines = await getActiveReservedOrderLines();
   return withB2BDb(async (db) => {
     const [items, movements, business] = await Promise.all([
       db.all<{
@@ -2257,13 +2264,28 @@ export async function getAdminInventory() {
       }>("SELECT * FROM stock_movements ORDER BY created_at DESC LIMIT 100"),
       readSetting<BusinessProfile>(db, "business_profile", DEFAULT_BUSINESS_PROFILE),
     ]);
+    const appliedReservedByKey = new Map<string, number>();
     return {
-      items: items.map((i) => ({
-        ...i,
-        quantity: i.quantity_milliunits / 1000,
-        reorderLevel: i.reorder_level_milliunits / 1000,
-        isLowStock: i.reorder_level_milliunits > 0 && i.quantity_milliunits <= i.reorder_level_milliunits,
-      })),
+      items: items.map((i) => {
+        const quantity = i.quantity_milliunits / 1000;
+        let reservedQuantity = 0;
+        if (i.item_type === "product") {
+          const key = `${i.product_name.trim().toLowerCase()}::${i.unit.trim().toLowerCase()}`;
+          const already = appliedReservedByKey.get(key) ?? 0;
+          const totalReserved = computeReservedQuantityForUnit(reservedLines, i.product_name, i.unit);
+          reservedQuantity = Math.max(0, Math.round((totalReserved - already) * 1000) / 1000);
+          appliedReservedByKey.set(key, already + reservedQuantity);
+        }
+        const netAvailableQuantity = Math.max(0, Math.round((quantity - reservedQuantity) * 1000) / 1000);
+        return {
+          ...i,
+          quantity,
+          reservedQuantity,
+          netAvailableQuantity,
+          reorderLevel: i.reorder_level_milliunits / 1000,
+          isLowStock: i.reorder_level_milliunits > 0 && netAvailableQuantity * 1000 <= i.reorder_level_milliunits,
+        };
+      }),
       movements: movements.map((m) => ({ ...m, delta: m.delta_milliunits / 1000 })),
       workflowNote: business.inventoryWorkflowNote,
     };
@@ -2952,12 +2974,14 @@ export async function getAdminSettings() {
       readSetting<BusinessProfile>(db, "business_profile", DEFAULT_BUSINESS_PROFILE),
       readSetting<IntegrationsConfig>(db, "integrations", DEFAULT_INTEGRATIONS),
     ]);
+    const providers = getNotificationProviderStatus();
     return {
       business,
       integrations,
       envStatus: {
-        emailCredentialsPresent: Boolean(process.env["SMTP_WEBHOOK_URL"] && process.env["SMTP_API_KEY"]),
-        whatsappCredentialsPresent: Boolean(process.env["WHATSAPP_API_TOKEN"]),
+        emailCredentialsPresent: providers.email.configured,
+        whatsappCredentialsPresent: providers.whatsapp.configured,
+        smsCredentialsPresent: providers.sms.configured,
         supabaseConfigured: supabaseStatus.configured,
         supabaseStatus,
       },
@@ -2988,6 +3012,7 @@ export async function saveAdminSettings(
 
 export async function getAdminAuditLogs() {
   if (isSupabaseConfigured()) return sbStore.sbGetAdminAuditLogs();
+  const notificationLogs = await listRecentNotificationDeliveryLogs(100);
   return withB2BDb(async (db) => {
     const [auditLogs, loginHistory] = await Promise.all([
       db.all<{
@@ -3007,7 +3032,7 @@ export async function getAdminAuditLogs() {
         created_at: string;
       }>("SELECT * FROM login_history ORDER BY created_at DESC LIMIT 100"),
     ]);
-    return { auditLogs, loginHistory };
+    return { auditLogs, loginHistory, notificationLogs };
   });
 }
 

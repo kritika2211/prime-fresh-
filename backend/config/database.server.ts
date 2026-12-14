@@ -527,9 +527,11 @@ CREATE TABLE IF NOT EXISTS customer_notifications (
       'quotation_accepted',
       'changes_requested',
       'order_confirmed',
+      'payment_received',
       'processing_started',
       'order_dispatched',
-      'order_delivered'
+      'order_delivered',
+      'order_cancelled'
     )
   ),
   channel TEXT NOT NULL CHECK (channel IN ('whatsapp', 'sms', 'email')),

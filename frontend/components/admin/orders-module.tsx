@@ -28,7 +28,10 @@ import {
   updateAdminOrderFn,
   updateAdminOrderPricingFn,
 } from "@backend/routes/admin.routes";
-import { downloadProformaInvoicePdfFn } from "@backend/routes/factory-money.routes";
+import {
+  downloadOrderConfirmationPdfFn,
+  downloadProformaInvoicePdfFn,
+} from "@backend/routes/factory-money.routes";
 import { hasPermission } from "@backend/middlewares/rbac";
 import {
   ORDER_STATUSES,
@@ -1404,6 +1407,36 @@ export function OrdersModule({
                         className={adminBtnSecondary}
                       >
                         <FileDown className="h-3.5 w-3.5" /> Proforma PDF
+                      </button>
+                    )}
+
+                    {(o.status === "Confirmed" ||
+                      o.status === "Processing" ||
+                      o.status === "Ready for Dispatch" ||
+                      o.status === "Dispatched" ||
+                      o.status === "Delivered") && (
+                      <button
+                        type="button"
+                        disabled={busy}
+                        onClick={async () => {
+                          setBusy(true);
+                          const res = await downloadOrderConfirmationPdfFn({
+                            data: { orderId: o.id },
+                          });
+                          setBusy(false);
+                          if (res.ok) {
+                            downloadBase64File(
+                              res.data.base64,
+                              res.data.fileName,
+                              "application/pdf",
+                            );
+                          } else {
+                            setNotice({ type: "error", text: res.message });
+                          }
+                        }}
+                        className={adminBtnSecondary}
+                      >
+                        <FileDown className="h-3.5 w-3.5" /> Confirmation PDF
                       </button>
                     )}
 

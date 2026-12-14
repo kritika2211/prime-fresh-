@@ -65,7 +65,16 @@ export const staffSignIn = createServerFn({ method: "POST" })
   )
   .handler(async ({ data }) =>
     wrap(async () => {
-      const { authController } = await import("@backend/controllers/auth.controller");
+      const [{ authController }, { enforceRateLimit }] = await Promise.all([
+        import("@backend/controllers/auth.controller"),
+        import("@backend/middlewares/rate-limit.server"),
+      ]);
+      enforceRateLimit({
+        scope: "staff_sign_in",
+        maxRequests: 10,
+        windowMs: 15 * 60_000,
+        message: "Too many sign-in attempts. Please wait 15 minutes and try again.",
+      });
       return authController.signIn(data);
     }),
   );
@@ -74,7 +83,16 @@ export const ownerKeySignIn = createServerFn({ method: "POST" })
   .validator(z.object({ key: z.string().min(1).max(512) }))
   .handler(async ({ data }) =>
     wrap(async () => {
-      const { authController } = await import("@backend/controllers/auth.controller");
+      const [{ authController }, { enforceRateLimit }] = await Promise.all([
+        import("@backend/controllers/auth.controller"),
+        import("@backend/middlewares/rate-limit.server"),
+      ]);
+      enforceRateLimit({
+        scope: "owner_key_sign_in",
+        maxRequests: 8,
+        windowMs: 15 * 60_000,
+        message: "Too many sign-in attempts. Please wait 15 minutes and try again.",
+      });
       return authController.ownerKeySignIn(data.key);
     }),
   );

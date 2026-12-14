@@ -330,6 +330,11 @@ export function buildNotificationCopy(params: {
         subject: `Order Confirmed — ${ref} | Prime Fresh Oil Mills`,
         body: `Dear ${params.businessName}, your order ${ref}${totalStr} is now Confirmed. Our mill team will proceed with scheduling and keep you updated on dispatch.`,
       };
+    case "payment_received":
+      return {
+        subject: `Payment Received — ${ref} | Prime Fresh Oil Mills`,
+        body: `Dear ${params.businessName}, we have recorded your payment${totalStr} for order ${ref}. Thank you for your prompt settlement.${noteSuffix}`,
+      };
     case "processing_started":
       return {
         subject: `Order Processing Started — ${ref} | Prime Fresh Oil Mills`,
@@ -344,6 +349,11 @@ export function buildNotificationCopy(params: {
       return {
         subject: `Order Delivered — ${ref} | Prime Fresh Oil Mills`,
         body: `Dear ${params.businessName}, your order ${ref} has been marked Delivered. Thank you for doing business with Prime Fresh Oil Mills.`,
+      };
+    case "order_cancelled":
+      return {
+        subject: `Order Cancelled — ${ref} | Prime Fresh Oil Mills`,
+        body: `Dear ${params.businessName}, order ${ref} has been marked Cancelled.${noteSuffix} Please contact Prime Fresh Oil Mills if you would like to place a revised order.`,
       };
   }
 }
@@ -368,9 +378,11 @@ async function persistNotificationLog(
       created_at: record.createdAt,
     });
     if (!error) return;
-    if (isMigration006MissingError(error.message) && record.orderId) {
+    // Gracefully fall back to workflow blob if table missing or CHECK constraint predates new events
+    try {
       const blob = await readSbWorkflowFallback();
-      const list = blob.notifications[record.orderId] ?? [];
+      const bucketKey = record.orderId || "__global__";
+      const list = blob.notifications[bucketKey] ?? [];
       list.unshift({
         id: record.id,
         orderId: record.orderId,
@@ -384,33 +396,112 @@ async function persistNotificationLog(
         errorMessage: record.errorMessage,
         createdAt: record.createdAt,
       });
-      blob.notifications[record.orderId] = list.slice(0, 60);
+      blob.notifications[bucketKey] = list.slice(0, 80);
       await writeSbWorkflowFallback(blob);
+    } catch {
+      // Never block business flow on notification log fallback
     }
     return;
   }
 
-  await withB2BDb(async (db) => {
-    await db.run(
-      `INSERT INTO customer_notifications (
-        id, order_id, customer_id, event_type, channel, recipient, subject, body,
-        status, provider_name, error_message, created_at
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-      [
-        record.id,
-        record.orderId,
-        record.customerId,
-        record.eventType,
-        record.channel,
-        record.recipient,
-        record.subject,
-        record.body,
-        record.status,
-        record.providerName,
-        record.errorMessage,
-        record.createdAt,
-      ],
+  try {
+    await withB2BDb(async (db) => {
+      await db.run(
+        `INSERT INTO customer_notifications (
+          id, order_id, customer_id, event_type, channel, recipient, subject, body,
+          status, provider_name, error_message, created_at
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        [
+          record.id,
+          record.orderId,
+          record.customerId,
+          record.eventType,
+          record.channel,
+          record.recipient,
+          record.subject,
+          record.body,
+          record.status,
+          record.providerName,
+          record.errorMessage,
+          record.createdAt,
+        ],
+      );
+    });
+  } catch {
+    // Non-fatal if an older local SQLite table CHECK constraint rejects an extended event
+  }
+}
+
+export async function listRecentNotificationDeliveryLogs(
+  limit = 100,
+): Promise<CustomerNotificationRecord[]> {
+  if (isSupabaseConfigured()) {
+    const sb = getSupabaseAdmin();
+    const [tableRes, fallbackBlob] = await Promise.all([
+      sb
+        .from("customer_notifications")
+        .select("*")
+        .order("created_at", { ascending: false })
+        .limit(limit),
+      readSbWorkflowFallback().catch(() => ({
+        revisions: {},
+        messages: {},
+        notifications: {} as Record<string, CustomerNotificationRecord[]>,
+        orderMeta: {},
+      })),
+    ]);
+
+    const fromTable: CustomerNotificationRecord[] = (
+      (tableRes.data ?? []) as Record<string, unknown>[]
+    ).map((r) => ({
+      id: String(r["id"]),
+      orderId: (r["order_id"] as string | null) ?? null,
+      eventType: String(r["event_type"]) as CustomerNotificationEvent,
+      channel: String(r["channel"]) as NotificationChannel,
+      recipient: String(r["recipient"] ?? ""),
+      subject: String(r["subject"] ?? ""),
+      body: String(r["body"] ?? ""),
+      status: String(r["status"]) as "sent" | "skipped_not_configured" | "failed",
+      providerName: String(r["provider_name"] ?? ""),
+      errorMessage: String(r["error_message"] ?? ""),
+      createdAt: String(r["created_at"] ?? ""),
+    }));
+
+    const seen = new Set(fromTable.map((x) => x.id));
+    const fromFallback: CustomerNotificationRecord[] = [];
+    for (const list of Object.values(fallbackBlob.notifications ?? {})) {
+      if (!Array.isArray(list)) continue;
+      for (const item of list) {
+        if (item && typeof item.id === "string" && !seen.has(item.id)) {
+          seen.add(item.id);
+          fromFallback.push(item);
+        }
+      }
+    }
+
+    return [...fromTable, ...fromFallback]
+      .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
+      .slice(0, limit);
+  }
+
+  return withB2BDb(async (db) => {
+    const rows = await db.all<Record<string, unknown>>(
+      "SELECT * FROM customer_notifications ORDER BY created_at DESC LIMIT ?",
+      [limit],
     );
+    return rows.map((r) => ({
+      id: String(r["id"]),
+      orderId: (r["order_id"] as string | null) ?? null,
+      eventType: String(r["event_type"]) as CustomerNotificationEvent,
+      channel: String(r["channel"]) as NotificationChannel,
+      recipient: String(r["recipient"] ?? ""),
+      subject: String(r["subject"] ?? ""),
+      body: String(r["body"] ?? ""),
+      status: String(r["status"]) as "sent" | "skipped_not_configured" | "failed",
+      providerName: String(r["provider_name"] ?? ""),
+      errorMessage: String(r["error_message"] ?? ""),
+      createdAt: String(r["created_at"] ?? ""),
+    }));
   });
 }
 

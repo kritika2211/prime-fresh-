@@ -38,7 +38,16 @@ export const customerSignUpFn = createServerFn({ method: "POST" })
   .validator(customerSignUpSchema)
   .handler(async ({ data }) =>
     wrap(async () => {
-      const { customerController } = await import("@backend/controllers/customer.controller");
+      const [{ customerController }, { enforceRateLimit }] = await Promise.all([
+        import("@backend/controllers/customer.controller"),
+        import("@backend/middlewares/rate-limit.server"),
+      ]);
+      enforceRateLimit({
+        scope: "customer_sign_up",
+        maxRequests: 8,
+        windowMs: 15 * 60_000,
+        message: "Too many account registrations from this device. Please wait a few minutes and try again.",
+      });
       return customerController.signUp(data);
     }),
   );
@@ -47,7 +56,16 @@ export const customerSignInFn = createServerFn({ method: "POST" })
   .validator(customerSignInSchema)
   .handler(async ({ data }) =>
     wrap(async () => {
-      const { customerController } = await import("@backend/controllers/customer.controller");
+      const [{ customerController }, { enforceRateLimit }] = await Promise.all([
+        import("@backend/controllers/customer.controller"),
+        import("@backend/middlewares/rate-limit.server"),
+      ]);
+      enforceRateLimit({
+        scope: "customer_sign_in",
+        maxRequests: 12,
+        windowMs: 15 * 60_000,
+        message: "Too many sign-in attempts. Please wait 15 minutes and try again.",
+      });
       return customerController.signIn(data);
     }),
   );
@@ -278,5 +296,14 @@ export const addGuestOrderMessageFn = createServerFn({ method: "POST" })
     wrap(async () => {
       const { customerController } = await import("@backend/controllers/customer.controller");
       return customerController.addGuestOrderMessage(data);
+    }),
+  );
+
+export const downloadGuestOrderPdfFn = createServerFn({ method: "POST" })
+  .validator(z.object({ orderId: z.string().uuid() }))
+  .handler(async ({ data }) =>
+    wrap(async () => {
+      const { customerController } = await import("@backend/controllers/customer.controller");
+      return customerController.downloadGuestOrderPdf(data.orderId);
     }),
   );

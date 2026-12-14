@@ -4,6 +4,7 @@ import {
   ArrowLeft,
   CheckCircle2,
   Clock,
+  Download,
   FileText,
   KeyRound,
   Link2,
@@ -19,12 +20,13 @@ import {
 } from "lucide-react";
 import { BUSINESS } from "@backend/utils/business";
 import { formatDateIN, formatINR } from "@backend/models/types";
-import type { TrackedOrderRecord } from "@backend/services/order-workflow.server";
+import type { PublicPaymentGuide, TrackedOrderRecord } from "@backend/services/order-workflow.server";
 import {
   addGuestOrderMessageFn,
   clearGuestTrackingSessionFn,
   customerSignInFn,
   customerSignUpFn,
+  downloadGuestOrderPdfFn,
   getCustomerAuthStateFn,
   getGuestTrackedOrdersFn,
   linkCurrentGuestSessionFn,
@@ -89,6 +91,8 @@ export function TrackOrderPage() {
   const [verified, setVerified] = useState(false);
   const [phoneMasked, setPhoneMasked] = useState("");
   const [orders, setOrders] = useState<TrackedOrderRecord[]>([]);
+  const [paymentGuide, setPaymentGuide] = useState<PublicPaymentGuide | undefined>(undefined);
+  const [downloadingPdfId, setDownloadingPdfId] = useState<string | null>(null);
   const [selectedOrderId, setSelectedOrderId] = useState<string | null>(null);
 
   const [busy, setBusy] = useState(false);
@@ -127,6 +131,7 @@ export function TrackOrderPage() {
       setVerified(true);
       setPhoneMasked(res.data.phoneMasked);
       setOrders(res.data.orders);
+      setPaymentGuide(res.data.paymentGuide);
       if (res.data.orders.length > 0) {
         const refToFocus = focusRef?.trim().toLowerCase();
         const found = refToFocus
@@ -266,6 +271,34 @@ export function TrackOrderPage() {
       setError("Could not submit your response. Please retry.");
     } finally {
       setRespondingId(null);
+    }
+  }
+
+  async function handleDownloadOrderPdf(orderId: string) {
+    setError("");
+    setDownloadingPdfId(orderId);
+    try {
+      const res = await downloadGuestOrderPdfFn({ data: { orderId } });
+      if (!res.ok) {
+        setError(res.message);
+        return;
+      }
+      const binary = atob(res.data.base64);
+      const bytes = new Uint8Array(binary.length);
+      for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
+      const blob = new Blob([bytes], { type: "application/pdf" });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = res.data.fileName;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      URL.revokeObjectURL(url);
+    } catch {
+      setError("Could not download PDF document. Please retry.");
+    } finally {
+      setDownloadingPdfId(null);
     }
   }
 
@@ -881,15 +914,41 @@ export function TrackOrderPage() {
                             {selectedOrder.businessName} ({selectedOrder.contactPerson})
                           </p>
                         </div>
-                        <div className="text-right">
-                          <p className="text-[11px] uppercase tracking-wider text-muted-foreground">
-                            {selectedOrder.pricingConfirmed ? "Quoted Total" : "Pricing"}
-                          </p>
-                          <p className="text-lg font-semibold text-foreground">
-                            {selectedOrder.pricingConfirmed && selectedOrder.totalPaise > 0
-                              ? formatINR(selectedOrder.totalPaise)
-                              : "Awaiting Mill Quotation"}
-                          </p>
+                        <div className="text-right space-y-1.5">
+                          <div>
+                            <p className="text-[11px] uppercase tracking-wider text-muted-foreground">
+                              {selectedOrder.pricingConfirmed ? "Quoted Total" : "Pricing"}
+                            </p>
+                            <p className="text-lg font-semibold text-foreground">
+                              {selectedOrder.pricingConfirmed && selectedOrder.totalPaise > 0
+                                ? formatINR(selectedOrder.totalPaise)
+                                : "Awaiting Mill Quotation"}
+                            </p>
+                          </div>
+                          {(selectedOrder.revisions.length > 0 ||
+                            selectedOrder.status === "Confirmed" ||
+                            selectedOrder.status === "Processing" ||
+                            selectedOrder.status === "Ready for Dispatch" ||
+                            selectedOrder.status === "Dispatched" ||
+                            selectedOrder.status === "Delivered") && (
+                            <button
+                              type="button"
+                              disabled={downloadingPdfId === selectedOrder.id}
+                              onClick={() => void handleDownloadOrderPdf(selectedOrder.id)}
+                              className="inline-flex items-center gap-1.5 rounded-lg border border-primary/45 bg-primary/10 px-3 py-1.5 text-xs font-medium text-primary hover:bg-primary/20 disabled:opacity-50 cursor-pointer"
+                            >
+                              <Download className="h-3.5 w-3.5" />
+                              {downloadingPdfId === selectedOrder.id
+                                ? "Preparing PDF…"
+                                : selectedOrder.status === "Confirmed" ||
+                                    selectedOrder.status === "Processing" ||
+                                    selectedOrder.status === "Ready for Dispatch" ||
+                                    selectedOrder.status === "Dispatched" ||
+                                    selectedOrder.status === "Delivered"
+                                  ? "Order Confirmation PDF"
+                                  : "Download Quotation PDF"}
+                            </button>
+                          )}
                         </div>
                       </div>
 
@@ -1291,6 +1350,62 @@ export function TrackOrderPage() {
                           ))}
                         </div>
                       )}
+
+                      {/* Payment Methods, Handling & Transit Support Guide */}
+                      <div className="grid gap-3 sm:grid-cols-2 text-xs">
+                        <div className="rounded-xl border border-border bg-background/50 p-3.5 space-y-1.5">
+                          <p className="text-[10px] font-semibold uppercase tracking-wider text-primary">
+                            Approved Payment Methods
+                          </p>
+                          <p className="text-muted-foreground leading-relaxed">
+                            Payments are settled via{" "}
+                            <strong className="text-foreground">NEFT / RTGS / Bank Transfer / UPI</strong>{" "}
+                            as per your confirmed quotation or proforma invoice. No online payment is
+                            charged before quotation approval.
+                          </p>
+                          {paymentGuide &&
+                          (paymentGuide.bankAccountNumber || paymentGuide.upiId) ? (
+                            <div className="rounded-lg border border-border/80 bg-card px-2.5 py-2 text-[11px] text-foreground space-y-0.5">
+                              {paymentGuide.bankAccountName && (
+                                <p>A/c Name: {paymentGuide.bankAccountName}</p>
+                              )}
+                              {paymentGuide.bankName && <p>Bank: {paymentGuide.bankName}</p>}
+                              {paymentGuide.bankAccountNumber && (
+                                <p className="font-mono">
+                                  A/c No.: {paymentGuide.bankAccountNumber}
+                                  {paymentGuide.bankIfsc ? ` · IFSC: ${paymentGuide.bankIfsc}` : ""}
+                                </p>
+                              )}
+                              {paymentGuide.upiId && <p>UPI ID: {paymentGuide.upiId}</p>}
+                            </div>
+                          ) : (
+                            <p className="text-[11px] text-muted-foreground">
+                              Bank/UPI settlement details are confirmed on your issued quotation and
+                              proforma invoice.
+                            </p>
+                          )}
+                        </div>
+                        <div className="rounded-xl border border-border bg-background/50 p-3.5 space-y-1.5">
+                          <p className="text-[10px] font-semibold uppercase tracking-wider text-primary">
+                            Storage Care &amp; Transit Claims
+                          </p>
+                          <p className="text-muted-foreground leading-relaxed">
+                            <strong className="text-foreground">Storage:</strong> Keep sealed edible
+                            oil tins/drums and raw seed bags in a cool, dry place away from direct
+                            sunlight and moisture.
+                          </p>
+                          <p className="text-muted-foreground leading-relaxed">
+                            <strong className="text-foreground">Damage / Shortage Claims:</strong>{" "}
+                            Inspect seals upon unloading and report transit damage or shortage within{" "}
+                            <strong className="text-foreground">48 hours</strong> via Order Messages
+                            below or on{" "}
+                            <a href={BUSINESS.phoneHref} className="text-primary hover:underline">
+                              {BUSINESS.phone}
+                            </a>{" "}
+                            with your LR copy and photos.
+                          </p>
+                        </div>
+                      </div>
 
                       {/* Messages / Notes with Mill Desk */}
                       <div className="rounded-xl border border-border bg-background/60 p-4 space-y-3">

@@ -65,4 +65,5 @@ export const customerController = {
   respondGuestOrderQuotation: (input: RespondOrderQuotationInput) =>
     workflow.respondToGuestOrderQuotation(input),
   addGuestOrderMessage: (input: OrderMessageInput) => workflow.addGuestOrderMessage(input),
+  downloadGuestOrderPdf: (orderId: string) => workflow.downloadGuestOrderPdf(orderId),
 };

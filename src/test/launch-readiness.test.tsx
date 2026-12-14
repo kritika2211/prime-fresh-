@@ -11,7 +11,11 @@ import {
   _resetRateLimiterForTests,
   enforceRateLimit,
 } from "@backend/middlewares/rate-limit.server";
-import { dispatchAdminNewActivityAlert } from "@backend/services/notifications.server";
+import {
+  buildNotificationCopy,
+  dispatchAdminNewActivityAlert,
+} from "@backend/services/notifications.server";
+import { computeReservedQuantityForUnit } from "@backend/models/pricing";
 import { PolicyPage } from "@frontend/pages/PolicyPage";
 
 describe("Launch Readiness — PDFs, Rate Limiting, and Legal Policy Pages", () => {
@@ -189,6 +193,47 @@ describe("Launch Readiness — PDFs, Rate Limiting, and Legal Policy Pages", () 
     expect(catalogueText).toContain("Yellow Mustard Oil");
     expect(catalogueText).toContain("Black Sesame Seeds");
     expect(catalogueText).toContain("08ABKFP4312R1ZN");
+
+    const confirmPdf = generateQuotationPdfBytes({
+      documentKind: "confirmation",
+      quotationNumber: "PF-ORD-2026-0001",
+      issueDate: "14 Dec 2026",
+      validityDate: "21 Dec 2026",
+      status: "Confirmed",
+      business: DEFAULT_BUSINESS_PROFILE,
+      customer: {
+        businessName: "Jaipur Agro Foods",
+        contactPerson: "Rajesh Sharma",
+        email: "rajesh@jaipuragro.in",
+        phone: "9876543210",
+        gstin: "08ABCDE1234F1Z5",
+        billingAddress: "Sitapura, Jaipur",
+      },
+      items: [
+        {
+          productName: "Yellow Mustard Oil",
+          packaging: "15 Litre Tin",
+          quantity: 150,
+          unit: "litres",
+          unitPricePaise: 24000,
+          gstRateBps: 500,
+          lineSubtotalPaise: 3600000,
+          lineTaxPaise: 180000,
+          lineTotalPaise: 3780000,
+        },
+      ],
+      subtotalPaise: 3600000,
+      discountPaise: 0,
+      taxPaise: 180000,
+      freightPaise: 0,
+      totalPaise: 3780000,
+      paymentTerms: "50% advance, 50% before dispatch",
+      notes: "Confirmed via /track",
+    });
+    const confirmText = new TextDecoder().decode(confirmPdf);
+    expect(confirmText.startsWith("%PDF-1.4")).toBe(true);
+    expect(confirmText).toContain("CONFIRMATION DETAILS");
+    expect(confirmText).toContain("PF-ORD-2026-0001");
   });
 
   it("enforces sliding-window rate limits cleanly on public endpoints", () => {
@@ -237,5 +282,39 @@ describe("Launch Readiness — PDFs, Rate Limiting, and Legal Policy Pages", () 
     expect(res.deliveredAny).toBe(false);
     expect(res.emailDelivered).toBe(false);
     expect(res.whatsappDelivered).toBe(false);
+  });
+
+  it("computes reserved stock strictly within compatible units without mixing litres and kg", () => {
+    const reservedLines = [
+      { productName: "Yellow Mustard Oil", quantity: 150, unit: "litres" },
+      { productName: "Yellow Mustard Oil", quantity: 200, unit: "kg" }, // incompatible unit — must NOT mix
+      { productName: "Yellow Mustard Seeds", quantity: 1.5, unit: "tonnes" },
+      { productName: "Yellow Mustard Seeds", quantity: 250, unit: "kg" },
+    ];
+    expect(computeReservedQuantityForUnit(reservedLines, "Yellow Mustard Oil", "litres")).toBe(150);
+    expect(computeReservedQuantityForUnit(reservedLines, "Yellow Mustard Seeds", "kg")).toBe(1750);
+    expect(computeReservedQuantityForUnit(reservedLines, "Groundnut Oil", "litres")).toBe(0);
+  });
+
+  it("formats customer notification copy for payment confirmation and cancellation events", () => {
+    const payCopy = buildNotificationCopy({
+      eventType: "payment_received",
+      orderNumber: "PF-ORD-2026-0010",
+      businessName: "Jaipur Agro Foods",
+      totalPaise: 2500000,
+      note: "NEFT/RTGS · Ref: UTR123",
+    });
+    expect(payCopy.subject).toContain("Payment Received");
+    expect(payCopy.body).toContain("PF-ORD-2026-0010");
+    expect(payCopy.body).toContain("UTR123");
+
+    const cancelCopy = buildNotificationCopy({
+      eventType: "order_cancelled",
+      orderNumber: "PF-ORD-2026-0010",
+      businessName: "Jaipur Agro Foods",
+      note: "Buyer requested cancellation",
+    });
+    expect(cancelCopy.subject).toContain("Order Cancelled");
+    expect(cancelCopy.body).toContain("Buyer requested cancellation");
   });
 });

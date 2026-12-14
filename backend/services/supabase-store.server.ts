@@ -7,12 +7,18 @@ import {
 import { getSupabaseAdmin, verifySupabaseConnection } from "@backend/config/supabase.server";
 import { sbRecordAuditLog } from "@backend/services/supabase-auth.server";
 import { generateQuotationPdfBytes } from "@backend/services/pdf.server";
-import { dispatchAdminNewActivityAlert } from "@backend/services/notifications.server";
+import {
+  dispatchAdminNewActivityAlert,
+  getNotificationProviderStatus,
+  listRecentNotificationDeliveryLogs,
+} from "@backend/services/notifications.server";
 import { sbRemoveStorageObject } from "@backend/services/supabase-uploads.server";
 import {
+  getActiveReservedOrderLines,
   getPricingLogisticsConfig,
   getPublicStockAvailability,
 } from "@backend/services/pricing-logistics.server";
+import { computeReservedQuantityForUnit } from "@backend/models/pricing";
 import {
   getBulkOrderWorkflowMap,
   notifyOrderStatusTransition,
@@ -2019,30 +2025,48 @@ export async function sbDeleteAdminPackagingVariant(actor: StaffPrincipal, id: s
 
 export async function sbGetAdminInventory() {
   const sb = getSupabaseAdmin();
-  const [invRes, movRes, business] = await Promise.all([
+  const [invRes, movRes, business, reservedLines] = await Promise.all([
     sb.from("inventory").select("*").order("warehouse").order("product_name"),
     sb.from("stock_movements").select("*").order("created_at", { ascending: false }).limit(100),
     readSetting<BusinessProfile>("business_profile", DEFAULT_BUSINESS_PROFILE),
+    getActiveReservedOrderLines(),
   ]);
+
+  const appliedReservedByKey = new Map<string, number>();
 
   return {
     items: ((invRes.data ?? []) as Record<string, unknown>[]).map((i) => {
       const qtyMilli = Number(i["quantity_milliunits"] ?? 0);
       const reorderMilli = Number(i["reorder_level_milliunits"] ?? 0);
+      const quantity = qtyMilli / 1000;
+      const productName = String(i["product_name"]);
+      const itemType = i["item_type"] as "product" | "packaging";
+      const unit = String(i["unit"]);
+      let reservedQuantity = 0;
+      if (itemType === "product") {
+        const key = `${productName.trim().toLowerCase()}::${unit.trim().toLowerCase()}`;
+        const already = appliedReservedByKey.get(key) ?? 0;
+        const totalReserved = computeReservedQuantityForUnit(reservedLines, productName, unit);
+        reservedQuantity = Math.max(0, Math.round((totalReserved - already) * 1000) / 1000);
+        appliedReservedByKey.set(key, already + reservedQuantity);
+      }
+      const netAvailableQuantity = Math.max(0, Math.round((quantity - reservedQuantity) * 1000) / 1000);
       return {
         id: String(i["id"]),
         warehouse: String(i["warehouse"]),
         product_id: (i["product_id"] as string | null) ?? null,
-        product_name: String(i["product_name"]),
-        item_type: i["item_type"] as "product" | "packaging",
-        unit: String(i["unit"]),
+        product_name: productName,
+        item_type: itemType,
+        unit,
         quantity_milliunits: qtyMilli,
         reorder_level_milliunits: reorderMilli,
         notes: String(i["notes"] ?? ""),
         updated_at: String(i["updated_at"]),
-        quantity: qtyMilli / 1000,
+        quantity,
+        reservedQuantity,
+        netAvailableQuantity,
         reorderLevel: reorderMilli / 1000,
-        isLowStock: reorderMilli > 0 && qtyMilli <= reorderMilli,
+        isLowStock: reorderMilli > 0 && netAvailableQuantity * 1000 <= reorderMilli,
       };
     }),
     movements: ((movRes.data ?? []) as Record<string, unknown>[]).map((m) => ({
@@ -2762,12 +2786,14 @@ export async function sbGetAdminSettings() {
     readSetting<IntegrationsConfig>("integrations", DEFAULT_INTEGRATIONS),
     verifySupabaseConnection(),
   ]);
+  const providers = getNotificationProviderStatus();
   return {
     business,
     integrations,
     envStatus: {
-      emailCredentialsPresent: Boolean(process.env["SMTP_WEBHOOK_URL"] && process.env["SMTP_API_KEY"]),
-      whatsappCredentialsPresent: Boolean(process.env["WHATSAPP_API_TOKEN"]),
+      emailCredentialsPresent: providers.email.configured,
+      whatsappCredentialsPresent: providers.whatsapp.configured,
+      smsCredentialsPresent: providers.sms.configured,
       supabaseConfigured: supabaseStatus.configured,
       supabaseStatus,
     },
@@ -2799,9 +2825,10 @@ export async function sbSaveAdminSettings(
 
 export async function sbGetAdminAuditLogs() {
   const sb = getSupabaseAdmin();
-  const [auditRes, loginRes] = await Promise.all([
+  const [auditRes, loginRes, notificationLogs] = await Promise.all([
     sb.from("audit_logs").select("*").order("created_at", { ascending: false }).limit(200),
     sb.from("login_history").select("*").order("created_at", { ascending: false }).limit(100),
+    listRecentNotificationDeliveryLogs(100),
   ]);
   return {
     auditLogs: ((auditRes.data ?? []) as Record<string, unknown>[]).map((a) => ({
@@ -2820,6 +2847,7 @@ export async function sbGetAdminAuditLogs() {
       reason: String(l["reason"] ?? ""),
       created_at: String(l["created_at"]),
     })),
+    notificationLogs,
   };
 }
 

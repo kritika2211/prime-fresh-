@@ -5,12 +5,14 @@ import { sbRecordAuditLog } from "@backend/services/supabase-auth.server";
 import {
   DEFAULT_PRICING_LOGISTICS,
   calculateOrderEstimate,
+  computeReservedQuantityForUnit,
   pricingLogisticsConfigSchema,
   type DeliveryLocationInput,
   type OrderPricingEstimate,
   type PricingLineInput,
   type PricingLogisticsConfig,
   type PublicStockSnapshot,
+  type ReservedOrderLine,
 } from "@backend/models/pricing";
 import type { BulkOrderItemInput, ProductFamily, StaffPrincipal } from "@backend/models/types";
 
@@ -174,33 +176,112 @@ export async function savePricingLogisticsConfig(
   });
 }
 
+const RESERVED_ORDER_STATUSES = ["Confirmed", "Processing", "Ready for Dispatch"] as const;
+
 /**
- * Returns minimal public stock quantities (product name + available quantity + unit)
- * solely for stock-aware delivery timeline evaluation. Does not leak internal notes/warehouses.
+ * Loads order line items belonging to Confirmed / Processing / Ready for Dispatch orders
+ * whose stock has NOT yet been deducted via a dispatch stock movement.
+ */
+export async function getActiveReservedOrderLines(): Promise<ReservedOrderLine[]> {
+  if (isSupabaseConfigured()) {
+    const sb = getSupabaseAdmin();
+    const [{ data: activeOrders }, { data: deductedMovements }] = await Promise.all([
+      sb
+        .from("orders")
+        .select("id, order_number")
+        .in("status", [...RESERVED_ORDER_STATUSES]),
+      sb.from("stock_movements").select("reference").eq("movement_type", "dispatch"),
+    ]);
+    const deductedRefs = new Set(
+      ((deductedMovements ?? []) as { reference?: string }[])
+        .map((m) => String(m.reference ?? "").trim())
+        .filter(Boolean),
+    );
+    const undeductedOrderIds = ((activeOrders ?? []) as { id: string; order_number: string }[])
+      .filter((o) => !deductedRefs.has(String(o.order_number ?? "").trim()))
+      .map((o) => String(o.id));
+    if (undeductedOrderIds.length === 0) return [];
+    const { data: items } = await sb
+      .from("order_items")
+      .select("product_name, quantity, unit")
+      .in("order_id", undeductedOrderIds);
+    return ((items ?? []) as Record<string, unknown>[]).map((i) => ({
+      productName: String(i["product_name"] ?? ""),
+      quantity: Number(i["quantity"] ?? 0),
+      unit: String(i["unit"] ?? ""),
+    }));
+  }
+
+  return withB2BDb(async (db) => {
+    const rows = await db.all<{ product_name: string; quantity: number; unit: string }>(
+      `SELECT oi.product_name, oi.quantity, oi.unit
+       FROM order_items oi
+       JOIN orders o ON o.id = oi.order_id
+       WHERE o.status IN ('Confirmed', 'Processing', 'Ready for Dispatch')
+         AND NOT EXISTS (
+           SELECT 1 FROM stock_movements sm
+           WHERE sm.movement_type = 'dispatch' AND sm.reference = o.order_number
+         )`,
+    );
+    return rows.map((r) => ({
+      productName: r.product_name,
+      quantity: Number(r.quantity ?? 0),
+      unit: r.unit,
+    }));
+  });
+}
+
+/**
+ * Returns minimal public net-available stock quantities (on-hand minus reserved on confirmed
+ * undelivered orders) solely for stock-aware delivery timeline evaluation.
  */
 export async function getPublicStockAvailability(): Promise<PublicStockSnapshot[]> {
+  const reservedLines = await getActiveReservedOrderLines();
+  const applyReservations = (
+    rawRows: { productName: string; quantity: number; unit: string }[],
+  ): PublicStockSnapshot[] => {
+    const deductedByProductUnit = new Map<string, number>();
+    return rawRows.map((row) => {
+      const key = `${row.productName.trim().toLowerCase()}::${row.unit.trim().toLowerCase()}`;
+      const alreadyApplied = deductedByProductUnit.get(key) ?? 0;
+      const totalReserved = computeReservedQuantityForUnit(reservedLines, row.productName, row.unit);
+      const remainingToReserve = Math.max(0, totalReserved - alreadyApplied);
+      const takenHere = Math.min(row.quantity, remainingToReserve);
+      deductedByProductUnit.set(key, alreadyApplied + takenHere);
+      return {
+        productName: row.productName,
+        quantity: Math.max(0, Math.round((row.quantity - takenHere) * 1000) / 1000),
+        unit: row.unit,
+      };
+    });
+  };
+
   if (isSupabaseConfigured()) {
     const sb = getSupabaseAdmin();
     const { data } = await sb
       .from("inventory")
       .select("product_name, quantity_milliunits, unit")
       .eq("item_type", "product");
-    return ((data ?? []) as Record<string, unknown>[]).map((row) => ({
-      productName: String(row["product_name"] ?? ""),
-      quantity: Math.max(0, Number(row["quantity_milliunits"] ?? 0) / 1000),
-      unit: String(row["unit"] ?? ""),
-    }));
+    return applyReservations(
+      ((data ?? []) as Record<string, unknown>[]).map((row) => ({
+        productName: String(row["product_name"] ?? ""),
+        quantity: Math.max(0, Number(row["quantity_milliunits"] ?? 0) / 1000),
+        unit: String(row["unit"] ?? ""),
+      })),
+    );
   }
 
   return withB2BDb(async (db) => {
     const rows = await db.all<{ product_name: string; quantity_milliunits: number; unit: string }>(
       "SELECT product_name, quantity_milliunits, unit FROM inventory WHERE item_type = 'product'",
     );
-    return rows.map((r) => ({
-      productName: r.product_name,
-      quantity: Math.max(0, Number(r.quantity_milliunits ?? 0) / 1000),
-      unit: r.unit,
-    }));
+    return applyReservations(
+      rows.map((r) => ({
+        productName: r.product_name,
+        quantity: Math.max(0, Number(r.quantity_milliunits ?? 0) / 1000),
+        unit: r.unit,
+      })),
+    );
   });
 }
 

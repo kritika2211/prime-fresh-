@@ -1,5 +1,5 @@
 import { useEffect, useState, type FormEvent } from "react";
-import { Archive, Edit3, Eye, EyeOff, Plus, RotateCcw, Sparkles, Trash2 } from "lucide-react";
+import { Archive, Edit3, Eye, EyeOff, Plus, RotateCcw, Sparkles, Trash2, Upload } from "lucide-react";
 import {
   deleteAdminCategoryFn,
   deleteAdminPackagingFn,
@@ -8,6 +8,7 @@ import {
   saveAdminPackagingFn,
   saveAdminProductFn,
   toggleAdminProductFn,
+  uploadMediaFileFn,
 } from "@backend/routes/admin.routes";
 import { hasPermission } from "@backend/middlewares/rbac";
 import type { ProductDetail, StaffPrincipal } from "@backend/models/types";
@@ -19,6 +20,7 @@ import {
   adminBtnPrimary,
   adminBtnSecondary,
   adminInput,
+  readFileAsBase64,
 } from "./admin-ui";
 
 type CatalogData = Extract<Awaited<ReturnType<typeof fetchAdminCatalog>>, { ok: true }>["data"];
@@ -36,6 +38,8 @@ export function ProductsModule({
   const [notice, setNotice] = useState<{ type: "success" | "error"; text: string } | null>(null);
 
   const [editingProduct, setEditingProduct] = useState<ProductDetail | "new" | null>(null);
+  const [mainImageUrl, setMainImageUrl] = useState("");
+  const [uploadingImage, setUploadingImage] = useState(false);
   const [specs, setSpecs] = useState<{ specKey: string; specValue: string; unit: string }[]>([]);
   const [packs, setPacks] = useState<
     { name: string; packSize: string; unit: string; material: string; notes: string }[]
@@ -62,10 +66,12 @@ export function ProductsModule({
   function openProductEditor(p: ProductDetail | "new") {
     setEditingProduct(p);
     if (p === "new") {
+      setMainImageUrl("");
       setSpecs([]);
       setPacks([]);
       setGallery([]);
     } else {
+      setMainImageUrl(p.main_image_url ?? "");
       setSpecs(p.specifications.map((s) => ({ specKey: s.spec_key, specValue: s.spec_value, unit: s.unit })));
       setPacks(
         p.packaging.map((pk) => ({
@@ -97,7 +103,7 @@ export function ProductsModule({
         categoryId: String(fd.get("categoryId") ?? ""),
         shortDescription: String(fd.get("shortDescription") ?? ""),
         description: String(fd.get("description") ?? ""),
-        mainImageUrl: String(fd.get("mainImageUrl") ?? ""),
+        mainImageUrl: mainImageUrl.trim(),
         moq: String(fd.get("moq") ?? ""),
         applications,
         datasheetUrl: String(fd.get("datasheetUrl") ?? ""),
@@ -392,10 +398,71 @@ export function ProductsModule({
               Full B2B Description
               <textarea name="description" rows={4} defaultValue={p?.description ?? ""} className={`${adminInput} mt-1`} />
             </label>
-            <label className="text-xs font-medium">
-              Main Image URL (e.g. /images/sesame-seeds.jpg or /uploads/…)
-              <input name="mainImageUrl" defaultValue={p?.main_image_url ?? ""} className={`${adminInput} mt-1`} />
-            </label>
+            <div className="text-xs font-medium space-y-2">
+              <label className="block">
+                Main Product Photo (upload JPG/PNG/WebP or enter URL)
+                <div className="mt-1 flex gap-2">
+                  <input
+                    name="mainImageUrl"
+                    value={mainImageUrl}
+                    onChange={(e) => setMainImageUrl(e.target.value)}
+                    placeholder="/images/yellow-mustard-oil.jpg"
+                    className={adminInput}
+                  />
+                  <label className={`${adminBtnSecondary} shrink-0 cursor-pointer`}>
+                    <Upload className="h-3.5 w-3.5" />
+                    <span>{uploadingImage ? "Uploading…" : "Upload"}</span>
+                    <input
+                      type="file"
+                      accept="image/jpeg,image/png,image/webp"
+                      disabled={uploadingImage}
+                      className="hidden"
+                      onChange={async (e) => {
+                        const file = e.target.files?.[0];
+                        if (!file) return;
+                        setUploadingImage(true);
+                        try {
+                          const base64Data = await readFileAsBase64(file);
+                          const res = await uploadMediaFileFn({
+                            data: {
+                              originalName: file.name,
+                              mimeType: file.type || "image/jpeg",
+                              base64Data,
+                              altText: p?.name || file.name,
+                              folder: "products",
+                            },
+                          });
+                          if (res.ok) {
+                            setMainImageUrl(res.data.url);
+                            setNotice({ type: "success", text: `Uploaded photo ${res.data.originalName}. Click Save to publish.` });
+                          } else {
+                            setNotice({ type: "error", text: res.message });
+                          }
+                        } catch (err) {
+                          setNotice({
+                            type: "error",
+                            text: err instanceof Error ? err.message : "Could not upload product image.",
+                          });
+                        } finally {
+                          setUploadingImage(false);
+                          e.target.value = "";
+                        }
+                      }}
+                    />
+                  </label>
+                </div>
+              </label>
+              {mainImageUrl.trim() && (
+                <div className="flex items-center gap-3 rounded-lg border border-border/70 bg-background/50 p-2">
+                  <img
+                    src={mainImageUrl.trim()}
+                    alt={p?.name || "Product preview"}
+                    className="h-12 w-12 rounded-md object-cover border border-border"
+                  />
+                  <span className="truncate text-[11px] text-muted-foreground">{mainImageUrl.trim()}</span>
+                </div>
+              )}
+            </div>
             <label className="text-xs font-medium">
               Minimum Order Quantity (leave blank if unverified)
               <input name="moq" defaultValue={p?.moq ?? ""} placeholder="e.g. 500 kg" className={`${adminInput} mt-1`} />
@@ -532,7 +599,7 @@ export function ProductsModule({
               </button>
             </div>
             {gallery.map((g, idx) => (
-              <div key={idx} className="grid gap-2 sm:grid-cols-[1fr_1fr_auto]">
+              <div key={idx} className="grid gap-2 sm:grid-cols-[1fr_1fr_auto_auto]">
                 <input
                   placeholder="Image URL"
                   value={g.imageUrl}
@@ -545,6 +612,48 @@ export function ProductsModule({
                   onChange={(e) => setGallery(gallery.map((x, i) => (i === idx ? { ...x, altText: e.target.value } : x)))}
                   className={adminInput}
                 />
+                <label className={`${adminBtnSecondary} cursor-pointer`} title="Upload gallery photo">
+                  <Upload className="h-3.5 w-3.5" />
+                  <input
+                    type="file"
+                    accept="image/jpeg,image/png,image/webp"
+                    disabled={uploadingImage}
+                    className="hidden"
+                    onChange={async (e) => {
+                      const file = e.target.files?.[0];
+                      if (!file) return;
+                      setUploadingImage(true);
+                      try {
+                        const base64Data = await readFileAsBase64(file);
+                        const res = await uploadMediaFileFn({
+                          data: {
+                            originalName: file.name,
+                            mimeType: file.type || "image/jpeg",
+                            base64Data,
+                            altText: g.altText || p?.name || file.name,
+                            folder: "products",
+                          },
+                        });
+                        if (res.ok) {
+                          setGallery((prev) =>
+                            prev.map((x, i) => (i === idx ? { ...x, imageUrl: res.data.url } : x)),
+                          );
+                          setNotice({ type: "success", text: `Uploaded gallery image ${res.data.originalName}.` });
+                        } else {
+                          setNotice({ type: "error", text: res.message });
+                        }
+                      } catch (err) {
+                        setNotice({
+                          type: "error",
+                          text: err instanceof Error ? err.message : "Could not upload image.",
+                        });
+                      } finally {
+                        setUploadingImage(false);
+                        e.target.value = "";
+                      }
+                    }}
+                  />
+                </label>
                 <button
                   type="button"
                   onClick={() => setGallery(gallery.filter((_, i) => i !== idx))}

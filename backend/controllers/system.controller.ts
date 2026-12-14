@@ -1,4 +1,5 @@
 import { requireStaff } from "@backend/middlewares/auth.middleware";
+import { hasPermission } from "@backend/middlewares/rbac";
 import * as store from "@backend/services/b2b-store.server";
 import * as uploads from "@backend/services/uploads.server";
 
@@ -19,7 +20,13 @@ export const systemController = {
     return true;
   },
   uploadMediaFile: async (input: Parameters<typeof uploads.uploadMediaFile>[1]) => {
-    const actor = await requireStaff("cms.manage");
+    const actor = await requireStaff();
+    const canUpload =
+      hasPermission(actor.permissions, "cms.manage") ||
+      (input.folder === "products" && hasPermission(actor.permissions, "products.manage"));
+    if (!canUpload) {
+      throw new Error("You do not have permission to upload media files.");
+    }
     return uploads.uploadMediaFile(actor, input);
   },
   deleteMediaAsset: async (id: string) => {

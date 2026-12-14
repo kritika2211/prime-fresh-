@@ -7,6 +7,16 @@ export const fetchPublicSite = createServerFn({ method: "GET" }).handler(async (
   return publicController.getSite();
 });
 
+export const checkSystemHealthFn = createServerFn({ method: "GET" }).handler(async () => {
+  const { isSupabaseConfigured } = await import("@backend/config/supabase.server");
+  return {
+    ok: true as const,
+    service: "prime-fresh-oil-mills",
+    database: isSupabaseConfigured() ? ("supabase" as const) : ("sqlite" as const),
+    timestamp: new Date().toISOString(),
+  };
+});
+
 export const downloadPublicCataloguePdfFn = createServerFn({ method: "POST" }).handler(async () => {
   const { publicController } = await import("@backend/controllers/public.controller");
   try {

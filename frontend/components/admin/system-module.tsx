@@ -573,57 +573,128 @@ export function SystemModule({
     );
   }
 
-  // 3. AUDIT LOGS & LOGIN HISTORY
+  // 3. AUDIT LOGS, LOGIN HISTORY & NOTIFICATION DELIVERY LOGS
   if (!auditData) return <AdminAlert type="error" message="Unable to load audit logs." />;
 
   return (
-    <div className="grid gap-6 lg:grid-cols-2">
-      <div className="rounded-xl border border-border bg-card p-5 space-y-3">
-        <h3 className="text-sm font-semibold">Admin Activity Audit Trail</h3>
-        <div className="divide-y divide-border max-h-[560px] overflow-y-auto text-xs">
-          {auditData.auditLogs.length === 0 ? (
-            <p className="py-6 text-muted-foreground">No audit events recorded yet.</p>
-          ) : (
-            auditData.auditLogs.map((log) => (
-              <div key={log.id} className="py-2.5">
-                <p className="font-semibold text-foreground">
-                  {log.action} <span className="font-normal text-muted-foreground">({log.entity_type})</span>
-                </p>
-                <p className="text-muted-foreground mt-0.5">
-                  By {log.actor_email} · {formatDateIN(log.created_at)}
-                </p>
-              </div>
-            ))
-          )}
+    <div className="space-y-6">
+      <div className="grid gap-6 lg:grid-cols-2">
+        <div className="rounded-xl border border-border bg-card p-5 space-y-3">
+          <h3 className="text-sm font-semibold">Admin Activity Audit Trail</h3>
+          <div className="divide-y divide-border max-h-[460px] overflow-y-auto text-xs">
+            {auditData.auditLogs.length === 0 ? (
+              <p className="py-6 text-muted-foreground">No audit events recorded yet.</p>
+            ) : (
+              auditData.auditLogs.map((log) => (
+                <div key={log.id} className="py-2.5">
+                  <p className="font-semibold text-foreground">
+                    {log.action} <span className="font-normal text-muted-foreground">({log.entity_type})</span>
+                  </p>
+                  <p className="text-muted-foreground mt-0.5">
+                    By {log.actor_email} · {formatDateIN(log.created_at)}
+                  </p>
+                </div>
+              ))
+            )}
+          </div>
+        </div>
+
+        <div className="rounded-xl border border-border bg-card p-5 space-y-3">
+          <h3 className="text-sm font-semibold">Staff Login History</h3>
+          <div className="divide-y divide-border max-h-[460px] overflow-y-auto text-xs">
+            {auditData.loginHistory.length === 0 ? (
+              <p className="py-6 text-muted-foreground">No sign-in attempts logged yet.</p>
+            ) : (
+              auditData.loginHistory.map((h) => (
+                <div key={h.id} className="flex items-start justify-between gap-2 py-2.5">
+                  <div className="flex items-start gap-2">
+                    {h.succeeded ? (
+                      <CheckCircle2 className="h-4 w-4 text-emerald-600 shrink-0 mt-0.5" />
+                    ) : (
+                      <XCircle className="h-4 w-4 text-rose-600 shrink-0 mt-0.5" />
+                    )}
+                    <div>
+                      <p className="font-semibold text-foreground">{h.email}</p>
+                      <p className="text-muted-foreground">{h.reason}</p>
+                    </div>
+                  </div>
+                  <span className="text-muted-foreground whitespace-nowrap">
+                    {formatDateIN(h.created_at)}
+                  </span>
+                </div>
+              ))
+            )}
+          </div>
         </div>
       </div>
 
+      {/* Centralized Notification Delivery Logs (WhatsApp / SMS / Email) */}
       <div className="rounded-xl border border-border bg-card p-5 space-y-3">
-        <h3 className="text-sm font-semibold">Staff Login History</h3>
-        <div className="divide-y divide-border max-h-[560px] overflow-y-auto text-xs">
-          {auditData.loginHistory.length === 0 ? (
-            <p className="py-6 text-muted-foreground">No sign-in attempts logged yet.</p>
-          ) : (
-            auditData.loginHistory.map((h) => (
-              <div key={h.id} className="flex items-start justify-between gap-2 py-2.5">
-                <div className="flex items-start gap-2">
-                  {h.succeeded ? (
-                    <CheckCircle2 className="h-4 w-4 text-emerald-600 shrink-0 mt-0.5" />
-                  ) : (
-                    <XCircle className="h-4 w-4 text-rose-600 shrink-0 mt-0.5" />
-                  )}
-                  <div>
-                    <p className="font-semibold text-foreground">{h.email}</p>
-                    <p className="text-muted-foreground">{h.reason}</p>
-                  </div>
-                </div>
-                <span className="text-muted-foreground whitespace-nowrap">
-                  {formatDateIN(h.created_at)}
-                </span>
-              </div>
-            ))
-          )}
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h3 className="text-sm font-semibold">Notification Delivery Logs</h3>
+            <p className="text-xs text-muted-foreground">
+              Every customer WhatsApp, SMS, and Email delivery attempt across orders and payments.
+            </p>
+          </div>
+          <span className="text-xs text-muted-foreground">
+            {(auditData.notificationLogs ?? []).length} recent records
+          </span>
         </div>
+        {(auditData.notificationLogs ?? []).length === 0 ? (
+          <p className="py-4 text-xs text-muted-foreground">
+            No outbound customer notifications logged yet.
+          </p>
+        ) : (
+          <div className="overflow-x-auto max-h-[420px] overflow-y-auto">
+            <table className="w-full text-left text-xs">
+              <thead className="border-b border-border bg-secondary/40 text-[11px] uppercase text-muted-foreground">
+                <tr>
+                  <th className="px-3 py-2">Event</th>
+                  <th className="px-3 py-2">Channel</th>
+                  <th className="px-3 py-2">Recipient</th>
+                  <th className="px-3 py-2">Status</th>
+                  <th className="px-3 py-2">Note / Provider</th>
+                  <th className="px-3 py-2 text-right">Date</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-border">
+                {(auditData.notificationLogs ?? []).map((n) => (
+                  <tr key={n.id}>
+                    <td className="px-3 py-2 font-medium capitalize text-foreground">
+                      {n.eventType.replace(/_/g, " ")}
+                    </td>
+                    <td className="px-3 py-2 uppercase text-muted-foreground">{n.channel}</td>
+                    <td className="px-3 py-2 font-mono text-[11px]">{n.recipient || "—"}</td>
+                    <td className="px-3 py-2">
+                      <span
+                        className={`rounded-full border px-2 py-0.5 text-[10px] font-medium ${
+                          n.status === "sent"
+                            ? "border-emerald-500/30 bg-emerald-500/15 text-emerald-300"
+                            : n.status === "failed"
+                              ? "border-rose-500/30 bg-rose-500/15 text-rose-300"
+                              : "border-amber-500/30 bg-amber-500/15 text-amber-300"
+                        }`}
+                      >
+                        {n.status === "sent"
+                          ? "Sent"
+                          : n.status === "failed"
+                            ? "Failed"
+                            : "Not Configured"}
+                      </span>
+                    </td>
+                    <td className="px-3 py-2 text-muted-foreground max-w-xs truncate">
+                      {n.errorMessage || n.providerName || "—"}
+                    </td>
+                    <td className="px-3 py-2 text-right text-muted-foreground whitespace-nowrap">
+                      {formatDateIN(n.createdAt)}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
       </div>
     </div>
   );

@@ -1266,6 +1266,43 @@ export function HomePage({
         <span className="hidden sm:inline">WhatsApp</span>
       </a>
 
+      {/* SEO Structured Data (Organization & FAQPage — zero visual change) */}
+      <script
+        type="application/ld+json"
+        dangerouslySetInnerHTML={{
+          __html: JSON.stringify([
+            {
+              "@context": "https://schema.org",
+              "@type": "Organization",
+              name: BUSINESS.legalName,
+              alternateName: BUSINESS.tradeName,
+              telephone: BUSINESS.phone,
+              email: BUSINESS.email,
+              logo: "/images/emblem.png",
+              address: {
+                "@type": "PostalAddress",
+                streetAddress: BUSINESS.addressLines.slice(0, 2).join(", "),
+                addressLocality: "Jaipur",
+                addressRegion: "Rajasthan",
+                addressCountry: "IN",
+              },
+            },
+            {
+              "@context": "https://schema.org",
+              "@type": "FAQPage",
+              mainEntity: STOREFRONT_FAQS.map((item) => ({
+                "@type": "Question",
+                name: item.q,
+                acceptedAnswer: {
+                  "@type": "Answer",
+                  text: item.a,
+                },
+              })),
+            },
+          ]),
+        }}
+      />
+
       <ProductDetailModal
         product={selectedProduct}
         pricingConfig={initialPricingLogistics}

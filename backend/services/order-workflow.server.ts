@@ -1,11 +1,14 @@
 import { createHash, createHmac, randomInt, timingSafeEqual } from "node:crypto";
 import { deleteCookie, getCookie, setCookie, setResponseHeader } from "@tanstack/react-start/server";
-import { withB2BDb } from "@backend/config/database.server";
+import { DEFAULT_BUSINESS_PROFILE, withB2BDb } from "@backend/config/database.server";
 import type { DbClient } from "@backend/config/sqlite-driver.server";
 import { getSupabaseAdmin, getSupabaseSecretKey, isSupabaseConfigured } from "@backend/config/supabase.server";
+import { generateQuotationPdfBytes } from "@backend/services/pdf.server";
 import {
   calculateQuotationTotals,
+  formatDateIN,
   formatINR,
+  type BusinessProfile,
   type CustomerNotificationEvent,
   type CustomerNotificationRecord,
   type OrderMessageRecord,
@@ -1225,6 +1228,18 @@ export async function respondToOrderQuotation(
       versionNumber: input.versionNumber,
       note,
     });
+  } else if (input.decision === "reject") {
+    await dispatchCustomerLifecycleNotification({
+      orderId: input.orderId,
+      customerId,
+      orderNumber,
+      businessName,
+      phone: customerPhone,
+      email: customerEmail,
+      eventType: "order_cancelled",
+      versionNumber: input.versionNumber,
+      note: note || "Cancelled as per buyer rejection of quotation.",
+    });
   }
 
   return {
@@ -1375,6 +1390,7 @@ export async function notifyOrderStatusTransition(
     Processing: "processing_started",
     Dispatched: "order_dispatched",
     Delivered: "order_delivered",
+    Cancelled: "order_cancelled",
   };
   const eventType = statusToEvent[nextStatus];
   if (!eventType) return;
@@ -2044,6 +2060,54 @@ export async function verifyGuestOrderOtp(
   };
 }
 
+async function readPublicBusinessProfile(): Promise<BusinessProfile> {
+  if (isSupabaseConfigured()) {
+    const sb = getSupabaseAdmin();
+    const { data } = await sb
+      .from("business_settings")
+      .select("value_json")
+      .eq("setting_key", "business_profile")
+      .maybeSingle();
+    return {
+      ...DEFAULT_BUSINESS_PROFILE,
+      ...((data?.value_json as Partial<BusinessProfile> | undefined) ?? {}),
+    };
+  }
+  return withB2BDb(async (db) => {
+    const row = await db.get<{ value_json: string }>(
+      "SELECT value_json FROM business_settings WHERE setting_key = 'business_profile'",
+    );
+    if (!row?.value_json) return DEFAULT_BUSINESS_PROFILE;
+    try {
+      return { ...DEFAULT_BUSINESS_PROFILE, ...(JSON.parse(row.value_json) as Partial<BusinessProfile>) };
+    } catch {
+      return DEFAULT_BUSINESS_PROFILE;
+    }
+  });
+}
+
+export type PublicPaymentGuide = {
+  bankAccountName: string;
+  bankName: string;
+  bankAccountNumber: string;
+  bankIfsc: string;
+  bankBranch: string;
+  upiId: string;
+  defaultPaymentTerms: string;
+};
+
+function toPublicPaymentGuide(biz: BusinessProfile): PublicPaymentGuide {
+  return {
+    bankAccountName: biz.bankAccountName ?? "",
+    bankName: biz.bankName ?? "",
+    bankAccountNumber: biz.bankAccountNumber ?? "",
+    bankIfsc: biz.bankIfsc ?? "",
+    bankBranch: biz.bankBranch ?? "",
+    upiId: biz.upiId ?? "",
+    defaultPaymentTerms: biz.defaultPaymentTerms ?? "",
+  };
+}
+
 export async function getGuestTrackedOrders(explicitGuestToken?: string) {
   safeNoStore();
   const session = verifyGuestTrackToken(explicitGuestToken ?? safeGetGuestCookie());
@@ -2052,14 +2116,128 @@ export async function getGuestTrackedOrders(explicitGuestToken?: string) {
       verified: false as const,
       phoneMasked: "",
       orders: [] as TrackedOrderRecord[],
+      paymentGuide: undefined as PublicPaymentGuide | undefined,
     };
   }
-  const orders = await loadOrdersForVerifiedPhone(session.phoneNormalized);
+  const [orders, biz] = await Promise.all([
+    loadOrdersForVerifiedPhone(session.phoneNormalized),
+    readPublicBusinessProfile(),
+  ]);
   return {
     verified: true as const,
     phoneMasked: maskPhoneNumber(session.phoneNormalized),
     phoneNormalized: session.phoneNormalized,
     orders,
+    paymentGuide: toPublicPaymentGuide(biz),
+  };
+}
+
+export async function downloadGuestOrderPdf(
+  orderId: string,
+  explicitGuestToken?: string,
+): Promise<{ fileName: string; base64: string; documentKind: "quotation" | "confirmation" }> {
+  safeNoStore();
+  const session = verifyGuestTrackToken(explicitGuestToken ?? safeGetGuestCookie());
+  if (!session) {
+    throw new Error("Please verify your mobile number with OTP to download order documents.");
+  }
+  const [orders, biz] = await Promise.all([
+    loadOrdersForVerifiedPhone(session.phoneNormalized),
+    readPublicBusinessProfile(),
+  ]);
+  const order = orders.find((o) => o.id === orderId);
+  if (!order) {
+    throw new Error("Order not found for your verified mobile number.");
+  }
+
+  const isConfirmedStage =
+    order.status === "Confirmed" ||
+    order.status === "Processing" ||
+    order.status === "Ready for Dispatch" ||
+    order.status === "Dispatched" ||
+    order.status === "Delivered";
+  const latestRev = order.revisions[0] ?? null;
+
+  if (!isConfirmedStage && !latestRev) {
+    throw new Error(
+      "A downloadable quotation PDF will be available as soon as our mill desk sends your formal quotation.",
+    );
+  }
+
+  const documentKind: "quotation" | "confirmation" = isConfirmedStage ? "confirmation" : "quotation";
+  const sourceItems = latestRev
+    ? latestRev.items.map((l) => ({
+        productName: l.productName,
+        packaging: l.packaging,
+        quantity: l.quantity,
+        unit: l.unit,
+        unitPricePaise: l.unitPricePaise,
+        gstRateBps: l.gstRateBps,
+        lineSubtotalPaise: l.lineSubtotalPaise,
+        lineTaxPaise: l.lineTaxPaise,
+        lineTotalPaise: l.lineTotalPaise,
+      }))
+    : order.items.map((i) => ({
+        productName: i.productName,
+        packaging: i.packaging,
+        quantity: i.quantity,
+        unit: i.unit,
+        unitPricePaise: i.unitPricePaise,
+        gstRateBps: i.gstRateBps,
+        lineSubtotalPaise: Math.round(i.quantity * i.unitPricePaise),
+        lineTaxPaise: Math.max(0, i.lineTotalPaise - Math.round(i.quantity * i.unitPricePaise)),
+        lineTotalPaise: i.lineTotalPaise,
+      }));
+
+  const bytes = generateQuotationPdfBytes({
+    documentKind,
+    quotationNumber:
+      documentKind === "quotation" && latestRev
+        ? `${order.orderNumber}-v${latestRev.versionNumber}`
+        : order.orderNumber,
+    issueDate: formatDateIN(
+      documentKind === "confirmation"
+        ? (order.customerConfirmedAt ?? order.updatedAt ?? order.createdAt)
+        : (latestRev?.createdAt ?? order.updatedAt ?? order.createdAt),
+    ),
+    validityDate:
+      documentKind === "confirmation"
+        ? order.expectedDeliveryDate
+          ? formatDateIN(order.expectedDeliveryDate)
+          : "Within 7 days (subject to stock & logistics)"
+        : latestRev?.validityDate
+          ? formatDateIN(latestRev.validityDate)
+          : "7 days from issue",
+    status: order.status,
+    business: biz,
+    customer: {
+      businessName: order.businessName || "Customer",
+      contactPerson: order.contactPerson || "",
+      email: order.email || "",
+      phone: session.phoneNormalized || "",
+      gstin: order.gstin || "",
+      billingAddress: order.billingAddress || order.deliveryAddress || "",
+    },
+    items: sourceItems,
+    subtotalPaise: latestRev ? latestRev.subtotalPaise + latestRev.packagingPaise + latestRev.otherChargesPaise : order.subtotalPaise,
+    discountPaise: latestRev ? latestRev.discountPaise : order.discountPaise,
+    taxPaise: latestRev ? latestRev.taxPaise : order.taxPaise,
+    freightPaise: latestRev ? latestRev.freightPaise : order.freightPaise,
+    totalPaise: latestRev ? latestRev.totalPaise : order.totalPaise,
+    paymentTerms:
+      latestRev?.paymentTerms || biz.defaultPaymentTerms || "As per formal commercial quotation.",
+    notes: latestRev?.notes || order.notes || "",
+  });
+
+  const fileName =
+    documentKind === "confirmation"
+      ? `${order.orderNumber}-Confirmation.pdf`
+      : `${order.orderNumber}-Quotation-v${latestRev?.versionNumber ?? 1}.pdf`;
+
+  return {
+    fileName,
+    base64: Buffer.from(bytes).toString("base64"),
+    documentKind,
   };
 }
 

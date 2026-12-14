@@ -119,6 +119,7 @@ export function OrderBasketDrawer({
   const [specialInstructions, setSpecialInstructions] = useState("");
   const [createAccount, setCreateAccount] = useState(false);
   const [password, setPassword] = useState("");
+  const [acceptedPolicies, setAcceptedPolicies] = useState(true);
   const [savedAddresses, setSavedAddresses] = useState<CustomerAddressRecord[]>([]);
 
   const [submitting, setSubmitting] = useState(false);
@@ -353,6 +354,10 @@ export function OrderBasketDrawer({
     }
     if (!customer && createAccount && password.length < 8) {
       setError("Buyer account password must be at least 8 characters.");
+      return;
+    }
+    if (!acceptedPolicies) {
+      setError("Please accept the Terms & Conditions and Privacy Policy before submitting.");
       return;
     }
 
@@ -1252,6 +1257,53 @@ export function OrderBasketDrawer({
                   )}
                 </div>
               )}
+
+              <div className="rounded-xl border border-border bg-background/40 p-3.5 space-y-2.5 text-xs">
+                <p className="text-muted-foreground leading-relaxed">
+                  <strong className="text-foreground">Payment Methods:</strong> No online payment
+                  is charged now. After quotation approval, settle via{" "}
+                  <strong className="text-foreground">NEFT / RTGS / Bank Transfer / UPI</strong> as
+                  per your confirmed proforma invoice.
+                </p>
+                <label className="flex items-start gap-2.5 text-muted-foreground cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={acceptedPolicies}
+                    onChange={(e) => setAcceptedPolicies(e.target.checked)}
+                    className="mt-0.5 accent-[var(--primary)]"
+                  />
+                  <span>
+                    I confirm these B2B order details and agree to the{" "}
+                    <a
+                      href="/terms"
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="text-primary underline-offset-2 hover:underline"
+                    >
+                      Terms &amp; Conditions
+                    </a>
+                    ,{" "}
+                    <a
+                      href="/privacy"
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="text-primary underline-offset-2 hover:underline"
+                    >
+                      Privacy Policy
+                    </a>
+                    , and{" "}
+                    <a
+                      href="/shipping"
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="text-primary underline-offset-2 hover:underline"
+                    >
+                      Shipping Policy
+                    </a>
+                    .
+                  </span>
+                </label>
+              </div>
 
               {error && (
                 <p className="text-xs text-destructive" role="alert">

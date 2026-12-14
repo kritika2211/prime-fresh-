@@ -1,7 +1,7 @@
 import type { BusinessProfile } from "@backend/models/types";
 
 export type PdfQuotationData = {
-  documentKind?: "quotation" | "proforma" | "invoice";
+  documentKind?: "quotation" | "proforma" | "invoice" | "confirmation";
   quotationNumber: string;
   issueDate: string;
   validityDate: string;
@@ -144,28 +144,44 @@ export function generateQuotationPdfBytes(data: PdfQuotationData): Uint8Array {
   // Right title badge
   const isInvoice = data.documentKind === "invoice";
   const isProforma = data.documentKind === "proforma";
-  drawText(428, 806, isInvoice ? "GST TAX" : isProforma ? "PROFORMA" : "COMMERCIAL", {
-    size: 10,
-    bold: true,
-    rgb: [0.91, 0.77, 0.42],
-  });
-  drawText(428, 788, isInvoice || isProforma ? "INVOICE" : "QUOTATION", {
-    size: 17,
-    bold: true,
-    rgb: [0.98, 0.97, 0.94],
-  });
+  const isConfirmation = data.documentKind === "confirmation";
+  drawText(
+    428,
+    806,
+    isInvoice ? "GST TAX" : isProforma ? "PROFORMA" : isConfirmation ? "ORDER" : "COMMERCIAL",
+    {
+      size: 10,
+      bold: true,
+      rgb: [0.91, 0.77, 0.42],
+    },
+  );
+  drawText(
+    428,
+    788,
+    isInvoice || isProforma ? "INVOICE" : isConfirmation ? "CONFIRMATION" : "QUOTATION",
+    {
+      size: isConfirmation ? 15 : 17,
+      bold: true,
+      rgb: [0.98, 0.97, 0.94],
+    },
+  );
   drawText(428, 769, `Status: ${data.status}`, { size: 8.5, rgb: [0.84, 0.86, 0.82] });
 
-  // Quotation / Proforma / Invoice Metadata & Customer Box
+  // Quotation / Proforma / Invoice / Confirmation Metadata & Customer Box
   let y = 720;
   drawRect(42, y - 82, 252, 86, [0.98, 0.975, 0.955], [0.85, 0.84, 0.8]);
   drawRect(306, y - 82, 247, 86, [0.98, 0.975, 0.955], [0.85, 0.84, 0.8]);
 
-  drawText(52, y - 10, isInvoice || isProforma ? "BILL TO" : "QUOTATION FOR", {
-    size: 8,
-    bold: true,
-    rgb: [0.16, 0.31, 0.21],
-  });
+  drawText(
+    52,
+    y - 10,
+    isInvoice || isProforma ? "BILL TO" : isConfirmation ? "CONFIRMED FOR" : "QUOTATION FOR",
+    {
+      size: 8,
+      bold: true,
+      rgb: [0.16, 0.31, 0.21],
+    },
+  );
   drawText(52, y - 25, data.customer.businessName, { size: 11, bold: true });
   drawText(52, y - 39, `Attn: ${data.customer.contactPerson}`, { size: 9 });
   drawText(52, y - 51, `Phone: ${data.customer.phone}${data.customer.email ? ` | ${data.customer.email}` : ""}`, { size: 8.2 });
@@ -180,25 +196,47 @@ export function generateQuotationPdfBytes(data: PdfQuotationData): Uint8Array {
   drawText(
     316,
     y - 10,
-    isInvoice ? "INVOICE DETAILS" : isProforma ? "PROFORMA DETAILS" : "QUOTATION DETAILS",
+    isInvoice
+      ? "INVOICE DETAILS"
+      : isProforma
+        ? "PROFORMA DETAILS"
+        : isConfirmation
+          ? "CONFIRMATION DETAILS"
+          : "QUOTATION DETAILS",
     { size: 8, bold: true, rgb: [0.16, 0.31, 0.21] },
   );
   drawText(
     316,
     y - 27,
-    isInvoice ? "Invoice No.:" : isProforma ? "Proforma No.:" : "Quotation No.:",
+    isInvoice
+      ? "Invoice No.:"
+      : isProforma
+        ? "Proforma No.:"
+        : isConfirmation
+          ? "Order Ref.:"
+          : "Quotation No.:",
     { size: 9, rgb: [0.35, 0.37, 0.35] },
   );
   drawText(412, y - 27, data.quotationNumber, { size: 9.5, bold: true });
-  drawText(316, y - 43, isInvoice ? "Invoice Date:" : "Issue Date:", {
-    size: 9,
-    rgb: [0.35, 0.37, 0.35],
-  });
+  drawText(
+    316,
+    y - 43,
+    isInvoice ? "Invoice Date:" : isConfirmation ? "Confirmed Date:" : "Issue Date:",
+    {
+      size: 9,
+      rgb: [0.35, 0.37, 0.35],
+    },
+  );
   drawText(412, y - 43, data.issueDate, { size: 9.5 });
-  drawText(316, y - 59, isInvoice ? "Payment Due:" : "Valid Until:", {
-    size: 9,
-    rgb: [0.35, 0.37, 0.35],
-  });
+  drawText(
+    316,
+    y - 59,
+    isInvoice ? "Payment Due:" : isConfirmation ? "Target Delivery:" : "Valid Until:",
+    {
+      size: 9,
+      rgb: [0.35, 0.37, 0.35],
+    },
+  );
   drawText(412, y - 59, data.validityDate, { size: 9.5, bold: true });
   drawText(316, y - 75, "Currency:", { size: 9, rgb: [0.35, 0.37, 0.35] });
   drawText(412, y - 75, "INR (Indian Rupee)", { size: 9 });

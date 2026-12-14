@@ -171,9 +171,11 @@ export const CUSTOMER_NOTIFICATION_EVENTS = [
   "quotation_accepted",
   "changes_requested",
   "order_confirmed",
+  "payment_received",
   "processing_started",
   "order_dispatched",
   "order_delivered",
+  "order_cancelled",
 ] as const;
 export type CustomerNotificationEvent = (typeof CUSTOMER_NOTIFICATION_EVENTS)[number];
 

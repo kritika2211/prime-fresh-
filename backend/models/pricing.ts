@@ -916,3 +916,41 @@ function evaluateDeliveryTimeline(params: {
     hasStockConstraint: false,
   };
 }
+
+export type ReservedOrderLine = {
+  productName: string;
+  quantity: number;
+  unit: string;
+};
+
+/**
+ * Sums reserved quantities from active Confirmed / Processing / Ready for Dispatch orders
+ * for a given product and inventory unit without ever mixing incompatible units (e.g. litres vs kg).
+ */
+export function computeReservedQuantityForUnit(
+  lines: ReservedOrderLine[],
+  productName: string,
+  inventoryUnit: string,
+): number {
+  const targetName = productName.trim().toLowerCase();
+  const targetUnitRaw = inventoryUnit.trim().toLowerCase();
+  const targetNorm: "litres" | "kg" | null =
+    targetUnitRaw === "litres" || targetUnitRaw === "litre" || targetUnitRaw === "l" || targetUnitRaw === "lt" || targetUnitRaw === "ltr"
+      ? "litres"
+      : targetUnitRaw === "kg" || targetUnitRaw === "kgs" || targetUnitRaw === "kilogram" || targetUnitRaw === "kilograms"
+        ? "kg"
+        : null;
+
+  let total = 0;
+  for (const line of lines) {
+    if (line.productName.trim().toLowerCase() !== targetName) continue;
+    if (!(line.quantity > 0)) continue;
+    if (targetNorm) {
+      const converted = toComparableUnitQuantity(line.quantity, line.unit, targetNorm);
+      if (converted !== null) total += converted;
+    } else if (line.unit.trim().toLowerCase() === targetUnitRaw) {
+      total += line.quantity;
+    }
+  }
+  return Math.round(total * 1000) / 1000;
+}

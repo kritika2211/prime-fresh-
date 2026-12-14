@@ -327,7 +327,9 @@ export function OperationsModule({
                     <th className="px-4 py-2.5">Godown</th>
                     <th className="px-4 py-2.5">Type</th>
                     <th className="px-4 py-2.5">Item</th>
-                    <th className="px-4 py-2.5">Available</th>
+                    <th className="px-4 py-2.5">In Godown</th>
+                    <th className="px-4 py-2.5">Reserved</th>
+                    <th className="px-4 py-2.5">Net Available</th>
                     <th className="px-4 py-2.5">Low-Stock Alert</th>
                   </tr>
                 </thead>
@@ -347,8 +349,20 @@ export function OperationsModule({
                       <td className="px-4 py-3">{item.warehouse}</td>
                       <td className="px-4 py-3 capitalize text-xs text-muted-foreground">{item.item_type}</td>
                       <td className="px-4 py-3 font-medium">{item.product_name}</td>
-                      <td className="px-4 py-3 font-semibold tabular-nums">
+                      <td className="px-4 py-3 tabular-nums text-muted-foreground">
                         {item.quantity} {item.unit}
+                      </td>
+                      <td className="px-4 py-3 tabular-nums text-xs">
+                        {item.reservedQuantity > 0 ? (
+                          <span className="rounded-full border border-sky-500/25 bg-sky-500/15 px-2 py-0.5 font-medium text-sky-300">
+                            {item.reservedQuantity} {item.unit}
+                          </span>
+                        ) : (
+                          <span className="text-muted-foreground">—</span>
+                        )}
+                      </td>
+                      <td className="px-4 py-3 font-semibold tabular-nums">
+                        {item.netAvailableQuantity} {item.unit}
                       </td>
                       <td className="px-4 py-3 text-xs">
                         {item.isLowStock ? (
