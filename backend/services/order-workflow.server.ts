@@ -1,6 +1,7 @@
 import { createHash, createHmac, randomInt, timingSafeEqual } from "node:crypto";
 import { deleteCookie, getCookie, setCookie, setResponseHeader } from "@tanstack/react-start/server";
 import { DEFAULT_BUSINESS_PROFILE, withB2BDb } from "@backend/config/database.server";
+import { getServerEnv } from "@backend/config/env.server";
 import type { DbClient } from "@backend/config/sqlite-driver.server";
 import { getSupabaseAdmin, getSupabaseSecretKey, isSupabaseConfigured } from "@backend/config/supabase.server";
 import { generateQuotationPdfBytes } from "@backend/services/pdf.server";
@@ -52,9 +53,9 @@ export function maskPhoneNumber(phone: string): string {
 
 function getGuestSigningSecret(): string {
   return (
-    process.env["GUEST_SESSION_SECRET"] ||
+    getServerEnv("GUEST_SESSION_SECRET") ||
     getSupabaseSecretKey() ||
-    process.env["PRIME_FRESH_OWNER_KEY"] ||
+    getServerEnv("PRIME_FRESH_OWNER_KEY") ||
     "prime-fresh-local-guest-track-hmac-secret"
   );
 }
@@ -153,7 +154,7 @@ function safeNoStore() {
 }
 
 function isDevOrTestMode(): boolean {
-  return Boolean(import.meta.env.DEV || process.env["NODE_ENV"] === "test");
+  return Boolean(import.meta.env.DEV || getServerEnv("NODE_ENV") === "test");
 }
 
 // ============================================================================

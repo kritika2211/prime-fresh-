@@ -15,6 +15,7 @@ import {
   buildNotificationCopy,
   dispatchAdminNewActivityAlert,
 } from "@backend/services/notifications.server";
+import { getPublicSiteUrl, getServerEnv, runWithServerEnv } from "@backend/config/env.server";
 import { computeReservedQuantityForUnit } from "@backend/models/pricing";
 import { PolicyPage } from "@frontend/pages/PolicyPage";
 
@@ -316,5 +317,31 @@ describe("Launch Readiness — PDFs, Rate Limiting, and Legal Policy Pages", () 
     });
     expect(cancelCopy.subject).toContain("Order Cancelled");
     expect(cancelCopy.body).toContain("Buyer requested cancellation");
+  });
+
+  it("resolves Cloudflare runtime env bindings via AsyncLocalStorage and builds production notification URLs from SITE_URL", async () => {
+    const result = await runWithServerEnv(
+      {
+        SITE_URL: "https://primefreshoilmills.com/",
+        CUSTOM_CF_BINDING: "cf-runtime-secret-ok",
+      },
+      () => {
+        const val = getServerEnv("CUSTOM_CF_BINDING");
+        const siteUrl = getPublicSiteUrl();
+        const copy = buildNotificationCopy({
+          eventType: "quotation_sent",
+          orderNumber: "PF-ORD-2026-0042",
+          businessName: "Jaipur Agro Foods",
+          versionNumber: 1,
+          totalPaise: 3780000,
+        });
+        return { val, siteUrl, copy };
+      },
+    );
+    expect(result.val).toBe("cf-runtime-secret-ok");
+    expect(result.siteUrl).toBe("https://primefreshoilmills.com");
+    expect(result.copy.body).toContain(
+      "https://primefreshoilmills.com/track?ref=PF-ORD-2026-0042",
+    );
   });
 });

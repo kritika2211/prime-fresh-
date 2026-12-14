@@ -5,11 +5,12 @@ import {
   useSession,
   setResponseHeader,
 } from "@tanstack/react-start/server";
+import { getServerEnv } from "@backend/config/env.server";
 
 const cookieName = "prime-fresh-staff";
 
 function accessKey() {
-  const key = process.env["ADMIN_ACCESS_KEY"];
+  const key = getServerEnv("ADMIN_ACCESS_KEY");
   return key && key.length >= 32 ? key : undefined;
 }
 

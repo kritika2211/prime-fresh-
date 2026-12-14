@@ -1,4 +1,5 @@
 import { withB2BDb } from "@backend/config/database.server";
+import { getPublicSiteUrl, getServerEnv } from "@backend/config/env.server";
 import { getSupabaseAdmin, isSupabaseConfigured } from "@backend/config/supabase.server";
 import {
   formatINR,
@@ -11,8 +12,12 @@ import {
 export const ORDER_WORKFLOW_FALLBACK_KEY = "order_workflow_fallback_v1";
 
 function readEnv(name: string): string {
-  const val = process.env[name];
-  return typeof val === "string" ? val.trim() : "";
+  return getServerEnv(name);
+}
+
+function formatPublicRouteUrl(pathWithQuery: string): string {
+  const base = getPublicSiteUrl();
+  return base ? `${base}${pathWithQuery}` : pathWithQuery;
 }
 
 export function getNotificationProviderStatus(): NotificationProviderStatus {
@@ -299,21 +304,24 @@ export function buildNotificationCopy(params: {
   const vLabel = params.versionNumber ? ` v${params.versionNumber}` : "";
   const noteSuffix = params.note?.trim() ? ` Note: ${params.note.trim()}` : "";
 
+  const trackUrl = formatPublicRouteUrl(`/track?ref=${encodeURIComponent(ref)}`);
+  const trackHomeUrl = formatPublicRouteUrl("/track");
+
   switch (params.eventType) {
     case "order_received":
       return {
         subject: `Order Request Received — ${ref} | Prime Fresh Oil Mills`,
-        body: `Dear ${params.businessName}, we have received your bulk order request ${ref}. Our Jaipur mill desk will review availability, packaging, GST and transport and share a formal quotation. Track anytime at /track with reference ${ref}.`,
+        body: `Dear ${params.businessName}, we have received your bulk order request ${ref}. Our Jaipur mill desk will review availability, packaging, GST and transport and share a formal quotation. Track anytime at ${trackHomeUrl} with reference ${ref}.`,
       };
     case "quotation_sent":
       return {
         subject: `Final Quotation${vLabel} Ready — ${ref} | Prime Fresh Oil Mills`,
-        body: `Dear ${params.businessName}, packaging and transportation charges have been finalised for order ${ref}. Your formal quotation${vLabel} with final payable amount${totalStr} is ready for approval. Open /track?ref=${encodeURIComponent(ref)} to review and Accept, Request Changes, or Reject.${noteSuffix}`,
+        body: `Dear ${params.businessName}, packaging and transportation charges have been finalised for order ${ref}. Your formal quotation${vLabel} with final payable amount${totalStr} is ready for approval. Open ${trackUrl} to review and Accept, Request Changes, or Reject.${noteSuffix}`,
       };
     case "quotation_revised":
       return {
         subject: `Revised Final Quotation${vLabel} Sent — ${ref} | Prime Fresh Oil Mills`,
-        body: `Dear ${params.businessName}, we have issued revised quotation${vLabel} with updated charges and final payable amount${totalStr} for order ${ref}. Previous quotation versions have been superseded and your approval of${vLabel} is required before confirmation. Review at /track?ref=${encodeURIComponent(ref)}.${noteSuffix}`,
+        body: `Dear ${params.businessName}, we have issued revised quotation${vLabel} with updated charges and final payable amount${totalStr} for order ${ref}. Previous quotation versions have been superseded and your approval of${vLabel} is required before confirmation. Review at ${trackUrl}.${noteSuffix}`,
       };
     case "quotation_accepted":
       return {
@@ -343,7 +351,7 @@ export function buildNotificationCopy(params: {
     case "order_dispatched":
       return {
         subject: `Order Dispatched — ${ref} | Prime Fresh Oil Mills`,
-        body: `Dear ${params.businessName}, your order ${ref} has been dispatched from Prime Fresh Oil Mills.${noteSuffix} Track LR and transport details at /track?ref=${encodeURIComponent(ref)}.`,
+        body: `Dear ${params.businessName}, your order ${ref} has been dispatched from Prime Fresh Oil Mills.${noteSuffix} Track LR and transport details at ${trackUrl}.`,
       };
     case "order_delivered":
       return {
@@ -630,7 +638,7 @@ export async function dispatchAdminNewActivityAlert(params: {
     `${subject}\n` +
     `Contact: ${params.contactName} (${params.phone})\n` +
     `Details: ${params.summary}\n` +
-    `Review and respond inside Prime Fresh Admin (/admin).`;
+    `Review and respond inside Prime Fresh Admin (${formatPublicRouteUrl("/admin")}).`;
 
   let emailDelivered = false;
   let whatsappDelivered = false;

@@ -7,6 +7,7 @@ import {
   setResponseHeader,
 } from "@tanstack/react-start/server";
 import { withB2BDb } from "@backend/config/database.server";
+import { getServerEnv } from "@backend/config/env.server";
 import type { DbClient } from "@backend/config/sqlite-driver.server";
 import { isSupabaseConfigured } from "@backend/config/supabase.server";
 import {
@@ -98,9 +99,8 @@ export async function recordAuditLog(
 
 export async function authStatus() {
   setResponseHeader("Cache-Control", "private, no-store");
-  const ownerKeyConfigured = Boolean(
-    process.env["ADMIN_ACCESS_KEY"] && process.env["ADMIN_ACCESS_KEY"]!.length >= 32,
-  );
+  const ownerKey = getServerEnv("ADMIN_ACCESS_KEY");
+  const ownerKeyConfigured = Boolean(ownerKey && ownerKey.length >= 32);
   const profileCount = isSupabaseConfigured()
     ? await sbGetProfileCount()
     : await withB2BDb(async (db) => {
@@ -261,7 +261,7 @@ export async function signInStaff(input: { email: string; password: string }) {
 }
 
 export async function signInWithOwnerKey(accessKey: string) {
-  const configured = process.env["ADMIN_ACCESS_KEY"];
+  const configured = getServerEnv("ADMIN_ACCESS_KEY");
   if (!configured || configured.length < 32) {
     throw new Error("Owner access key sign-in is not configured.");
   }

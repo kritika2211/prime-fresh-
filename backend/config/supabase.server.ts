@@ -1,32 +1,5 @@
-import { existsSync, readFileSync } from "node:fs";
-import { join } from "node:path";
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
-
-let devEnvCache: Record<string, string> | null = null;
-
-function readDevEnvFile(): Record<string, string> {
-  if (devEnvCache) return devEnvCache;
-  devEnvCache = {};
-  if (!import.meta.env.DEV) return devEnvCache;
-  for (const filename of [".env", ".env.local"]) {
-    try {
-      const fullPath = join(process.cwd(), filename);
-      if (!existsSync(fullPath)) continue;
-      for (const rawLine of readFileSync(fullPath, "utf8").split(/\r?\n/)) {
-        const line = rawLine.trim();
-        if (!line || line.startsWith("#")) continue;
-        const eq = line.indexOf("=");
-        if (eq === -1) continue;
-        const key = line.slice(0, eq).trim();
-        const val = line.slice(eq + 1).trim().replace(/^["']|["']$/g, "");
-        if (key && val) devEnvCache[key] = val;
-      }
-    } catch {
-      // Ignore unreadable env files.
-    }
-  }
-  return devEnvCache;
-}
+import { getServerEnv } from "@backend/config/env.server";
 
 // Server-side Supabase calls use HTTP (PostgREST, Auth, Storage) only.
 // Provide a minimal WebSocket stub on Node 20 where globalThis.WebSocket is absent.
@@ -58,10 +31,7 @@ function serverClientOptions() {
 }
 
 function readServerEnv(name: string): string {
-  const val = process.env[name];
-  if (typeof val === "string" && val.trim()) return val.trim();
-  const fromFile = readDevEnvFile()[name];
-  return fromFile ? fromFile.trim() : "";
+  return getServerEnv(name);
 }
 
 export function getSupabaseUrl(): string {
@@ -86,7 +56,7 @@ export function getSupabaseSecretKey(): string {
  * Always disabled when PRIME_FRESH_DB_PATH is explicitly set (e.g. isolated SQLite unit tests).
  */
 export function isSupabaseConfigured(): boolean {
-  if (process.env["PRIME_FRESH_DB_PATH"]) return false;
+  if (getServerEnv("PRIME_FRESH_DB_PATH")) return false;
   return Boolean(getSupabaseUrl() && getSupabaseSecretKey());
 }
 
