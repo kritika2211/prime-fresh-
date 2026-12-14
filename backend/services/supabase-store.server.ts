@@ -26,6 +26,7 @@ import {
 import {
   calculateQuotationTotals,
   formatDateIN,
+  validateOrderStatusTransition,
   type BusinessProfile,
   type DispatchStatus,
   type DocumentRow,
@@ -1378,13 +1379,22 @@ export async function sbListAdminOrders(filters?: {
     .order("created_at", { ascending: false });
   if (filters?.status && filters.status !== "All") q = q.eq("status", filters.status);
 
-  const [{ data: orders }, { data: items }, { data: dispatches }] = await Promise.all([
-    q,
-    sb.from("order_items").select("*"),
-    sb.from("dispatches").select("id, order_id, dispatch_number, transporter_name, lr_number, status"),
-  ]);
+  const { data: orders } = await q;
   const orderRows = (orders ?? []) as Record<string, unknown>[];
-  const workflowMap = await getBulkOrderWorkflowMap(orderRows.map((o) => String(o["id"])));
+  const orderIds = orderRows.map((o) => String(o["id"]));
+
+  const [{ data: items }, { data: dispatches }, workflowMap] = await Promise.all([
+    orderIds.length > 0
+      ? sb.from("order_items").select("*").in("order_id", orderIds)
+      : Promise.resolve({ data: [] as Record<string, unknown>[] }),
+    orderIds.length > 0
+      ? sb
+          .from("dispatches")
+          .select("id, order_id, dispatch_number, transporter_name, lr_number, status")
+          .in("order_id", orderIds)
+      : Promise.resolve({ data: [] as Record<string, unknown>[] }),
+    getBulkOrderWorkflowMap(orderIds),
+  ]);
   const search = filters?.search?.trim().toLowerCase() ?? "";
 
   return orderRows
@@ -1542,7 +1552,7 @@ export async function sbConvertQuotationToOrder(
     .eq("quotation_id", q.id);
 
   if (qItems?.length) {
-    await sb.from("order_items").insert(
+    const { error: itemsErr } = await sb.from("order_items").insert(
       qItems.map((i) => ({
         order_id: order.id,
         product_id: i.product_id,
@@ -1555,6 +1565,10 @@ export async function sbConvertQuotationToOrder(
         line_total_paise: i.line_total_paise,
       })),
     );
+    if (itemsErr) {
+      await sb.from("orders").delete().eq("id", order.id);
+      throw new Error(itemsErr.message || "Failed to save converted order items.");
+    }
   }
 
   if (q.enquiry_id) {
@@ -1595,6 +1609,7 @@ export async function sbCreateManualOrder(
       customer_id: input.customerId,
       status: "Pending",
       payment_status: "Unpaid",
+      pricing_confirmed: calc.totalPaise > 0,
       paid_paise: 0,
       subtotal_paise: calc.subtotalPaise,
       discount_paise: calc.discountPaise,
@@ -1610,7 +1625,7 @@ export async function sbCreateManualOrder(
     .single();
   if (error || !order) throw new Error(error?.message || "Failed to create order.");
 
-  await sb.from("order_items").insert(
+  const { error: itemsErr } = await sb.from("order_items").insert(
     calc.items.map((item) => ({
       order_id: order.id,
       product_id: item.productId || null,
@@ -1623,6 +1638,10 @@ export async function sbCreateManualOrder(
       line_total_paise: item.lineTotalPaise,
     })),
   );
+  if (itemsErr) {
+    await sb.from("orders").delete().eq("id", order.id);
+    throw new Error(itemsErr.message || "Failed to save manual order items.");
+  }
 
   await sbRecordAuditLog(actor, "create_manual_order", "order", order.id, { orderNumber });
   return { id: order.id as string, orderNumber };
@@ -1644,10 +1663,20 @@ export async function sbUpdateAdminOrder(
   const sb = getSupabaseAdmin();
   const { data: order } = await sb
     .from("orders")
-    .select("id, order_number, total_paise")
+    .select("id, order_number, total_paise, status, customer_confirmed_at")
     .eq("id", input.id)
     .single();
   if (!order) throw new Error("Order not found.");
+
+  const previousStatus = order.status as OrderStatus;
+  const targetStatus: OrderStatus | undefined =
+    input.status ?? (input.customerConfirmed ? "Confirmed" : undefined);
+  if (targetStatus) {
+    validateOrderStatusTransition(previousStatus, targetStatus, {
+      customerConfirmed: input.customerConfirmed,
+      hasCustomerApproval: Boolean(order.customer_confirmed_at),
+    });
+  }
 
   const now = new Date().toISOString();
   const patch: Record<string, unknown> = { updated_at: now };
@@ -1678,11 +1707,12 @@ export async function sbUpdateAdminOrder(
   const { error } = await sb.from("orders").update(patch).eq("id", input.id);
   if (error) throw new Error(error.message);
   await sbRecordAuditLog(actor, "update_order", "order", input.id, {
+    previousStatus,
     status: patch["status"] ?? input.status,
     customerConfirmed: input.customerConfirmed,
   });
   const effectiveStatus = (patch["status"] as OrderStatus | undefined) ?? input.status;
-  if (effectiveStatus) {
+  if (effectiveStatus && effectiveStatus !== previousStatus) {
     await notifyOrderStatusTransition(input.id, effectiveStatus);
   }
 }
@@ -1698,6 +1728,8 @@ export async function sbUpdateAdminOrderPricing(
       packaging?: string | undefined;
       quantity?: number | undefined;
     }[];
+    packagingPaise?: number | undefined;
+    otherChargesPaise?: number | undefined;
     discountPaise: number;
     freightPaise: number;
     expectedDeliveryDate?: string | null | undefined;
@@ -1750,24 +1782,29 @@ export async function sbUpdateAdminOrderPricing(
     if (itemErr) throw new Error(itemErr.message);
   }
 
+  const packagingPaise = Math.max(0, input.packagingPaise ?? 0);
+  const otherChargesPaise = Math.max(0, input.otherChargesPaise ?? 0);
+  const combinedSubtotalPaise = calc.subtotalPaise + packagingPaise + otherChargesPaise;
+  const grandTotalPaise = calc.totalPaise + packagingPaise + otherChargesPaise;
+
   const paidPaise = Number(order.paid_paise ?? 0);
   const nextPayStatus: PaymentStatus =
-    calc.totalPaise === 0
+    grandTotalPaise === 0
       ? "Unpaid"
-      : paidPaise >= calc.totalPaise
+      : paidPaise >= grandTotalPaise
         ? "Paid"
         : paidPaise > 0
           ? "Partial"
           : "Unpaid";
 
   const patch: Record<string, unknown> = {
-    subtotal_paise: calc.subtotalPaise,
+    subtotal_paise: combinedSubtotalPaise,
     discount_paise: calc.discountPaise,
     tax_paise: calc.taxPaise,
     freight_paise: calc.freightPaise,
-    total_paise: calc.totalPaise,
+    total_paise: grandTotalPaise,
     payment_status: nextPayStatus,
-    pricing_confirmed: calc.totalPaise > 0,
+    pricing_confirmed: grandTotalPaise > 0,
     updated_at: now,
   };
   if (input.status !== undefined) patch["status"] = input.status;
@@ -1779,11 +1816,13 @@ export async function sbUpdateAdminOrderPricing(
 
   await sbRecordAuditLog(actor, "update_order_pricing", "order", input.orderId, {
     orderNumber: order.order_number,
-    totalPaise: calc.totalPaise,
+    totalPaise: grandTotalPaise,
+    packagingPaise,
+    otherChargesPaise,
     status: patch["status"] ?? order.status,
   });
 
-  return { totalPaise: calc.totalPaise };
+  return { totalPaise: grandTotalPaise };
 }
 
 // ============================================================================

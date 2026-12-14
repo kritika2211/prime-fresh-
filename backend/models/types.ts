@@ -454,6 +454,8 @@ export const updateOrderPricingSchema = z.object({
     )
     .min(1)
     .max(50),
+  packagingPaise: z.number().int().min(0).max(1_000_000_000).optional().default(0),
+  otherChargesPaise: z.number().int().min(0).max(1_000_000_000).optional().default(0),
   discountPaise: z.number().int().min(0),
   freightPaise: z.number().int().min(0),
   expectedDeliveryDate: z.string().max(30).nullable().optional(),
@@ -461,6 +463,54 @@ export const updateOrderPricingSchema = z.object({
   status: z.enum(ORDER_STATUSES).optional(),
 });
 export type UpdateOrderPricingInput = z.infer<typeof updateOrderPricingSchema>;
+
+const TERMINAL_ORDER_STATUSES = new Set<OrderStatus>(["Delivered", "Cancelled"]);
+const PRE_CONFIRM_ORDER_STATUSES = new Set<OrderStatus>([
+  "Request Received",
+  "Under Review",
+  "Price Confirmation Pending",
+  "Awaiting Customer Confirmation",
+]);
+const FULFILLMENT_ORDER_STATUSES = new Set<OrderStatus>([
+  "Processing",
+  "Ready for Dispatch",
+  "Dispatched",
+  "Delivered",
+]);
+
+/**
+ * Validates that an admin order status update follows the legal B2B order lifecycle.
+ * Prevents reverting Delivered/Cancelled orders or bypassing customer confirmation on website requests.
+ */
+export function validateOrderStatusTransition(
+  fromStatus: OrderStatus,
+  toStatus: OrderStatus,
+  opts?: {
+    customerConfirmed?: boolean | undefined;
+    hasCustomerApproval?: boolean | undefined;
+  },
+): void {
+  if (fromStatus === toStatus) return;
+
+  if (TERMINAL_ORDER_STATUSES.has(fromStatus)) {
+    throw new Error(
+      `Cannot change order status from "${fromStatus}" to "${toStatus}". Terminal orders cannot be reopened.`,
+    );
+  }
+
+  if (PRE_CONFIRM_ORDER_STATUSES.has(fromStatus)) {
+    if (FULFILLMENT_ORDER_STATUSES.has(toStatus)) {
+      throw new Error(
+        `Cannot move order directly from "${fromStatus}" to "${toStatus}". Send a quotation and confirm the order first.`,
+      );
+    }
+    if (toStatus === "Confirmed" && !opts?.customerConfirmed && !opts?.hasCustomerApproval) {
+      throw new Error(
+        `Cannot mark order as "Confirmed" directly from "${fromStatus}" without customer approval. Send a quotation for customer approval or record customer confirmation.`,
+      );
+    }
+  }
+}
 
 export const DOCUMENT_CATEGORIES = [
   "FSSAI",

@@ -137,6 +137,8 @@ export function OrdersModule({
   const [filterGroup, setFilterGroup] = useState<OrderFilterGroup>("all");
   const [searchQuery, setSearchQuery] = useState("");
   const [dateFilter, setDateFilter] = useState("");
+  const [page, setPage] = useState(1);
+  const ORDERS_PAGE_SIZE = 25;
   const [creating, setCreating] = useState(Boolean(initialOpenForm));
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState<{ type: "success" | "error"; text: string } | null>(null);
@@ -223,6 +225,48 @@ export function OrdersModule({
     return true;
   });
 
+  const totalPages = Math.max(1, Math.ceil(rows.length / ORDERS_PAGE_SIZE));
+  const safePage = Math.min(page, totalPages);
+  const pagedRows = rows.slice(
+    (safePage - 1) * ORDERS_PAGE_SIZE,
+    safePage * ORDERS_PAGE_SIZE,
+  );
+
+  useEffect(() => {
+    setPage(1);
+  }, [filterGroup, searchQuery, dateFilter]);
+
+  function validatePricingDraft(draft: PricingDraft): string | null {
+    for (const it of draft.items) {
+      const rate = Number(it.unitPriceRupees);
+      const gst = Number(it.gstPercent);
+      if (!Number.isFinite(it.quantity) || it.quantity <= 0) {
+        return `Quantity for ${it.productName} must be greater than zero.`;
+      }
+      if (it.unitPriceRupees.trim() !== "" && (!Number.isFinite(rate) || rate < 0)) {
+        return `Unit rate for ${it.productName} cannot be negative.`;
+      }
+      if (it.gstPercent.trim() !== "" && (!Number.isFinite(gst) || gst < 0 || gst > 100)) {
+        return `GST % for ${it.productName} must be between 0% and 100%.`;
+      }
+    }
+    const chargeFields: [string, string][] = [
+      ["Packaging charges", draft.packagingRupees],
+      ["Other charges", draft.otherChargesRupees],
+      ["Discount", draft.discountRupees],
+      ["Transportation / freight", draft.freightRupees],
+    ];
+    for (const [label, raw] of chargeFields) {
+      if (raw.trim() !== "") {
+        const val = Number(raw);
+        if (!Number.isFinite(val) || val < 0) {
+          return `${label} cannot be negative.`;
+        }
+      }
+    }
+    return null;
+  }
+
   useEffect(() => {
     if (!highlightOrderId || loading) return;
     const el = document.getElementById(`order-card-${highlightOrderId}`);
@@ -269,6 +313,11 @@ export function OrdersModule({
   async function handleSendQuotation(e: FormEvent, order: OrderRow) {
     e.preventDefault();
     if (!pricingDraft) return;
+    const validationErr = validatePricingDraft(pricingDraft);
+    if (validationErr) {
+      setNotice({ type: "error", text: validationErr });
+      return;
+    }
     setBusy(true);
     setNotice(null);
     const res = await sendAdminOrderQuotationFn({
@@ -279,18 +328,15 @@ export function OrdersModule({
           productId: it.productId || "",
           productName: it.productName,
           packaging: it.packaging,
-          quantity: Math.max(0.001, it.quantity),
+          quantity: it.quantity,
           unit: it.unit,
-          unitPricePaise: Math.max(0, Math.round((Number(it.unitPriceRupees) || 0) * 100)),
-          gstRateBps: Math.max(0, Math.min(10000, Math.round((Number(it.gstPercent) || 0) * 100))),
+          unitPricePaise: Math.round((Number(it.unitPriceRupees) || 0) * 100),
+          gstRateBps: Math.round((Number(it.gstPercent) || 0) * 100),
         })),
-        packagingPaise: Math.max(0, Math.round((Number(pricingDraft.packagingRupees) || 0) * 100)),
-        otherChargesPaise: Math.max(
-          0,
-          Math.round((Number(pricingDraft.otherChargesRupees) || 0) * 100),
-        ),
-        discountPaise: Math.max(0, Math.round((Number(pricingDraft.discountRupees) || 0) * 100)),
-        freightPaise: Math.max(0, Math.round((Number(pricingDraft.freightRupees) || 0) * 100)),
+        packagingPaise: Math.round((Number(pricingDraft.packagingRupees) || 0) * 100),
+        otherChargesPaise: Math.round((Number(pricingDraft.otherChargesRupees) || 0) * 100),
+        discountPaise: Math.round((Number(pricingDraft.discountRupees) || 0) * 100),
+        freightPaise: Math.round((Number(pricingDraft.freightRupees) || 0) * 100),
         paymentTerms: pricingDraft.paymentTerms,
         validityDate: pricingDraft.validityDate || null,
         expectedDeliveryDate: pricingDraft.expectedDeliveryDate || null,
@@ -299,10 +345,13 @@ export function OrdersModule({
     });
     setBusy(false);
     if (res.ok) {
-      const sentAny = res.data.notifications.some((n) => n.status === "sent");
-      const notifNote = sentAny
-        ? "Customer notification dispatched."
-        : "External WhatsApp/SMS/Email providers are not configured yet (logged in Notifications tab). Customer can review immediately on /track.";
+      const externalSentChannels = res.data.notifications
+        .filter((n) => n.channel !== "in_app" && n.status === "sent")
+        .map((n) => n.channel.toUpperCase());
+      const notifNote =
+        externalSentChannels.length > 0
+          ? `Website Notification Bell updated and external alert sent via ${externalSentChannels.join(", ")}.`
+          : "Website Notification Bell updated. External WhatsApp/SMS/Email providers are not configured yet (logged in Notifications tab) — customer can review immediately in My Orders or /track.";
       setPricingOrderId(null);
       setPricingDraft(null);
       setNotice({
@@ -317,6 +366,11 @@ export function OrdersModule({
 
   async function handleSaveDraftPricing(order: OrderRow) {
     if (!pricingDraft) return;
+    const validationErr = validatePricingDraft(pricingDraft);
+    if (validationErr) {
+      setNotice({ type: "error", text: validationErr });
+      return;
+    }
     setBusy(true);
     setNotice(null);
     const res = await updateAdminOrderPricingFn({
@@ -324,13 +378,15 @@ export function OrdersModule({
         orderId: order.id,
         items: pricingDraft.items.map((it) => ({
           id: it.id,
-          unitPricePaise: Math.max(0, Math.round((Number(it.unitPriceRupees) || 0) * 100)),
-          gstRateBps: Math.max(0, Math.min(10000, Math.round((Number(it.gstPercent) || 0) * 100))),
+          unitPricePaise: Math.round((Number(it.unitPriceRupees) || 0) * 100),
+          gstRateBps: Math.round((Number(it.gstPercent) || 0) * 100),
           packaging: it.packaging,
           quantity: it.quantity,
         })),
-        discountPaise: Math.max(0, Math.round((Number(pricingDraft.discountRupees) || 0) * 100)),
-        freightPaise: Math.max(0, Math.round((Number(pricingDraft.freightRupees) || 0) * 100)),
+        packagingPaise: Math.round((Number(pricingDraft.packagingRupees) || 0) * 100),
+        otherChargesPaise: Math.round((Number(pricingDraft.otherChargesRupees) || 0) * 100),
+        discountPaise: Math.round((Number(pricingDraft.discountRupees) || 0) * 100),
+        freightPaise: Math.round((Number(pricingDraft.freightRupees) || 0) * 100),
         expectedDeliveryDate: pricingDraft.expectedDeliveryDate || null,
         notes: pricingDraft.notes,
         status: pricingDraft.nextStatus,
@@ -725,7 +781,7 @@ export function OrdersModule({
         />
       ) : (
         <div className="space-y-4">
-          {rows.map((o) => {
+          {pagedRows.map((o) => {
             const previousOrders = allOrdersForHistory.filter(
               (other) => other.customer_id === o.customer_id && other.id !== o.id,
             );
@@ -1556,6 +1612,36 @@ export function OrdersModule({
               </div>
             );
           })}
+
+          {totalPages > 1 && (
+            <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border bg-card/60 px-4 py-3 text-xs">
+              <span className="text-muted-foreground">
+                Showing {(safePage - 1) * ORDERS_PAGE_SIZE + 1}–
+                {Math.min(safePage * ORDERS_PAGE_SIZE, rows.length)} of {rows.length} orders
+              </span>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  disabled={safePage <= 1}
+                  onClick={() => setPage((p) => Math.max(1, p - 1))}
+                  className={adminBtnSecondary}
+                >
+                  Previous
+                </button>
+                <span className="px-2 font-medium tabular-nums">
+                  Page {safePage} / {totalPages}
+                </span>
+                <button
+                  type="button"
+                  disabled={safePage >= totalPages}
+                  onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
+                  className={adminBtnSecondary}
+                >
+                  Next
+                </button>
+              </div>
+            </div>
+          )}
         </div>
       )}
     </div>

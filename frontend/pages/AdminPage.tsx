@@ -163,6 +163,12 @@ export function AdminPage() {
 
   useEffect(() => {
     void refreshAuth();
+    // Re-validate session if restored from browser back-forward cache (bfcache) after logout
+    function onPageShow(e: PageTransitionEvent) {
+      if (e.persisted) void refreshAuth();
+    }
+    window.addEventListener("pageshow", onPageShow);
+    return () => window.removeEventListener("pageshow", onPageShow);
   }, []);
 
   useEffect(() => {

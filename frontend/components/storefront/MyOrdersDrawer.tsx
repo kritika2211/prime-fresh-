@@ -1036,11 +1036,19 @@ export function MyOrdersDrawer({
                       const olderRevs = revs.slice(1);
                       const awaitingQuotationAction =
                         order.status === "Awaiting Customer Confirmation";
+                      const isHighlighted = Boolean(
+                        initialOrderRef &&
+                          order.orderNumber.toLowerCase() === initialOrderRef.toLowerCase(),
+                      );
 
                       return (
                         <article
                           key={order.id}
-                          className="rounded-xl border border-border bg-background/60 p-4 space-y-3.5"
+                          className={`rounded-xl border bg-background/60 p-4 space-y-3.5 ${
+                            isHighlighted
+                              ? "border-primary ring-2 ring-primary/50"
+                              : "border-border"
+                          }`}
                         >
                           <div className="flex flex-wrap items-start justify-between gap-2">
                             <div>

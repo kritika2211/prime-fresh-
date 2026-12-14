@@ -1,5 +1,5 @@
 import { useState, type FormEvent } from "react";
-import { KeyRound, Lock, ShieldCheck, UserPlus } from "lucide-react";
+import { Eye, EyeOff, KeyRound, Lock, ShieldCheck, UserPlus } from "lucide-react";
 import {
   ownerKeySignIn,
   setupInitialSuperAdmin,
@@ -21,6 +21,9 @@ export function AdminAuthScreen({
   const [mode, setMode] = useState<"staff" | "owner">("staff");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  const [showPassword, setShowPassword] = useState(false);
+  const [showConfirmPassword, setShowConfirmPassword] = useState(false);
+  const [showAccessKey, setShowAccessKey] = useState(false);
 
   async function handleBootstrap(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
@@ -158,27 +161,47 @@ export function AdminAuthScreen({
               </label>
               <label className="block text-sm font-medium">
                 Password (min. 12 characters)
-                <input
-                  name="password"
-                  type="password"
-                  required
-                  minLength={12}
-                  maxLength={128}
-                  autoComplete="new-password"
-                  className={`${adminInput} mt-1`}
-                />
+                <div className="relative mt-1">
+                  <input
+                    name="password"
+                    type={showPassword ? "text" : "password"}
+                    required
+                    minLength={12}
+                    maxLength={128}
+                    autoComplete="new-password"
+                    className={`${adminInput} pr-10`}
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setShowPassword((v) => !v)}
+                    aria-label={showPassword ? "Hide password" : "Show password"}
+                    className="absolute right-2.5 top-1/2 -translate-y-1/2 rounded p-1 text-muted-foreground hover:text-foreground cursor-pointer"
+                  >
+                    {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+                  </button>
+                </div>
               </label>
               <label className="block text-sm font-medium">
                 Confirm Password
-                <input
-                  name="confirmPassword"
-                  type="password"
-                  required
-                  minLength={12}
-                  maxLength={128}
-                  autoComplete="new-password"
-                  className={`${adminInput} mt-1`}
-                />
+                <div className="relative mt-1">
+                  <input
+                    name="confirmPassword"
+                    type={showConfirmPassword ? "text" : "password"}
+                    required
+                    minLength={12}
+                    maxLength={128}
+                    autoComplete="new-password"
+                    className={`${adminInput} pr-10`}
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setShowConfirmPassword((v) => !v)}
+                    aria-label={showConfirmPassword ? "Hide confirm password" : "Show confirm password"}
+                    className="absolute right-2.5 top-1/2 -translate-y-1/2 rounded p-1 text-muted-foreground hover:text-foreground cursor-pointer"
+                  >
+                    {showConfirmPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+                  </button>
+                </div>
               </label>
               <button type="submit" disabled={busy} className={`${adminBtnPrimary} w-full py-2.5`}>
                 <ShieldCheck className="h-4 w-4" />
@@ -228,13 +251,23 @@ export function AdminAuthScreen({
                   </label>
                   <label className="block text-sm font-medium">
                     Password
-                    <input
-                      name="password"
-                      type="password"
-                      required
-                      autoComplete="current-password"
-                      className={`${adminInput} mt-1`}
-                    />
+                    <div className="relative mt-1">
+                      <input
+                        name="password"
+                        type={showPassword ? "text" : "password"}
+                        required
+                        autoComplete="current-password"
+                        className={`${adminInput} pr-10`}
+                      />
+                      <button
+                        type="button"
+                        onClick={() => setShowPassword((v) => !v)}
+                        aria-label={showPassword ? "Hide password" : "Show password"}
+                        className="absolute right-2.5 top-1/2 -translate-y-1/2 rounded p-1 text-muted-foreground hover:text-foreground cursor-pointer"
+                      >
+                        {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+                      </button>
+                    </div>
                   </label>
                   <button type="submit" disabled={busy} className={`${adminBtnPrimary} w-full py-2.5`}>
                     <Lock className="h-4 w-4" />
@@ -245,13 +278,23 @@ export function AdminAuthScreen({
                 <form onSubmit={handleOwnerLogin} className="space-y-4">
                   <label className="block text-sm font-medium">
                     Owner Access Key
-                    <input
-                      name="accessKey"
-                      type="password"
-                      required
-                      autoComplete="current-password"
-                      className={`${adminInput} mt-1`}
-                    />
+                    <div className="relative mt-1">
+                      <input
+                        name="accessKey"
+                        type={showAccessKey ? "text" : "password"}
+                        required
+                        autoComplete="current-password"
+                        className={`${adminInput} pr-10`}
+                      />
+                      <button
+                        type="button"
+                        onClick={() => setShowAccessKey((v) => !v)}
+                        aria-label={showAccessKey ? "Hide access key" : "Show access key"}
+                        className="absolute right-2.5 top-1/2 -translate-y-1/2 rounded p-1 text-muted-foreground hover:text-foreground cursor-pointer"
+                      >
+                        {showAccessKey ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+                      </button>
+                    </div>
                   </label>
                   <button type="submit" disabled={busy} className={`${adminBtnPrimary} w-full py-2.5`}>
                     <KeyRound className="h-4 w-4" />

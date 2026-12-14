@@ -30,6 +30,7 @@ import {
 import {
   calculateQuotationTotals,
   formatDateIN,
+  validateOrderStatusTransition,
   type BusinessProfile,
   type DispatchStatus,
   type DocumentRow,
@@ -1791,11 +1792,27 @@ export async function updateAdminOrder(
 ) {
   if (isSupabaseConfigured()) return sbStore.sbUpdateAdminOrder(actor, input);
   return withB2BDb(async (db) => {
-    const order = await db.get<{ id: string; order_number: string; total_paise: number }>(
-      "SELECT id, order_number, total_paise FROM orders WHERE id = ?",
+    const order = await db.get<{
+      id: string;
+      order_number: string;
+      total_paise: number;
+      status: OrderStatus;
+      customer_confirmed_at: string | null;
+    }>(
+      "SELECT id, order_number, total_paise, status, customer_confirmed_at FROM orders WHERE id = ?",
       [input.id],
     );
     if (!order) throw new Error("Order not found.");
+
+    const previousStatus = order.status;
+    const targetStatus: OrderStatus | undefined =
+      input.status ?? (input.customerConfirmed ? "Confirmed" : undefined);
+    if (targetStatus) {
+      validateOrderStatusTransition(previousStatus, targetStatus, {
+        customerConfirmed: input.customerConfirmed,
+        hasCustomerApproval: Boolean(order.customer_confirmed_at),
+      });
+    }
 
     const updates: string[] = ["updated_at = CURRENT_TIMESTAMP"];
     const params: (string | number | null)[] = [];
@@ -1849,13 +1866,15 @@ export async function updateAdminOrder(
     await db.run(`UPDATE orders SET ${updates.join(", ")} WHERE id = ?`, params);
     await recordAuditLog(db, actor, "update_order", "order", input.id, {
       orderNumber: order.order_number,
+      previousStatus,
       status: input.status,
       paymentStatus: input.paymentStatus,
       customerConfirmed: input.customerConfirmed,
     });
-  }).then(async () => {
+    return { previousStatus };
+  }).then(async ({ previousStatus }) => {
     const effectiveStatus = input.status ?? (input.customerConfirmed ? "Confirmed" : undefined);
-    if (effectiveStatus) {
+    if (effectiveStatus && effectiveStatus !== previousStatus) {
       await notifyOrderStatusTransition(input.id, effectiveStatus);
     }
   });
@@ -1872,6 +1891,8 @@ export async function updateAdminOrderPricing(
       packaging?: string | undefined;
       quantity?: number | undefined;
     }[];
+    packagingPaise?: number | undefined;
+    otherChargesPaise?: number | undefined;
     discountPaise: number;
     freightPaise: number;
     expectedDeliveryDate?: string | null | undefined;
@@ -1933,10 +1954,15 @@ export async function updateAdminOrderPricing(
       );
     }
 
+    const packagingPaise = Math.max(0, input.packagingPaise ?? 0);
+    const otherChargesPaise = Math.max(0, input.otherChargesPaise ?? 0);
+    const combinedSubtotalPaise = calc.subtotalPaise + packagingPaise + otherChargesPaise;
+    const grandTotalPaise = calc.totalPaise + packagingPaise + otherChargesPaise;
+
     const nextPayStatus: PaymentStatus =
-      calc.totalPaise === 0
+      grandTotalPaise === 0
         ? "Unpaid"
-        : order.paid_paise >= calc.totalPaise
+        : order.paid_paise >= grandTotalPaise
           ? "Paid"
           : order.paid_paise > 0
             ? "Partial"
@@ -1953,13 +1979,13 @@ export async function updateAdminOrderPricing(
       "updated_at = CURRENT_TIMESTAMP",
     ];
     const params: (string | number | null)[] = [
-      calc.subtotalPaise,
+      combinedSubtotalPaise,
       calc.discountPaise,
       calc.taxPaise,
       calc.freightPaise,
-      calc.totalPaise,
+      grandTotalPaise,
       nextPayStatus,
-      calc.totalPaise > 0 ? 1 : 0,
+      grandTotalPaise > 0 ? 1 : 0,
     ];
     if (input.status !== undefined) {
       updates.push("status = ?");
@@ -1981,7 +2007,7 @@ export async function updateAdminOrderPricing(
       totalPaise: calc.totalPaise,
       status: input.status ?? order.status,
     });
-    return { totalPaise: calc.totalPaise };
+    return { totalPaise: grandTotalPaise };
   });
 }
 
