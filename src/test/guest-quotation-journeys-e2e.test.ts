@@ -198,9 +198,11 @@ describe("Prime Fresh Complete B2B Journeys A–E (Guest Checkout, OTP Tracking,
     expect(order1Row.is_guest_order).toBe(true);
     expect(order1Row.status).toBe("Request Received");
     expect(order1Row.billing_address).toContain("Johari Bazar");
-    // order_received notifications logged honestly as skipped_not_configured
-    expect(order1Row.notifications.some((n) => n.eventType === "order_received")).toBe(true);
-    expect(order1Row.notifications.every((n) => n.status === "skipped_not_configured")).toBe(true);
+    // order_received in-app notification is sent while unconfigured external channels are honestly logged as skipped_not_configured
+    expect(order1Row.notifications.some((n) => n.eventType === "order_received" && n.channel === "in_app" && n.status === "sent")).toBe(true);
+    const externalNotifs = order1Row.notifications.filter((n) => n.channel !== "in_app");
+    expect(externalNotifs.length).toBeGreaterThan(0);
+    expect(externalNotifs.every((n) => n.status === "skipped_not_configured")).toBe(true);
 
     // Admin sends formal Quotation v1 with packaging, freight, GST, discount, notes
     const qv1 = await sendOrderQuotationRevision(admin, {

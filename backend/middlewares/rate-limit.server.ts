@@ -19,10 +19,13 @@ function pruneOldBuckets(now: number, maxAgeMs: number) {
 
 export function getClientIdentifier(): string {
   try {
+    // Prefer Cloudflare's authoritative client IP header before spoofable proxy headers
+    const cfIp = getRequestHeader("cf-connecting-ip");
+    if (cfIp) return cfIp.trim();
+    const realIp = getRequestHeader("x-real-ip");
+    if (realIp) return realIp.trim();
     const xff = getRequestHeader("x-forwarded-for");
     if (xff) return xff.split(",")[0]!.trim();
-    const realIp = getRequestHeader("x-real-ip") || getRequestHeader("cf-connecting-ip");
-    if (realIp) return realIp.trim();
   } catch {
     // Running inside unit tests without an active HTTP request context
   }

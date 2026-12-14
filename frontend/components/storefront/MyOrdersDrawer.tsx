@@ -21,6 +21,7 @@ import {
 } from "lucide-react";
 import {
   addMyOrderMessageFn,
+  clearGuestTrackingSessionFn,
   confirmMyOrderFn,
   customerSignInFn,
   customerSignOutFn,
@@ -28,7 +29,9 @@ import {
   deleteMyAddressFn,
   fetchMyAddressesFn,
   fetchMyOrdersFn,
+  getGuestTrackedOrdersFn,
   requestLinkGuestOrdersOtpFn,
+  respondGuestOrderQuotationFn,
   respondMyOrderQuotationFn,
   saveMyAddressFn,
   updateMyProfileFn,
@@ -38,6 +41,7 @@ import type {
   CustomerOrderRecord,
   CustomerPrincipal,
 } from "@backend/services/customer-portal.server";
+import type { TrackedOrderRecord } from "@backend/services/order-workflow.server";
 import { formatDateIN, formatINR, type CustomerAddressRecord } from "@backend/models/types";
 import { INDIAN_STATES } from "@backend/models/pricing";
 import { formatQty } from "@frontend/services/cart";
@@ -79,16 +83,25 @@ export function MyOrdersDrawer({
   customer,
   onAuthChange,
   onReorder,
+  initialOrderRef,
+  onNotificationsChanged,
 }: {
   open: boolean;
   onClose: () => void;
   customer: CustomerPrincipal | null;
   onAuthChange: (nextCustomer: CustomerPrincipal | null) => void;
   onReorder?: (order: CustomerOrderRecord) => void;
+  initialOrderRef?: string | null | undefined;
+  onNotificationsChanged?: (() => void) | undefined;
 }) {
   const [authMode, setAuthMode] = useState<"signin" | "signup">("signin");
   const [activeTab, setActiveTab] = useState<BuyerTab>("orders");
   const [orders, setOrders] = useState<CustomerOrderRecord[]>([]);
+  const [guestOrders, setGuestOrders] = useState<TrackedOrderRecord[]>([]);
+  const [guestPhoneMasked, setGuestPhoneMasked] = useState("");
+  const [guestVerified, setGuestVerified] = useState(false);
+  const [loadingGuestOrders, setLoadingGuestOrders] = useState(false);
+  const [showOptionalAuth, setShowOptionalAuth] = useState(false);
   const [addresses, setAddresses] = useState<CustomerAddressRecord[]>([]);
   const [loadingOrders, setLoadingOrders] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -148,6 +161,27 @@ export function MyOrdersDrawer({
     setLoadingOrders(false);
   }
 
+  async function loadGuestOrders() {
+    setLoadingGuestOrders(true);
+    try {
+      const res = await getGuestTrackedOrdersFn();
+      if (res.ok && res.data.verified) {
+        setGuestVerified(true);
+        setGuestPhoneMasked(res.data.phoneMasked);
+        setGuestOrders(res.data.orders);
+      } else {
+        setGuestVerified(false);
+        setGuestPhoneMasked("");
+        setGuestOrders([]);
+      }
+    } catch {
+      setGuestVerified(false);
+      setGuestOrders([]);
+    } finally {
+      setLoadingGuestOrders(false);
+    }
+  }
+
   useEffect(() => {
     if (open && customer) {
       setProfileForm({
@@ -158,6 +192,10 @@ export function MyOrdersDrawer({
       });
       setLinkPhone((prev) => prev || customer.phone);
       void loadDashboardData();
+    } else if (open && !customer) {
+      setOrders([]);
+      setAddresses([]);
+      void loadGuestOrders();
     } else if (!customer) {
       setOrders([]);
       setAddresses([]);
@@ -242,6 +280,47 @@ export function MyOrdersDrawer({
     void loadDashboardData();
   }
 
+  async function handleGuestQuotationDecision(
+    order: TrackedOrderRecord,
+    versionNumber: number,
+    decision: "accept" | "request_changes" | "reject",
+    note = "",
+  ) {
+    setBusy(true);
+    setError("");
+    setNotice("");
+    const res = await respondGuestOrderQuotationFn({
+      data: { orderId: order.id, versionNumber, decision, note },
+    });
+    setBusy(false);
+    if (!res.ok) {
+      setError(res.message);
+      return;
+    }
+    setChangeOrderId(null);
+    setChangeNote("");
+    setNotice(
+      decision === "accept"
+        ? `Quotation v${versionNumber} accepted — Order ${order.orderNumber} is now Confirmed.`
+        : decision === "request_changes"
+          ? `Change request logged on Quotation v${versionNumber}. Our mill team will send an updated quotation.`
+          : `Quotation v${versionNumber} rejected — Order ${order.orderNumber} has been cancelled.`,
+    );
+    onNotificationsChanged?.();
+    void loadGuestOrders();
+  }
+
+  async function handleClearGuestSession() {
+    setBusy(true);
+    await clearGuestTrackingSessionFn();
+    setBusy(false);
+    setGuestVerified(false);
+    setGuestPhoneMasked("");
+    setGuestOrders([]);
+    setNotice("");
+    onNotificationsChanged?.();
+  }
+
   async function handleQuotationDecision(
     order: CustomerOrderRecord,
     versionNumber: number,
@@ -268,6 +347,7 @@ export function MyOrdersDrawer({
           ? `Change request submitted on Quotation v${versionNumber}.`
           : `Order ${order.orderNumber} has been cancelled.`,
     );
+    onNotificationsChanged?.();
     void loadDashboardData();
   }
 
@@ -413,9 +493,15 @@ export function MyOrdersDrawer({
         {/* Header */}
         <div className="flex items-center justify-between border-b border-border px-6 py-4">
           <div>
-            <p className="eyebrow">Optional Buyer Account</p>
+            <p className="eyebrow">
+              {customer
+                ? "Registered Buyer Dashboard"
+                : guestVerified
+                  ? "Guest Order History"
+                  : "Orders & Optional Buyer Account"}
+            </p>
             <h2 id="my-orders-title" className="font-display text-2xl leading-tight">
-              My Orders &amp; Buyer Dashboard
+              My Orders
             </h2>
           </div>
           <button
@@ -431,142 +517,423 @@ export function MyOrdersDrawer({
         {/* Body */}
         <div className="flex-1 overflow-y-auto px-6 py-5">
           {!customer ? (
-            <div className="mx-auto max-w-md space-y-5 py-4">
-              {/* Guest tracking shortcut */}
-              <div className="rounded-xl border border-primary/35 bg-primary/5 p-4 text-xs space-y-2">
-                <p className="font-semibold text-foreground">
-                  Ordered as a guest? No account needed!
-                </p>
-                <p className="text-muted-foreground">
-                  Track your order status, review quotations, and approve revisions using just your
-                  Order Reference and mobile OTP.
-                </p>
-                <a href="/track" className={`${btnGold} w-full`}>
-                  Track Guest Order via OTP <ExternalLink className="h-3.5 w-3.5" />
-                </a>
-              </div>
-
-              <div className="rounded-xl border border-border bg-background/60 p-4 text-xs leading-relaxed text-muted-foreground">
-                <p className="flex items-center gap-1.5 font-medium text-foreground">
-                  <Lock className="h-3.5 w-3.5 text-primary" /> Optional Registered Buyer Portal
-                </p>
-                <p className="mt-1">
-                  Sign in or create an optional buyer account for saved billing &amp; delivery
-                  addresses, full order history, and 1-click reorders.
-                </p>
-              </div>
-
-              <div className="grid grid-cols-2 gap-1 rounded-lg border border-border bg-background p-1 text-xs font-medium">
-                <button
-                  type="button"
-                  onClick={() => {
-                    setError("");
-                    setAuthMode("signin");
-                  }}
-                  className={`rounded-md py-2 transition cursor-pointer ${
-                    authMode === "signin"
-                      ? "bg-primary text-primary-foreground"
-                      : "text-muted-foreground hover:text-foreground"
-                  }`}
-                >
-                  Sign In
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setError("");
-                    setAuthMode("signup");
-                  }}
-                  className={`rounded-md py-2 transition cursor-pointer ${
-                    authMode === "signup"
-                      ? "bg-primary text-primary-foreground"
-                      : "text-muted-foreground hover:text-foreground"
-                  }`}
-                >
-                  Create Buyer Account
-                </button>
-              </div>
-
-              {error && (
-                <p
-                  role="alert"
-                  className="rounded-lg border border-destructive/40 bg-destructive/10 px-3.5 py-2.5 text-xs text-destructive"
-                >
-                  {error}
-                </p>
-              )}
-
-              {authMode === "signin" ? (
-                <form onSubmit={handleSignIn} className="space-y-3.5">
-                  <label className="block text-xs text-muted-foreground">
-                    Business Email *
-                    <input
-                      name="email"
-                      type="email"
-                      required
-                      autoComplete="email"
-                      className={fieldCls}
-                    />
-                  </label>
-                  <label className="block text-xs text-muted-foreground">
-                    Password *
-                    <input
-                      name="password"
-                      type="password"
-                      required
-                      autoComplete="current-password"
-                      className={fieldCls}
-                    />
-                  </label>
-                  <button type="submit" disabled={busy} className={`${btnGold} w-full`}>
-                    {busy ? "Signing in..." : "Sign In to My Orders"}
-                  </button>
-                </form>
-              ) : (
-                <form onSubmit={handleSignUp} className="space-y-3.5">
-                  <label className="block text-xs text-muted-foreground">
-                    Business / Company Name *
-                    <input name="businessName" required className={fieldCls} />
-                  </label>
-                  <div className="grid gap-3 sm:grid-cols-2">
-                    <label className="block text-xs text-muted-foreground">
-                      Contact Person *
-                      <input name="contactPerson" required className={fieldCls} />
-                    </label>
-                    <label className="block text-xs text-muted-foreground">
-                      Mobile Number *
-                      <input name="phone" type="tel" required className={fieldCls} />
-                    </label>
+            <div className="space-y-5 py-2">
+              {loadingGuestOrders ? (
+                <div className="rounded-xl border border-border bg-background/60 p-6 text-center text-xs text-muted-foreground">
+                  Checking for recent guest orders…
+                </div>
+              ) : guestVerified && guestOrders.length > 0 ? (
+                <div className="space-y-4">
+                  <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-primary/35 bg-primary/5 px-4 py-3 text-xs">
+                    <div>
+                      <p className="font-semibold text-foreground">
+                        Guest Session ({guestPhoneMasked})
+                      </p>
+                      <p className="text-muted-foreground">
+                        Showing {guestOrders.length}{" "}
+                        {guestOrders.length === 1 ? "order" : "orders"} linked to this mobile number
+                        — no account required.
+                      </p>
+                    </div>
+                    <div className="flex items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={() => void loadGuestOrders()}
+                        className={btnGhost}
+                      >
+                        <RefreshCw className="h-3.5 w-3.5" /> Refresh
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => void handleClearGuestSession()}
+                        disabled={busy}
+                        className={btnGhost}
+                      >
+                        <LogOut className="h-3.5 w-3.5" /> Clear
+                      </button>
+                    </div>
                   </div>
-                  <label className="block text-xs text-muted-foreground">
-                    Business Email *
-                    <input
-                      name="email"
-                      type="email"
-                      required
-                      autoComplete="email"
-                      className={fieldCls}
-                    />
-                  </label>
-                  <label className="block text-xs text-muted-foreground">
-                    GSTIN (optional)
-                    <input name="gstin" maxLength={15} className={fieldCls} />
-                  </label>
-                  <label className="block text-xs text-muted-foreground">
-                    Password (min. 8 characters) *
-                    <input
-                      name="password"
-                      type="password"
-                      minLength={8}
-                      required
-                      autoComplete="new-password"
-                      className={fieldCls}
-                    />
-                  </label>
-                  <button type="submit" disabled={busy} className={`${btnGold} w-full`}>
-                    {busy ? "Creating Account..." : "Create Buyer Account"}
-                  </button>
-                </form>
+
+                  {error && (
+                    <p
+                      role="alert"
+                      className="rounded-lg border border-destructive/40 bg-destructive/10 px-3.5 py-2.5 text-xs text-destructive"
+                    >
+                      {error}
+                    </p>
+                  )}
+                  {notice && (
+                    <p
+                      role="status"
+                      className="rounded-lg border border-emerald-500/40 bg-emerald-500/10 px-3.5 py-2.5 text-xs text-emerald-300"
+                    >
+                      {notice}
+                    </p>
+                  )}
+
+                  {guestOrders.map((ord) => {
+                    const latestRev = ord.revisions[0] ?? null;
+                    const awaitingApproval =
+                      ord.status === "Awaiting Customer Confirmation" && latestRev !== null;
+                    const isHighlighted = Boolean(
+                      initialOrderRef &&
+                        ord.orderNumber.toLowerCase() === initialOrderRef.toLowerCase(),
+                    );
+                    const statusCls =
+                      STATUS_BADGE_MAP[ord.status] ??
+                      "border-border bg-muted/40 text-muted-foreground";
+
+                    return (
+                      <article
+                        key={ord.id}
+                        className={`rounded-xl border bg-background/60 p-4 space-y-3 ${
+                          isHighlighted
+                            ? "border-primary ring-2 ring-primary/50"
+                            : "border-border"
+                        }`}
+                      >
+                        <div className="flex flex-wrap items-start justify-between gap-2">
+                          <div>
+                            <div className="flex items-center gap-2">
+                              <span className="font-mono text-sm font-semibold text-foreground">
+                                {ord.orderNumber}
+                              </span>
+                              <span
+                                className={`rounded-full border px-2.5 py-0.5 text-[11px] font-medium ${statusCls}`}
+                              >
+                                {ord.status}
+                              </span>
+                            </div>
+                            <p className="mt-0.5 text-[11px] text-muted-foreground">
+                              {ord.businessName} · Submitted {formatDateIN(ord.createdAt)}
+                            </p>
+                          </div>
+                          <a
+                            href={`/track?ref=${encodeURIComponent(ord.orderNumber)}`}
+                            className="inline-flex items-center gap-1 text-xs font-medium text-primary hover:underline"
+                          >
+                            Full Details <ExternalLink className="h-3 w-3" />
+                          </a>
+                        </div>
+
+                        <ul className="divide-y divide-border rounded-lg border border-border/80 bg-card/50 px-3 text-xs">
+                          {ord.items.map((it) => (
+                            <li
+                              key={it.id}
+                              className="flex items-center justify-between gap-2 py-2"
+                            >
+                              <div className="min-w-0">
+                                <p className="font-medium text-foreground">{it.productName}</p>
+                                {it.packaging && (
+                                  <p className="text-[11px] text-muted-foreground">
+                                    {it.packaging}
+                                  </p>
+                                )}
+                              </div>
+                              <span className="shrink-0 font-semibold tabular-nums text-foreground">
+                                {formatQty(it.quantity)} {it.unit}
+                              </span>
+                            </li>
+                          ))}
+                        </ul>
+
+                        <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                          <span className="text-muted-foreground">
+                            {ord.pricingConfirmed
+                              ? `Final Payable: `
+                              : `Estimated Subtotal (excl. pending charges): `}
+                            <strong className="text-foreground tabular-nums">
+                              {ord.totalPaise > 0
+                                ? formatINR(ord.totalPaise)
+                                : "Awaiting Mill Quotation"}
+                            </strong>
+                          </span>
+                          {ord.deliveryAddress && (
+                            <span className="inline-flex items-center gap-1 text-[11px] text-muted-foreground">
+                              <MapPin className="h-3 w-3 text-primary" />
+                              {ord.deliveryAddress.slice(0, 48)}
+                              {ord.deliveryAddress.length > 48 ? "…" : ""}
+                            </span>
+                          )}
+                        </div>
+
+                        {latestRev && (
+                          <div className="rounded-lg border border-primary/30 bg-primary/5 p-3 text-xs space-y-2">
+                            <div className="flex flex-wrap items-center justify-between gap-2">
+                              <span className="font-semibold text-foreground">
+                                Quotation v{latestRev.versionNumber} ·{" "}
+                                {formatINR(latestRev.totalPaise)}
+                              </span>
+                              <span
+                                className={`rounded-full border px-2 py-0.5 text-[10px] font-medium ${
+                                  REV_BADGE[latestRev.status] ??
+                                  "border-border bg-muted/40 text-muted-foreground"
+                                }`}
+                              >
+                                {latestRev.status}
+                              </span>
+                            </div>
+                            {awaitingApproval && (
+                              <div className="space-y-2 pt-1">
+                                <div className="flex flex-wrap gap-2">
+                                  <button
+                                    type="button"
+                                    disabled={busy}
+                                    onClick={() =>
+                                      void handleGuestQuotationDecision(
+                                        ord,
+                                        latestRev.versionNumber,
+                                        "accept",
+                                      )
+                                    }
+                                    className={btnGold}
+                                  >
+                                    <CheckCircle2 className="h-3.5 w-3.5" /> Accept Quotation
+                                  </button>
+                                  <button
+                                    type="button"
+                                    disabled={busy}
+                                    onClick={() => {
+                                      setChangeOrderId(ord.id);
+                                      setChangeMode("request_changes");
+                                      setChangeNote("");
+                                    }}
+                                    className={btnGhost}
+                                  >
+                                    Request Changes
+                                  </button>
+                                  <button
+                                    type="button"
+                                    disabled={busy}
+                                    onClick={() => {
+                                      setChangeOrderId(ord.id);
+                                      setChangeMode("reject");
+                                      setChangeNote("");
+                                    }}
+                                    className="inline-flex items-center gap-1 rounded-lg border border-rose-500/40 px-3 py-1.5 text-xs font-medium text-rose-400 hover:bg-rose-500/10 cursor-pointer"
+                                  >
+                                    <XCircle className="h-3.5 w-3.5" /> Reject
+                                  </button>
+                                </div>
+
+                                {changeOrderId === ord.id && (
+                                  <div className="space-y-2 rounded-lg border border-border bg-background p-3">
+                                    <textarea
+                                      rows={2}
+                                      value={changeNote}
+                                      onChange={(e) => setChangeNote(e.target.value)}
+                                      placeholder={
+                                        changeMode === "request_changes"
+                                          ? "Describe the price, packaging, or quantity changes you need…"
+                                          : "Optional reason for rejecting this quotation…"
+                                      }
+                                      className="w-full rounded-lg border border-input bg-card px-2.5 py-1.5 text-xs text-foreground outline-none focus:border-primary"
+                                    />
+                                    <div className="flex items-center gap-2">
+                                      <button
+                                        type="button"
+                                        disabled={busy}
+                                        onClick={() =>
+                                          void handleGuestQuotationDecision(
+                                            ord,
+                                            latestRev.versionNumber,
+                                            changeMode,
+                                            changeNote,
+                                          )
+                                        }
+                                        className={btnGold}
+                                      >
+                                        Submit
+                                      </button>
+                                      <button
+                                        type="button"
+                                        onClick={() => setChangeOrderId(null)}
+                                        className={btnGhost}
+                                      >
+                                        Cancel
+                                      </button>
+                                    </div>
+                                  </div>
+                                )}
+                              </div>
+                            )}
+                          </div>
+                        )}
+
+                        {ord.dispatches.length > 0 && (
+                          <div className="rounded-lg border border-teal-500/30 bg-teal-500/5 px-3 py-2 text-[11px] text-teal-200 flex items-center gap-2">
+                            <Truck className="h-3.5 w-3.5 shrink-0" />
+                            <span>
+                              Dispatch {ord.dispatches[0]!.dispatchNumber}:{" "}
+                              {ord.dispatches[0]!.status}
+                              {ord.dispatches[0]!.lrNumber
+                                ? ` · LR ${ord.dispatches[0]!.lrNumber}`
+                                : ""}
+                            </span>
+                          </div>
+                        )}
+                      </article>
+                    );
+                  })}
+
+                  <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border pt-4 text-xs">
+                    <a href="/track" className={btnGhost}>
+                      Track Another Order via OTP <ExternalLink className="h-3.5 w-3.5" />
+                    </a>
+                    <button
+                      type="button"
+                      onClick={() => setShowOptionalAuth((v) => !v)}
+                      className="text-primary hover:underline cursor-pointer"
+                    >
+                      {showOptionalAuth
+                        ? "Hide Optional Buyer Account"
+                        : "Have a Buyer Account? Sign in / Register"}
+                    </button>
+                  </div>
+                </div>
+              ) : null}
+
+              {(!guestVerified || guestOrders.length === 0 || showOptionalAuth) && (
+                <div className="mx-auto max-w-md space-y-5 py-2">
+                  {/* Guest tracking shortcut */}
+                  {(!guestVerified || guestOrders.length === 0) && (
+                    <div className="rounded-xl border border-primary/35 bg-primary/5 p-4 text-xs space-y-2">
+                      <p className="font-semibold text-foreground">
+                        Ordered as a guest? No account needed!
+                      </p>
+                      <p className="text-muted-foreground">
+                        Track your order status, review quotations, and approve revisions using just
+                        your Order Reference and mobile OTP.
+                      </p>
+                      <a href="/track" className={`${btnGold} w-full`}>
+                        Track Guest Order via OTP <ExternalLink className="h-3.5 w-3.5" />
+                      </a>
+                    </div>
+                  )}
+
+                  <div className="rounded-xl border border-border bg-background/60 p-4 text-xs leading-relaxed text-muted-foreground">
+                    <p className="flex items-center gap-1.5 font-medium text-foreground">
+                      <Lock className="h-3.5 w-3.5 text-primary" /> Optional Registered Buyer Portal
+                    </p>
+                    <p className="mt-1">
+                      Sign in or create an optional buyer account for saved billing &amp; delivery
+                      addresses, full order history, and 1-click reorders.
+                    </p>
+                  </div>
+
+                  <div className="grid grid-cols-2 gap-1 rounded-lg border border-border bg-background p-1 text-xs font-medium">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setError("");
+                        setAuthMode("signin");
+                      }}
+                      className={`rounded-md py-2 transition cursor-pointer ${
+                        authMode === "signin"
+                          ? "bg-primary text-primary-foreground"
+                          : "text-muted-foreground hover:text-foreground"
+                      }`}
+                    >
+                      Sign In
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setError("");
+                        setAuthMode("signup");
+                      }}
+                      className={`rounded-md py-2 transition cursor-pointer ${
+                        authMode === "signup"
+                          ? "bg-primary text-primary-foreground"
+                          : "text-muted-foreground hover:text-foreground"
+                      }`}
+                    >
+                      Create Buyer Account
+                    </button>
+                  </div>
+
+                  {error && !guestVerified && (
+                    <p
+                      role="alert"
+                      className="rounded-lg border border-destructive/40 bg-destructive/10 px-3.5 py-2.5 text-xs text-destructive"
+                    >
+                      {error}
+                    </p>
+                  )}
+
+                  {authMode === "signin" ? (
+                    <form onSubmit={handleSignIn} className="space-y-3.5">
+                      <label className="block text-xs text-muted-foreground">
+                        Business Email *
+                        <input
+                          name="email"
+                          type="email"
+                          required
+                          autoComplete="email"
+                          className={fieldCls}
+                        />
+                      </label>
+                      <label className="block text-xs text-muted-foreground">
+                        Password *
+                        <input
+                          name="password"
+                          type="password"
+                          required
+                          autoComplete="current-password"
+                          className={fieldCls}
+                        />
+                      </label>
+                      <button type="submit" disabled={busy} className={`${btnGold} w-full`}>
+                        {busy ? "Signing in..." : "Sign In to My Orders"}
+                      </button>
+                    </form>
+                  ) : (
+                    <form onSubmit={handleSignUp} className="space-y-3.5">
+                      <label className="block text-xs text-muted-foreground">
+                        Business / Company Name *
+                        <input name="businessName" required className={fieldCls} />
+                      </label>
+                      <div className="grid gap-3 sm:grid-cols-2">
+                        <label className="block text-xs text-muted-foreground">
+                          Contact Person *
+                          <input name="contactPerson" required className={fieldCls} />
+                        </label>
+                        <label className="block text-xs text-muted-foreground">
+                          Mobile Number *
+                          <input name="phone" type="tel" required className={fieldCls} />
+                        </label>
+                      </div>
+                      <label className="block text-xs text-muted-foreground">
+                        Business Email *
+                        <input
+                          name="email"
+                          type="email"
+                          required
+                          autoComplete="email"
+                          className={fieldCls}
+                        />
+                      </label>
+                      <label className="block text-xs text-muted-foreground">
+                        GSTIN (optional)
+                        <input name="gstin" maxLength={15} className={fieldCls} />
+                      </label>
+                      <label className="block text-xs text-muted-foreground">
+                        Password (min. 8 characters) *
+                        <input
+                          name="password"
+                          type="password"
+                          minLength={8}
+                          required
+                          autoComplete="new-password"
+                          className={fieldCls}
+                        />
+                      </label>
+                      <button type="submit" disabled={busy} className={`${btnGold} w-full`}>
+                        {busy ? "Creating Account..." : "Create Buyer Account"}
+                      </button>
+                    </form>
+                  )}
+                </div>
               )}
             </div>
           ) : (

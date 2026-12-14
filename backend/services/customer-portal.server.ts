@@ -44,11 +44,15 @@ import {
   dispatchAdminNewActivityAlert,
   dispatchCustomerLifecycleNotification,
   isMigration006MissingError,
+  listCustomerInAppNotifications,
+  markCustomerInAppNotificationsRead,
 } from "@backend/services/notifications.server";
 import {
   addOrderMessage,
   getBulkOrderWorkflowMap,
   getBulkOrderWorkflowMapWithDb,
+  getVerifiedGuestPhoneFromCookie,
+  issueGuestTrackSessionCookie,
   linkVerifiedGuestSessionToCustomer,
   normalizePhoneDigits,
   requestLinkGuestOrdersOtp,
@@ -689,6 +693,9 @@ export async function submitPublicBulkOrder(
 
   const normalizedEmail = (input.email ?? "").trim().toLowerCase();
   const normalizedPhone = normalizePhoneDigits(input.phone);
+  if (normalizedPhone.length !== 10) {
+    throw new Error("Enter a valid 10-digit mobile number.");
+  }
   const signedInCustomer = await getCurrentCustomer(options?.explicitToken);
 
   if (isSupabaseConfigured()) {
@@ -840,27 +847,29 @@ export async function submitPublicBulkOrder(
       customerId = created.customer.id;
       signedInNow = true;
     } else {
-      // Guest submission: reuse ONLY an unowned guest record with same contact+business, else create new
+      // Guest submission: deduplicate unowned guest record by normalized phone (Migration 007 indexed, with fallback)
       let matchedGuestId = "";
-      if (normalizedEmail) {
-        const { data: guestCust } = await sb
-          .from("customers")
-          .select("id")
-          .is("auth_user_id", null)
-          .ilike("email", normalizedEmail)
-          .ilike("business_name", input.businessName.trim())
-          .is("archived_at", null)
-          .limit(1)
-          .maybeSingle();
-        if (guestCust?.id) matchedGuestId = String(guestCust.id);
-      } else {
+      const phoneLookup = await sb
+        .from("customers")
+        .select("id")
+        .is("auth_user_id", null)
+        .eq("phone_normalized", normalizedPhone)
+        .is("archived_at", null)
+        .order("updated_at", { ascending: false })
+        .limit(1)
+        .maybeSingle();
+
+      if (!phoneLookup.error && phoneLookup.data?.id) {
+        matchedGuestId = String(phoneLookup.data.id);
+      } else if (phoneLookup.error) {
+        // Pre-Migration 007 fallback when phone_normalized column does not exist yet
         const { data: guestCandidates } = await sb
           .from("customers")
-          .select("id, phone, business_name")
+          .select("id, phone")
           .is("auth_user_id", null)
-          .ilike("business_name", input.businessName.trim())
           .is("archived_at", null)
-          .limit(20);
+          .order("updated_at", { ascending: false })
+          .limit(200);
         const found = ((guestCandidates ?? []) as Record<string, unknown>[]).find(
           (c) => normalizePhoneDigits(String(c["phone"] ?? "")) === normalizedPhone,
         );
@@ -869,32 +878,48 @@ export async function submitPublicBulkOrder(
 
       if (matchedGuestId) {
         customerId = matchedGuestId;
-        await sb
+        const guestUpdatePayload: Record<string, unknown> = {
+          business_name: input.businessName.trim(),
+          contact_person: input.contactPerson.trim(),
+          phone: input.phone.trim(),
+          ...(normalizedEmail ? { email: normalizedEmail } : {}),
+          gstin: (input.gstin ?? "").trim(),
+          updated_at: new Date().toISOString(),
+        };
+        const updRes = await sb
           .from("customers")
-          .update({
-            contact_person: input.contactPerson.trim(),
-            phone: input.phone.trim(),
-            ...(normalizedEmail ? { email: normalizedEmail } : {}),
-            gstin: (input.gstin ?? "").trim(),
-            updated_at: new Date().toISOString(),
-          })
+          .update({ ...guestUpdatePayload, phone_normalized: normalizedPhone })
           .eq("id", customerId);
+        if (updRes.error) {
+          await sb.from("customers").update(guestUpdatePayload).eq("id", customerId);
+        }
       } else {
         const customerCode = await sbNextSequence("customer", "PF-CUST");
-        const { data: newCust, error: newCustErr } = await sb
+        const baseInsert = {
+          customer_code: customerCode,
+          business_name: input.businessName.trim(),
+          contact_person: input.contactPerson.trim(),
+          email: normalizedEmail,
+          phone: input.phone.trim(),
+          gstin: (input.gstin ?? "").trim(),
+          category: "Website B2B Buyer",
+          notes: "",
+        };
+        let newCust: { id: string } | null = null;
+        let newCustErr: { message?: string } | null = null;
+        const firstCust = await sb
           .from("customers")
-          .insert({
-            customer_code: customerCode,
-            business_name: input.businessName.trim(),
-            contact_person: input.contactPerson.trim(),
-            email: normalizedEmail,
-            phone: input.phone.trim(),
-            gstin: (input.gstin ?? "").trim(),
-            category: "Website B2B Buyer",
-            notes: "",
-          })
+          .insert({ ...baseInsert, phone_normalized: normalizedPhone })
           .select("id")
           .single();
+        if (firstCust.error && firstCust.error.message.includes("phone_normalized")) {
+          const retryCust = await sb.from("customers").insert(baseInsert).select("id").single();
+          newCust = retryCust.data as { id: string } | null;
+          newCustErr = retryCust.error;
+        } else {
+          newCust = firstCust.data as { id: string } | null;
+          newCustErr = firstCust.error;
+        }
         if (newCustErr || !newCust) {
           throw new Error(friendlyDbError(newCustErr?.message, "Could not create buyer record."));
         }
@@ -1061,6 +1086,14 @@ export async function submitPublicBulkOrder(
       summary: `${input.items.length} product line(s) · Delivery: ${(input.deliveryAddress || input.deliveryLocation || "To be confirmed").trim()}`,
     });
 
+    // Immediately issue signed httpOnly guest tracking session cookie for guest buyers
+    // so their submitted order and in-app notifications appear immediately without login or refresh loss.
+    if (!signedInNow) {
+      issueGuestTrackSessionCookie(input.phone, {
+        setSessionCookie: options?.setSessionCookie !== false,
+      });
+    }
+
     return {
       orderId: String(order.id),
       orderNumber,
@@ -1218,33 +1251,31 @@ export async function submitPublicBulkOrder(
       signedInNow = true;
     } else {
       let guestId = "";
-      if (normalizedEmail) {
-        const guest = await db.get<{ id: string }>(
-          "SELECT id FROM customers WHERE auth_user_id IS NULL AND LOWER(email) = ? AND LOWER(business_name) = ? AND archived_at IS NULL",
-          [normalizedEmail, input.businessName.trim().toLowerCase()],
-        );
-        if (guest) guestId = guest.id;
-      } else {
-        const candidates = await db.all<{ id: string; phone: string }>(
-          "SELECT id, phone FROM customers WHERE auth_user_id IS NULL AND LOWER(business_name) = ? AND archived_at IS NULL",
-          [input.businessName.trim().toLowerCase()],
-        );
-        const matched = candidates.find((c) => normalizePhoneDigits(c.phone) === normalizedPhone);
-        if (matched) guestId = matched.id;
-      }
+      const candidates = await db.all<{ id: string; phone: string }>(
+        "SELECT id, phone FROM customers WHERE auth_user_id IS NULL AND archived_at IS NULL ORDER BY updated_at DESC",
+      );
+      const matched = candidates.find((c) => normalizePhoneDigits(c.phone) === normalizedPhone);
+      if (matched) guestId = matched.id;
 
       if (guestId) {
         customerId = guestId;
         await db.run(
-          "UPDATE customers SET contact_person = ?, phone = ?, gstin = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?",
-          [input.contactPerson.trim(), input.phone.trim(), (input.gstin ?? "").trim(), customerId],
+          "UPDATE customers SET business_name = ?, contact_person = ?, phone = ?, phone_normalized = ?, gstin = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?",
+          [
+            input.businessName.trim(),
+            input.contactPerson.trim(),
+            input.phone.trim(),
+            normalizedPhone,
+            (input.gstin ?? "").trim(),
+            customerId,
+          ],
         );
       } else {
         customerId = crypto.randomUUID();
         const customerCode = await nextSequenceNumber(db, "customer", "PF-CUST");
         await db.run(
-          `INSERT INTO customers (id, customer_code, business_name, contact_person, email, phone, gstin, category, notes)
-           VALUES (?, ?, ?, ?, ?, ?, ?, 'Website B2B Buyer', '')`,
+          `INSERT INTO customers (id, customer_code, business_name, contact_person, email, phone, phone_normalized, gstin, category, notes)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'Website B2B Buyer', '')`,
           [
             customerId,
             customerCode,
@@ -1252,6 +1283,7 @@ export async function submitPublicBulkOrder(
             input.contactPerson.trim(),
             normalizedEmail,
             input.phone.trim(),
+            normalizedPhone,
             (input.gstin ?? "").trim(),
           ],
         );
@@ -1418,6 +1450,11 @@ export async function submitPublicBulkOrder(
       phone: input.phone.trim(),
       summary: `${input.items.length} product line(s) · Delivery: ${(input.deliveryAddress || input.deliveryLocation || "To be confirmed").trim()}`,
     });
+    if (!created.signedInNow) {
+      issueGuestTrackSessionCookie(input.phone, {
+        setSessionCookie: options?.setSessionCookie !== false,
+      });
+    }
     return {
       orderId: created.orderId,
       orderNumber: created.orderNumber,
@@ -2026,4 +2063,79 @@ export async function linkCurrentGuestSessionToMyAccount(
   const customer = await getCurrentCustomer(explicitCustomerToken);
   if (!customer) throw new Error("Please sign in to link previous guest orders.");
   return linkVerifiedGuestSessionToCustomer(customer.id, explicitGuestToken);
+}
+
+// ============================================================================
+// CUSTOMER IN-APP NOTIFICATION CENTRE (SCOPED STRICTLY TO VERIFIED OWNER)
+// ============================================================================
+
+export async function getMyCustomerNotifications(
+  explicitCustomerToken?: string,
+  explicitGuestToken?: string,
+): Promise<{
+  authenticated: boolean;
+  mode: "account" | "guest" | "none";
+  notifications: CustomerNotificationRecord[];
+  unreadCount: number;
+}> {
+  safeNoStore();
+  const customer = await getCurrentCustomer(explicitCustomerToken);
+  if (customer) {
+    const res = await listCustomerInAppNotifications({
+      customerId: customer.id,
+      phoneNormalized: normalizePhoneDigits(customer.phone),
+    });
+    return {
+      authenticated: true,
+      mode: "account",
+      notifications: res.notifications,
+      unreadCount: res.unreadCount,
+    };
+  }
+
+  const guestPhone = getVerifiedGuestPhoneFromCookie(explicitGuestToken);
+  if (guestPhone) {
+    const res = await listCustomerInAppNotifications({
+      phoneNormalized: guestPhone,
+    });
+    return {
+      authenticated: true,
+      mode: "guest",
+      notifications: res.notifications,
+      unreadCount: res.unreadCount,
+    };
+  }
+
+  return {
+    authenticated: false,
+    mode: "none",
+    notifications: [],
+    unreadCount: 0,
+  };
+}
+
+export async function markMyCustomerNotificationsRead(
+  notificationId?: string,
+  explicitCustomerToken?: string,
+  explicitGuestToken?: string,
+): Promise<{ updated: number }> {
+  safeNoStore();
+  const customer = await getCurrentCustomer(explicitCustomerToken);
+  if (customer) {
+    return markCustomerInAppNotificationsRead({
+      customerId: customer.id,
+      phoneNormalized: normalizePhoneDigits(customer.phone),
+      notificationId,
+    });
+  }
+
+  const guestPhone = getVerifiedGuestPhoneFromCookie(explicitGuestToken);
+  if (guestPhone) {
+    return markCustomerInAppNotificationsRead({
+      phoneNormalized: guestPhone,
+      notificationId,
+    });
+  }
+
+  return { updated: 0 };
 }

@@ -12,6 +12,7 @@ import {
   type BusinessProfile,
   type CustomerNotificationEvent,
   type CustomerNotificationRecord,
+  type NotificationChannel,
   type OrderMessageRecord,
   type OrderQuotationRevisionLine,
   type OrderQuotationRevisionRecord,
@@ -145,6 +146,31 @@ export function clearGuestTrackingSession() {
   }
 }
 
+/**
+ * Issues a signed httpOnly guest tracking cookie for a phone number that just placed a guest order.
+ * Allows immediate access to Guest Order History, Track Order, and Notification Bell without login.
+ */
+export function issueGuestTrackSessionCookie(
+  phone: string,
+  options?: { setSessionCookie?: boolean },
+): string | null {
+  const phoneNormalized = normalizePhoneDigits(phone);
+  if (phoneNormalized.length < 7) return null;
+  const token = signGuestTrackToken(phoneNormalized);
+  if (options?.setSessionCookie !== false) {
+    safeSetGuestCookie(token);
+  }
+  return token;
+}
+
+/**
+ * Resolves the verified normalized phone number from the signed httpOnly guest tracking cookie.
+ */
+export function getVerifiedGuestPhoneFromCookie(explicitGuestToken?: string): string | null {
+  const session = verifyGuestTrackToken(explicitGuestToken ?? safeGetGuestCookie());
+  return session?.phoneNormalized ?? null;
+}
+
 function safeNoStore() {
   try {
     setResponseHeader("Cache-Control", "private, no-store");
@@ -222,14 +248,17 @@ function mapNotificationRow(r: Record<string, unknown>): CustomerNotificationRec
   return {
     id: String(r["id"]),
     orderId: (r["order_id"] as string | null) ?? null,
+    orderNumber: String(r["order_number"] ?? ""),
     eventType: String(r["event_type"]) as CustomerNotificationEvent,
-    channel: String(r["channel"]) as "whatsapp" | "sms" | "email",
+    channel: String(r["channel"]) as NotificationChannel,
     recipient: String(r["recipient"] ?? ""),
     subject: String(r["subject"] ?? ""),
     body: String(r["body"] ?? ""),
     status: String(r["status"]) as "sent" | "skipped_not_configured" | "failed",
     providerName: String(r["provider_name"] ?? ""),
     errorMessage: String(r["error_message"] ?? ""),
+    isRead: Boolean(r["is_read"]),
+    readAt: (r["read_at"] as string | null) ?? null,
     createdAt: String(r["created_at"] ?? ""),
   };
 }
@@ -1237,7 +1266,7 @@ export async function respondToOrderQuotation(
       businessName,
       phone: customerPhone,
       email: customerEmail,
-      eventType: "order_cancelled",
+      eventType: "quotation_rejected",
       versionNumber: input.versionNumber,
       note: note || "Cancelled as per buyer rejection of quotation.",
     });
@@ -1747,7 +1776,7 @@ export type TrackedOrderRecord = {
 async function findOrderMatchingRefAndPhone(
   orderNumber: string,
   phoneNormalized: string,
-): Promise<{ id: string; orderNumber: string; rawPhone: string } | null> {
+): Promise<{ id: string; orderNumber: string; rawPhone: string; rawEmail: string } | null> {
   const ref = orderNumber.trim();
   if (!ref || !phoneNormalized) return null;
 
@@ -1755,44 +1784,59 @@ async function findOrderMatchingRefAndPhone(
     const sb = getSupabaseAdmin();
     const { data } = await sb
       .from("orders")
-      .select("id, order_number, customers(phone)")
+      .select("id, order_number, customers(phone, email)")
       .ilike("order_number", ref)
       .limit(1)
       .maybeSingle();
     if (!data) return null;
-    const cust = data.customers as { phone?: string } | null;
+    const cust = data.customers as { phone?: string; email?: string } | null;
     if (normalizePhoneDigits(cust?.phone ?? "") !== phoneNormalized) return null;
     return {
       id: String(data.id),
       orderNumber: String(data.order_number),
       rawPhone: cust?.phone ?? "",
+      rawEmail: cust?.email ?? "",
     };
   }
 
   return withB2BDb(async (db) => {
-    const row = await db.get<{ id: string; order_number: string; phone: string }>(
-      `SELECT o.id, o.order_number, c.phone
+    const row = await db.get<{ id: string; order_number: string; phone: string; email: string }>(
+      `SELECT o.id, o.order_number, c.phone, c.email
        FROM orders o JOIN customers c ON c.id = o.customer_id
        WHERE LOWER(o.order_number) = LOWER(?)
        LIMIT 1`,
       [ref],
     );
     if (!row || normalizePhoneDigits(row.phone) !== phoneNormalized) return null;
-    return { id: row.id, orderNumber: row.order_number, rawPhone: row.phone };
+    return { id: row.id, orderNumber: row.order_number, rawPhone: row.phone, rawEmail: row.email ?? "" };
   });
 }
 
 async function loadOrdersForVerifiedPhone(phoneNormalized: string): Promise<TrackedOrderRecord[]> {
   if (isSupabaseConfigured()) {
     const sb = getSupabaseAdmin();
-    const { data: custs } = await sb
+    let matchingCusts: Record<string, unknown>[] = [];
+
+    // Use indexed phone_normalized column (Migration 007) to avoid PostgREST's 1,000-row scan cap
+    const indexedRes = await sb
       .from("customers")
       .select("id, business_name, contact_person, phone, email, gstin, auth_user_id")
+      .eq("phone_normalized", phoneNormalized)
       .is("archived_at", null);
 
-    const matchingCusts = ((custs ?? []) as Record<string, unknown>[]).filter(
-      (c) => normalizePhoneDigits(String(c["phone"] ?? "")) === phoneNormalized,
-    );
+    if (!indexedRes.error) {
+      matchingCusts = (indexedRes.data ?? []) as Record<string, unknown>[];
+    } else {
+      // Pre-Migration 007 fallback
+      const { data: custs } = await sb
+        .from("customers")
+        .select("id, business_name, contact_person, phone, email, gstin, auth_user_id")
+        .is("archived_at", null);
+      matchingCusts = ((custs ?? []) as Record<string, unknown>[]).filter(
+        (c) => normalizePhoneDigits(String(c["phone"] ?? "")) === phoneNormalized,
+      );
+    }
+
     if (matchingCusts.length === 0) return [];
 
     const custMap = new Map(matchingCusts.map((c) => [String(c["id"]), c]));
@@ -2012,6 +2056,7 @@ export async function requestGuestOrderOtp(input: { orderNumber: string; phone: 
 
   const dispatchResult = await dispatchOtpMessage({
     phone: matched.rawPhone,
+    email: matched.rawEmail || undefined,
     otp,
     purpose: "track_order",
     orderNumber: matched.orderNumber,

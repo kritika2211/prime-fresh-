@@ -152,7 +152,7 @@ export function OrderBasketDrawer({
     if (customer) {
       setBusinessName((prev) => prev || customer.businessName);
       setContactPerson((prev) => prev || customer.contactPerson);
-      setPhone((prev) => prev || customer.phone);
+      setPhone((prev) => prev || customer.phone.replace(/\D/g, "").slice(-10));
       setEmail((prev) => prev || customer.email);
       setGstin((prev) => prev || customer.gstin);
       setCreateAccount(false);
@@ -326,8 +326,8 @@ export function OrderBasketDrawer({
       return;
     }
     const phoneDigits = phone.replace(/\D/g, "");
-    if (phoneDigits.length < 7 || phoneDigits.length > 15) {
-      setError("Enter a valid phone number (7 to 15 digits).");
+    if (phoneDigits.length !== 10) {
+      setError("Enter a valid 10-digit mobile number.");
       return;
     }
     if (email.trim() && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())) {
@@ -576,33 +576,22 @@ export function OrderBasketDrawer({
               )}
 
               <div className="flex flex-wrap justify-center gap-3 pt-2">
-                {submittedRef.signedIn ? (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      onClose();
-                      onOpenMyOrders();
-                    }}
-                    className={btnGold}
-                  >
-                    View in My Orders
-                  </button>
-                ) : (
-                  <a
-                    href={`/track?ref=${encodeURIComponent(submittedRef.orderNumber)}`}
-                    className={btnGold}
-                  >
-                    Track My Order (OTP)
-                  </a>
-                )}
-                {submittedRef.signedIn && (
-                  <a
-                    href={`/track?ref=${encodeURIComponent(submittedRef.orderNumber)}`}
-                    className={btnGhost}
-                  >
-                    Open Track Page
-                  </a>
-                )}
+                <button
+                  type="button"
+                  onClick={() => {
+                    onClose();
+                    onOpenMyOrders();
+                  }}
+                  className={btnGold}
+                >
+                  View in My Orders
+                </button>
+                <a
+                  href={`/track?ref=${encodeURIComponent(submittedRef.orderNumber)}`}
+                  className={btnGhost}
+                >
+                  Track My Order
+                </a>
                 <button
                   type="button"
                   onClick={() => {
@@ -618,14 +607,15 @@ export function OrderBasketDrawer({
               {!submittedRef.signedIn && (
                 <p className="text-[11px] text-muted-foreground">
                   Save reference <strong className="font-mono text-foreground">{submittedRef.orderNumber}</strong>.
-                  You can track status and approve quotations anytime at{" "}
+                  Your order is now visible in <strong>My Orders</strong> and the{" "}
+                  <strong>Notification Bell</strong>, or anytime at{" "}
                   <a
                     href={`/track?ref=${encodeURIComponent(submittedRef.orderNumber)}`}
                     className="text-primary hover:underline"
                   >
                     Track Order
                   </a>{" "}
-                  using your mobile number — no account required.
+                  — no account required.
                 </p>
               )}
             </div>
@@ -1178,13 +1168,39 @@ export function OrderBasketDrawer({
                 </label>
 
                 <label className="text-xs text-muted-foreground">
-                  Phone Number *
+                  Phone Number (10 Digits) *
                   <input
                     required
                     type="tel"
+                    inputMode="numeric"
+                    maxLength={10}
+                    pattern="[0-9]{10}"
                     value={phone}
-                    onChange={(e) => setPhone(e.target.value)}
-                    placeholder="+91 98XXXXXXXX"
+                    onKeyDown={(e) => {
+                      if (
+                        e.ctrlKey ||
+                        e.metaKey ||
+                        e.altKey ||
+                        [
+                          "Backspace",
+                          "Delete",
+                          "Tab",
+                          "Escape",
+                          "Enter",
+                          "ArrowLeft",
+                          "ArrowRight",
+                          "Home",
+                          "End",
+                        ].includes(e.key)
+                      ) {
+                        return;
+                      }
+                      if (!/^\d$/.test(e.key)) {
+                        e.preventDefault();
+                      }
+                    }}
+                    onChange={(e) => setPhone(e.target.value.replace(/\D/g, "").slice(0, 10))}
+                    placeholder="10-digit mobile number"
                     className={fieldCls}
                   />
                 </label>

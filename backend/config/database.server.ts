@@ -142,6 +142,7 @@ CREATE TABLE IF NOT EXISTS customers (
   contact_person TEXT NOT NULL,
   email TEXT NOT NULL DEFAULT '',
   phone TEXT NOT NULL,
+  phone_normalized TEXT NOT NULL DEFAULT '',
   gstin TEXT NOT NULL DEFAULT '',
   category TEXT NOT NULL DEFAULT 'Wholesale Distributor',
   notes TEXT NOT NULL DEFAULT '',
@@ -162,6 +163,7 @@ CREATE TABLE IF NOT EXISTS customer_sessions (
 );
 
 CREATE INDEX IF NOT EXISTS idx_customers_business ON customers(business_name);
+CREATE INDEX IF NOT EXISTS idx_customers_phone_norm ON customers(phone_normalized);
 
 CREATE TABLE IF NOT EXISTS customer_addresses (
   id TEXT PRIMARY KEY,
@@ -186,6 +188,7 @@ CREATE TABLE IF NOT EXISTS enquiries (
   company_name TEXT NOT NULL DEFAULT '',
   email TEXT NOT NULL DEFAULT '',
   phone TEXT NOT NULL,
+  phone_normalized TEXT NOT NULL DEFAULT '',
   gstin TEXT NOT NULL DEFAULT '',
   buyer_category TEXT NOT NULL DEFAULT '',
   product_id TEXT REFERENCES products(id) ON DELETE SET NULL,
@@ -521,12 +524,15 @@ CREATE TABLE IF NOT EXISTS customer_notifications (
   id TEXT PRIMARY KEY,
   order_id TEXT REFERENCES orders(id) ON DELETE CASCADE,
   customer_id TEXT REFERENCES customers(id) ON DELETE SET NULL,
+  order_number TEXT NOT NULL DEFAULT '',
+  phone_normalized TEXT NOT NULL DEFAULT '',
   event_type TEXT NOT NULL CHECK (
     event_type IN (
       'order_received',
       'quotation_sent',
       'quotation_revised',
       'quotation_accepted',
+      'quotation_rejected',
       'changes_requested',
       'order_confirmed',
       'payment_received',
@@ -536,7 +542,7 @@ CREATE TABLE IF NOT EXISTS customer_notifications (
       'order_cancelled'
     )
   ),
-  channel TEXT NOT NULL CHECK (channel IN ('whatsapp', 'sms', 'email')),
+  channel TEXT NOT NULL CHECK (channel IN ('whatsapp', 'sms', 'email', 'in_app')),
   recipient TEXT NOT NULL DEFAULT '',
   subject TEXT NOT NULL DEFAULT '',
   body TEXT NOT NULL DEFAULT '',
@@ -545,11 +551,17 @@ CREATE TABLE IF NOT EXISTS customer_notifications (
   ),
   provider_name TEXT NOT NULL DEFAULT '',
   error_message TEXT NOT NULL DEFAULT '',
+  is_read INTEGER NOT NULL DEFAULT 0,
+  read_at TEXT,
   created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
 
 CREATE INDEX IF NOT EXISTS idx_customer_notifications_order
   ON customer_notifications(order_id, created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_customer_notifications_customer_read
+  ON customer_notifications(customer_id, is_read, created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_customer_notifications_phone_read
+  ON customer_notifications(phone_normalized, is_read, created_at DESC);
 
 CREATE TABLE IF NOT EXISTS guest_otp_challenges (
   id TEXT PRIMARY KEY,

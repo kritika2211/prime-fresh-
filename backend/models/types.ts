@@ -169,6 +169,7 @@ export const CUSTOMER_NOTIFICATION_EVENTS = [
   "quotation_sent",
   "quotation_revised",
   "quotation_accepted",
+  "quotation_rejected",
   "changes_requested",
   "order_confirmed",
   "payment_received",
@@ -179,7 +180,7 @@ export const CUSTOMER_NOTIFICATION_EVENTS = [
 ] as const;
 export type CustomerNotificationEvent = (typeof CUSTOMER_NOTIFICATION_EVENTS)[number];
 
-export const NOTIFICATION_CHANNELS = ["whatsapp", "sms", "email"] as const;
+export const NOTIFICATION_CHANNELS = ["whatsapp", "sms", "email", "in_app"] as const;
 export type NotificationChannel = (typeof NOTIFICATION_CHANNELS)[number];
 
 export const sendOrderQuotationSchema = z.object({
@@ -374,6 +375,7 @@ export type OrderMessageRecord = {
 export type CustomerNotificationRecord = {
   id: string;
   orderId: string | null;
+  orderNumber?: string | undefined;
   eventType: CustomerNotificationEvent;
   channel: NotificationChannel;
   recipient: string;
@@ -382,6 +384,8 @@ export type CustomerNotificationRecord = {
   status: "sent" | "skipped_not_configured" | "failed";
   providerName: string;
   errorMessage: string;
+  isRead?: boolean | undefined;
+  readAt?: string | null | undefined;
   createdAt: string;
 };
 

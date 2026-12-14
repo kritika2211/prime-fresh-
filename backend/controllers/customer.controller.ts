@@ -66,4 +66,9 @@ export const customerController = {
     workflow.respondToGuestOrderQuotation(input),
   addGuestOrderMessage: (input: OrderMessageInput) => workflow.addGuestOrderMessage(input),
   downloadGuestOrderPdf: (orderId: string) => workflow.downloadGuestOrderPdf(orderId),
+
+  // Customer Notification Centre (works for both verified guest sessions and optional buyer accounts)
+  getMyNotifications: () => portal.getMyCustomerNotifications(),
+  markMyNotificationsRead: (notificationId?: string) =>
+    portal.markMyCustomerNotificationsRead(notificationId),
 };

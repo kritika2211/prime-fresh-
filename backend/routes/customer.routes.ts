@@ -307,3 +307,23 @@ export const downloadGuestOrderPdfFn = createServerFn({ method: "POST" })
       return customerController.downloadGuestOrderPdf(data.orderId);
     }),
   );
+
+// ============================================================================
+// CUSTOMER IN-APP NOTIFICATION CENTRE ROUTES
+// ============================================================================
+
+export const fetchMyNotificationsFn = createServerFn({ method: "POST" }).handler(async () =>
+  wrap(async () => {
+    const { customerController } = await import("@backend/controllers/customer.controller");
+    return customerController.getMyNotifications();
+  }),
+);
+
+export const markMyNotificationsReadFn = createServerFn({ method: "POST" })
+  .validator(z.object({ notificationId: z.string().uuid().optional() }).optional())
+  .handler(async ({ data }) =>
+    wrap(async () => {
+      const { customerController } = await import("@backend/controllers/customer.controller");
+      return customerController.markMyNotificationsRead(data?.notificationId);
+    }),
+  );

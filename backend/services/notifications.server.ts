@@ -11,6 +11,12 @@ import {
 
 export const ORDER_WORKFLOW_FALLBACK_KEY = "order_workflow_fallback_v1";
 
+function normalizeNotificationPhone(phone: string | undefined | null): string {
+  const digits = String(phone ?? "").replace(/\D/g, "");
+  if (digits.length >= 10) return digits.slice(-10);
+  return digits;
+}
+
 function readEnv(name: string): string {
   return getServerEnv(name);
 }
@@ -92,10 +98,15 @@ export function isMigration006MissingError(msg: string | undefined | null): bool
   );
 }
 
+type StoredFallbackNotification = CustomerNotificationRecord & {
+  customerId?: string | null | undefined;
+  phoneNormalized?: string | undefined;
+};
+
 type FallbackWorkflowBlob = {
   revisions: Record<string, unknown[]>;
   messages: Record<string, unknown[]>;
-  notifications: Record<string, CustomerNotificationRecord[]>;
+  notifications: Record<string, StoredFallbackNotification[]>;
   orderMeta: Record<
     string,
     {
@@ -328,6 +339,11 @@ export function buildNotificationCopy(params: {
         subject: `Quotation${vLabel} Accepted — ${ref} | Prime Fresh Oil Mills`,
         body: `Thank you ${params.businessName}. Your acceptance of quotation${vLabel}${totalStr} for order ${ref} has been recorded.`,
       };
+    case "quotation_rejected":
+      return {
+        subject: `Quotation${vLabel} Rejected & Order Cancelled — ${ref} | Prime Fresh Oil Mills`,
+        body: `Dear ${params.businessName}, your rejection of quotation${vLabel} for order ${ref} has been recorded and the order has been cancelled.${noteSuffix} You may submit a new order request anytime.`,
+      };
     case "changes_requested":
       return {
         subject: `Quotation Change Request Logged — ${ref} | Prime Fresh Oil Mills`,
@@ -367,14 +383,20 @@ export function buildNotificationCopy(params: {
 }
 
 async function persistNotificationLog(
-  record: CustomerNotificationRecord & { customerId: string | null },
+  record: CustomerNotificationRecord & {
+    customerId: string | null;
+    phoneNormalized?: string | undefined;
+  },
 ): Promise<void> {
+  const phoneNorm = record.phoneNormalized ?? normalizeNotificationPhone(record.recipient);
   if (isSupabaseConfigured()) {
     const sb = getSupabaseAdmin();
-    const { error } = await sb.from("customer_notifications").insert({
+    const extendedPayload = {
       id: record.id,
       order_id: record.orderId,
+      order_number: record.orderNumber ?? "",
       customer_id: record.customerId,
+      phone_normalized: phoneNorm,
       event_type: record.eventType,
       channel: record.channel,
       recipient: record.recipient,
@@ -383,10 +405,34 @@ async function persistNotificationLog(
       status: record.status,
       provider_name: record.providerName,
       error_message: record.errorMessage,
+      is_read: Boolean(record.isRead ?? false),
+      read_at: record.readAt ?? null,
       created_at: record.createdAt,
-    });
+    };
+
+    const { error } = await sb.from("customer_notifications").insert(extendedPayload);
     if (!error) return;
-    // Gracefully fall back to workflow blob if table missing or CHECK constraint predates new events
+
+    // If Migration 007 columns are not yet applied on Supabase, retry legacy insert for non-in_app channels
+    if (record.channel !== "in_app") {
+      const { error: legacyErr } = await sb.from("customer_notifications").insert({
+        id: record.id,
+        order_id: record.orderId,
+        customer_id: record.customerId,
+        event_type: record.eventType,
+        channel: record.channel,
+        recipient: record.recipient,
+        subject: record.subject,
+        body: record.body,
+        status: record.status,
+        provider_name: record.providerName,
+        error_message: record.errorMessage,
+        created_at: record.createdAt,
+      });
+      if (!legacyErr) return;
+    }
+
+    // Gracefully fall back to workflow blob if table/columns missing or CHECK constraint predates Migration 007
     try {
       const blob = await readSbWorkflowFallback();
       const bucketKey = record.orderId || "__global__";
@@ -394,6 +440,9 @@ async function persistNotificationLog(
       list.unshift({
         id: record.id,
         orderId: record.orderId,
+        orderNumber: record.orderNumber ?? "",
+        customerId: record.customerId,
+        phoneNormalized: phoneNorm,
         eventType: record.eventType,
         channel: record.channel,
         recipient: record.recipient,
@@ -402,6 +451,8 @@ async function persistNotificationLog(
         status: record.status,
         providerName: record.providerName,
         errorMessage: record.errorMessage,
+        isRead: Boolean(record.isRead ?? false),
+        readAt: record.readAt ?? null,
         createdAt: record.createdAt,
       });
       blob.notifications[bucketKey] = list.slice(0, 80);
@@ -416,13 +467,15 @@ async function persistNotificationLog(
     await withB2BDb(async (db) => {
       await db.run(
         `INSERT INTO customer_notifications (
-          id, order_id, customer_id, event_type, channel, recipient, subject, body,
-          status, provider_name, error_message, created_at
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+          id, order_id, order_number, customer_id, phone_normalized, event_type, channel, recipient,
+          subject, body, status, provider_name, error_message, is_read, read_at, created_at
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         [
           record.id,
           record.orderId,
+          record.orderNumber ?? "",
           record.customerId,
+          phoneNorm,
           record.eventType,
           record.channel,
           record.recipient,
@@ -431,6 +484,8 @@ async function persistNotificationLog(
           record.status,
           record.providerName,
           record.errorMessage,
+          record.isRead ? 1 : 0,
+          record.readAt ?? null,
           record.createdAt,
         ],
       );
@@ -514,8 +569,9 @@ export async function listRecentNotificationDeliveryLogs(
 }
 
 /**
- * Dispatches multi-channel customer notifications (WhatsApp, SMS, Email) for an order lifecycle event.
- * Never fabricates delivery success: unconfigured providers are logged honestly as `skipped_not_configured`.
+ * Dispatches multi-channel customer notifications (In-App + WhatsApp, SMS, Email) for an order lifecycle event.
+ * Always persists a real in-app notification for the website Notification Bell.
+ * Never fabricates external delivery success: unconfigured providers are logged honestly as `skipped_not_configured`.
  */
 export async function dispatchCustomerLifecycleNotification(params: {
   orderId: string;
@@ -530,6 +586,36 @@ export async function dispatchCustomerLifecycleNotification(params: {
   note?: string | undefined;
 }): Promise<CustomerNotificationRecord[]> {
   const { subject, body } = buildNotificationCopy(params);
+  const phoneNormalized = normalizeNotificationPhone(params.phone);
+  const nowIso = new Date().toISOString();
+
+  const results: CustomerNotificationRecord[] = [];
+
+  // 1. Always persist a real, customer-scoped in-app notification for the website Notification Bell
+  const inAppRecord: CustomerNotificationRecord = {
+    id: crypto.randomUUID(),
+    orderId: params.orderId,
+    orderNumber: params.orderNumber,
+    eventType: params.eventType,
+    channel: "in_app",
+    recipient: params.phone || params.email || params.businessName,
+    subject,
+    body,
+    status: "sent",
+    providerName: "Prime Fresh Website",
+    errorMessage: "",
+    isRead: false,
+    readAt: null,
+    createdAt: nowIso,
+  };
+  await persistNotificationLog({
+    ...inAppRecord,
+    customerId: params.customerId,
+    phoneNormalized,
+  });
+  results.push(inAppRecord);
+
+  // 2. Dispatch external channels (WhatsApp, SMS, Email) honestly
   const targets: { channel: NotificationChannel; recipient: string }[] = [
     { channel: "whatsapp", recipient: params.phone },
     { channel: "sms", recipient: params.phone },
@@ -538,7 +624,6 @@ export async function dispatchCustomerLifecycleNotification(params: {
     targets.push({ channel: "email", recipient: params.email.trim() });
   }
 
-  const results: CustomerNotificationRecord[] = [];
   for (const target of targets) {
     const res = await sendViaChannel({
       channel: target.channel,
@@ -549,6 +634,7 @@ export async function dispatchCustomerLifecycleNotification(params: {
     const record: CustomerNotificationRecord = {
       id: crypto.randomUUID(),
       orderId: params.orderId,
+      orderNumber: params.orderNumber,
       eventType: params.eventType,
       channel: target.channel,
       recipient: target.recipient,
@@ -557,26 +643,288 @@ export async function dispatchCustomerLifecycleNotification(params: {
       status: res.status,
       providerName: res.providerName,
       errorMessage: res.errorMessage,
+      isRead: false,
+      readAt: null,
       createdAt: new Date().toISOString(),
     };
-    await persistNotificationLog({ ...record, customerId: params.customerId });
+    await persistNotificationLog({
+      ...record,
+      customerId: params.customerId,
+      phoneNormalized,
+    });
     results.push(record);
   }
   return results;
 }
 
+function mapInAppNotificationRow(r: Record<string, unknown>): CustomerNotificationRecord {
+  return {
+    id: String(r["id"]),
+    orderId: (r["order_id"] as string | null) ?? null,
+    orderNumber: String(r["order_number"] ?? ""),
+    eventType: String(r["event_type"]) as CustomerNotificationEvent,
+    channel: String(r["channel"]) as NotificationChannel,
+    recipient: String(r["recipient"] ?? ""),
+    subject: String(r["subject"] ?? ""),
+    body: String(r["body"] ?? ""),
+    status: String(r["status"]) as "sent" | "skipped_not_configured" | "failed",
+    providerName: String(r["provider_name"] ?? ""),
+    errorMessage: String(r["error_message"] ?? ""),
+    isRead: Boolean(r["is_read"]),
+    readAt: (r["read_at"] as string | null) ?? null,
+    createdAt: String(r["created_at"] ?? ""),
+  };
+}
+
 /**
- * Attempts real OTP delivery via SMS and WhatsApp. Returns exact honest channel outcomes.
+ * Lists strictly scoped in-app notifications belonging ONLY to the verified customerId and/or phoneNormalized.
+ * Never returns another customer's notifications and never returns fabricated data.
+ */
+export async function listCustomerInAppNotifications(scope: {
+  customerId?: string | undefined;
+  phoneNormalized?: string | undefined;
+  limit?: number | undefined;
+}): Promise<{ notifications: CustomerNotificationRecord[]; unreadCount: number }> {
+  const customerId = scope.customerId?.trim() || "";
+  const phoneNormalized = normalizeNotificationPhone(scope.phoneNormalized);
+  const limit = Math.min(Math.max(scope.limit ?? 40, 1), 100);
+
+  if (!customerId && !phoneNormalized) {
+    return { notifications: [], unreadCount: 0 };
+  }
+
+  if (isSupabaseConfigured()) {
+    const sb = getSupabaseAdmin();
+    const collected: CustomerNotificationRecord[] = [];
+    const seen = new Set<string>();
+
+    // Query customer_notifications table (if Migration 007 is applied)
+    const tableQueries: Promise<Record<string, unknown>[]>[] = [];
+    if (customerId) {
+      tableQueries.push(
+        Promise.resolve(
+          sb
+            .from("customer_notifications")
+            .select("*")
+            .eq("channel", "in_app")
+            .eq("customer_id", customerId)
+            .order("created_at", { ascending: false })
+            .limit(limit),
+        ).then((r) => (r.error ? [] : ((r.data ?? []) as Record<string, unknown>[]))),
+      );
+    }
+    if (phoneNormalized) {
+      tableQueries.push(
+        Promise.resolve(
+          sb
+            .from("customer_notifications")
+            .select("*")
+            .eq("channel", "in_app")
+            .eq("phone_normalized", phoneNormalized)
+            .order("created_at", { ascending: false })
+            .limit(limit),
+        ).then((r) => (r.error ? [] : ((r.data ?? []) as Record<string, unknown>[]))),
+      );
+    }
+
+    const [tableBatches, fallbackBlob] = await Promise.all([
+      Promise.all(tableQueries),
+      readSbWorkflowFallback().catch(() => ({
+        revisions: {},
+        messages: {},
+        notifications: {} as Record<string, StoredFallbackNotification[]>,
+        orderMeta: {},
+      })),
+    ]);
+
+    for (const batch of tableBatches) {
+      for (const row of batch) {
+        const mapped = mapInAppNotificationRow(row);
+        if (!seen.has(mapped.id)) {
+          seen.add(mapped.id);
+          collected.push(mapped);
+        }
+      }
+    }
+
+    // Also include matching in-app notifications from fallback blob (pre-Migration 007 compatibility)
+    for (const list of Object.values(fallbackBlob.notifications ?? {})) {
+      if (!Array.isArray(list)) continue;
+      for (const item of list) {
+        if (!item || item.channel !== "in_app" || seen.has(item.id)) continue;
+        const matchesCustomer = Boolean(customerId && item.customerId === customerId);
+        const matchesPhone = Boolean(
+          phoneNormalized &&
+            (item.phoneNormalized === phoneNormalized ||
+              normalizeNotificationPhone(item.recipient) === phoneNormalized),
+        );
+        if (!matchesCustomer && !matchesPhone) continue;
+        seen.add(item.id);
+        collected.push({
+          id: item.id,
+          orderId: item.orderId ?? null,
+          orderNumber: item.orderNumber ?? "",
+          eventType: item.eventType,
+          channel: item.channel,
+          recipient: item.recipient,
+          subject: item.subject,
+          body: item.body,
+          status: item.status,
+          providerName: item.providerName,
+          errorMessage: item.errorMessage,
+          isRead: Boolean(item.isRead),
+          readAt: item.readAt ?? null,
+          createdAt: item.createdAt,
+        });
+      }
+    }
+
+    collected.sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+    const sliced = collected.slice(0, limit);
+    const unreadCount = sliced.filter((n) => !n.isRead).length;
+    return { notifications: sliced, unreadCount };
+  }
+
+  return withB2BDb(async (db) => {
+    const clauses: string[] = [];
+    const args: (string | number)[] = [];
+    if (customerId) {
+      clauses.push("customer_id = ?");
+      args.push(customerId);
+    }
+    if (phoneNormalized) {
+      clauses.push("phone_normalized = ?");
+      args.push(phoneNormalized);
+    }
+    args.push(limit);
+    const rows = await db.all<Record<string, unknown>>(
+      `SELECT * FROM customer_notifications
+       WHERE channel = 'in_app' AND (${clauses.join(" OR ")})
+       ORDER BY created_at DESC LIMIT ?`,
+      args,
+    );
+    const notifications = rows.map(mapInAppNotificationRow);
+    const unreadCount = notifications.filter((n) => !n.isRead).length;
+    return { notifications, unreadCount };
+  });
+}
+
+/**
+ * Marks one or all unread in-app notifications belonging strictly to the verified customer/guest as read.
+ */
+export async function markCustomerInAppNotificationsRead(scope: {
+  customerId?: string | undefined;
+  phoneNormalized?: string | undefined;
+  notificationId?: string | undefined;
+}): Promise<{ updated: number }> {
+  const customerId = scope.customerId?.trim() || "";
+  const phoneNormalized = normalizeNotificationPhone(scope.phoneNormalized);
+  const notificationId = scope.notificationId?.trim() || "";
+  const nowIso = new Date().toISOString();
+
+  if (!customerId && !phoneNormalized) {
+    return { updated: 0 };
+  }
+
+  if (isSupabaseConfigured()) {
+    const sb = getSupabaseAdmin();
+    let updated = 0;
+
+    if (customerId) {
+      let q = sb
+        .from("customer_notifications")
+        .update({ is_read: true, read_at: nowIso })
+        .eq("channel", "in_app")
+        .eq("customer_id", customerId)
+        .eq("is_read", false);
+      if (notificationId) q = q.eq("id", notificationId);
+      const { data, error } = await q.select("id");
+      if (!error && Array.isArray(data)) updated += data.length;
+    }
+
+    if (phoneNormalized) {
+      let q = sb
+        .from("customer_notifications")
+        .update({ is_read: true, read_at: nowIso })
+        .eq("channel", "in_app")
+        .eq("phone_normalized", phoneNormalized)
+        .eq("is_read", false);
+      if (notificationId) q = q.eq("id", notificationId);
+      const { data, error } = await q.select("id");
+      if (!error && Array.isArray(data)) updated += data.length;
+    }
+
+    // Also update fallback blob if any matching notifications live there
+    try {
+      const blob = await readSbWorkflowFallback();
+      let blobChanged = false;
+      for (const list of Object.values(blob.notifications ?? {})) {
+        if (!Array.isArray(list)) continue;
+        for (const item of list) {
+          if (!item || item.channel !== "in_app" || item.isRead) continue;
+          if (notificationId && item.id !== notificationId) continue;
+          const matchesCustomer = Boolean(customerId && item.customerId === customerId);
+          const matchesPhone = Boolean(
+            phoneNormalized &&
+              (item.phoneNormalized === phoneNormalized ||
+                normalizeNotificationPhone(item.recipient) === phoneNormalized),
+          );
+          if (!matchesCustomer && !matchesPhone) continue;
+          item.isRead = true;
+          item.readAt = nowIso;
+          blobChanged = true;
+          updated += 1;
+        }
+      }
+      if (blobChanged) {
+        await writeSbWorkflowFallback(blob);
+      }
+    } catch {
+      // Non-fatal
+    }
+
+    return { updated };
+  }
+
+  return withB2BDb(async (db) => {
+    const clauses: string[] = [];
+    const args: (string | number)[] = [nowIso];
+    if (customerId) {
+      clauses.push("customer_id = ?");
+      args.push(customerId);
+    }
+    if (phoneNormalized) {
+      clauses.push("phone_normalized = ?");
+      args.push(phoneNormalized);
+    }
+    let idClause = "";
+    if (notificationId) {
+      idClause = " AND id = ?";
+      args.push(notificationId);
+    }
+    const res = await db.run(
+      `UPDATE customer_notifications
+       SET is_read = 1, read_at = ?
+       WHERE channel = 'in_app' AND is_read = 0 AND (${clauses.join(" OR ")})${idClause}`,
+      args,
+    );
+    return { updated: Number(res.changes ?? 0) };
+  });
+}
+
+/**
+ * Attempts real OTP delivery via SMS, WhatsApp, and (when provided) Email. Returns exact honest channel outcomes.
  */
 export async function dispatchOtpMessage(params: {
   phone: string;
+  email?: string | undefined;
   otp: string;
   purpose: "track_order" | "link_account";
   orderNumber?: string;
 }): Promise<{
   deliveredAny: boolean;
   channels: {
-    channel: "sms" | "whatsapp";
+    channel: "sms" | "whatsapp" | "email";
     status: "sent" | "skipped_not_configured" | "failed";
     providerName: string;
     errorMessage: string;
@@ -587,22 +935,29 @@ export async function dispatchOtpMessage(params: {
       ? `Prime Fresh Oil Mills verification code: ${params.otp}. Use this code to link your previous guest orders to your buyer account. Valid for 10 minutes.`
       : `Prime Fresh Oil Mills order tracking OTP for ${params.orderNumber || "your order"}: ${params.otp}. Valid for 10 minutes. Do not share this code.`;
 
-  const channels: ("sms" | "whatsapp")[] = ["sms", "whatsapp"];
+  const targets: { channel: "sms" | "whatsapp" | "email"; recipient: string }[] = [
+    { channel: "sms", recipient: params.phone },
+    { channel: "whatsapp", recipient: params.phone },
+  ];
+  if (params.email?.trim()) {
+    targets.push({ channel: "email", recipient: params.email.trim() });
+  }
+
   const outcomes: {
-    channel: "sms" | "whatsapp";
+    channel: "sms" | "whatsapp" | "email";
     status: "sent" | "skipped_not_configured" | "failed";
     providerName: string;
     errorMessage: string;
   }[] = [];
 
-  for (const ch of channels) {
+  for (const target of targets) {
     const res = await sendViaChannel({
-      channel: ch,
-      recipient: params.phone,
+      channel: target.channel,
+      recipient: target.recipient,
       subject: "Prime Fresh Verification OTP",
       body,
     });
-    outcomes.push({ channel: ch, ...res });
+    outcomes.push({ channel: target.channel, ...res });
   }
 
   return {

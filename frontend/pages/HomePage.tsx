@@ -38,6 +38,7 @@ import {
 } from "@frontend/components/storefront/ProductDetailModal";
 import { OrderBasketDrawer } from "@frontend/components/storefront/OrderBasketDrawer";
 import { MyOrdersDrawer } from "@frontend/components/storefront/MyOrdersDrawer";
+import { NotificationBell } from "@frontend/components/storefront/NotificationBell";
 
 type Cat = "Oils" | "Seeds" | "Cakes";
 type CatalogItem = StorefrontProductView;
@@ -350,6 +351,8 @@ export function HomePage({
   const [basketOpen, setBasketOpen] = useState(false);
   const [basketInitialStep, setBasketInitialStep] = useState<"basket" | "checkout">("basket");
   const [ordersOpen, setOrdersOpen] = useState(false);
+  const [focusedOrderRef, setFocusedOrderRef] = useState<string | null>(null);
+  const [notifRefreshKey, setNotifRefreshKey] = useState(0);
   const [cartItems, setCartItems] = useState<CartItem[]>([]);
   const [cartHydrated, setCartHydrated] = useState(false);
   const [customer, setCustomer] = useState<CustomerPrincipal | null>(null);
@@ -508,9 +511,23 @@ export function HomePage({
             ))}
           </nav>
           <div className="flex shrink-0 items-center gap-2">
+            <NotificationBell
+              refreshTrigger={notifRefreshKey}
+              onOpenOrder={(orderRef) => {
+                setFocusedOrderRef(orderRef);
+                setOrdersOpen(true);
+              }}
+              onOpenMyOrders={() => {
+                setFocusedOrderRef(null);
+                setOrdersOpen(true);
+              }}
+            />
             <button
               type="button"
-              onClick={() => setOrdersOpen(true)}
+              onClick={() => {
+                setFocusedOrderRef(null);
+                setOrdersOpen(true);
+              }}
               aria-label="My Orders"
               className="inline-flex items-center gap-1.5 rounded-lg border border-border px-3 py-2 text-xs sm:text-sm font-medium text-foreground transition hover:border-primary hover:text-primary cursor-pointer"
             >
@@ -1337,18 +1354,28 @@ export function HomePage({
         onRemoveItem={handleRemoveCartItem}
         onClearCart={handleClearCart}
         onOrderSubmitted={(signedInNow) => {
+          setNotifRefreshKey((k) => k + 1);
           if (signedInNow) void refreshCustomerAuth();
         }}
-        onOpenMyOrders={() => setOrdersOpen(true)}
+        onOpenMyOrders={() => {
+          setFocusedOrderRef(null);
+          setOrdersOpen(true);
+        }}
       />
 
       <MyOrdersDrawer
         open={ordersOpen}
-        onClose={() => setOrdersOpen(false)}
+        onClose={() => {
+          setOrdersOpen(false);
+          setFocusedOrderRef(null);
+        }}
         customer={customer}
+        initialOrderRef={focusedOrderRef}
+        onNotificationsChanged={() => setNotifRefreshKey((k) => k + 1)}
         onReorder={handleReorder}
         onAuthChange={(nextCustomer) => {
           setCustomer(nextCustomer);
+          setNotifRefreshKey((k) => k + 1);
           if (nextCustomer && cartItems.length === 0) {
             const remoteCart = reconcileCartWithCatalog(
               parseStoredCart(nextCustomer.cartJson),
