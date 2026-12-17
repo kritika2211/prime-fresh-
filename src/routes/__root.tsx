@@ -15,6 +15,7 @@ import { useEffect, type ReactNode } from "react";
 
 import appCss from "@frontend/styles/globals.css?url";
 import { reportLovableError } from "@frontend/utils/error-reporting";
+import { OG_IMAGE_HEIGHT, OG_IMAGE_URL, OG_IMAGE_WIDTH, SITE_NAME } from "@frontend/utils/seo";
 
 function NotFoundComponent() {
   return (
@@ -78,35 +79,48 @@ function ErrorComponent({ error, reset }: ErrorComponentProps) {
 
 export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()({
   beforeLoad: async ({ location }) => ({ business: location.pathname === "/admin" ? publicBusiness() : await fetchPublicContact() }),
-  head: ({ match: { context: { business } } }) => ({
+  head: () => ({
     // Replace these placeholders with the app's name and description when first building the app.
     // Each content route, / included, must still set its own head(). Never add og:image or
     // twitter:image here: every page without its own would inherit the root's preview image.
     meta: [
       { charSet: "utf-8" },
       { name: "viewport", content: "width=device-width, initial-scale=1" },
-      { title: `${business?.tradeName ?? "Prime Fresh Oil Mills"} — B2B Edible Oils, Seeds & De-oiled Cakes` },
+      { title: "Prime Fresh Oil Mills | Bulk Edible Oil Mill & Supplier, Jaipur" },
       {
         name: "description",
         content:
-          "Wholesale manufacturer and bulk supplier of Yellow Mustard Oil, Black Mustard Oil, Groundnut Oil, White Sesame Seed Oil, raw oilseeds, and de-oiled cakes from Jaipur, Rajasthan.",
+          "Wholesale oil mill in Jaipur, Rajasthan supplying bulk yellow & black mustard oil, groundnut oil, white sesame oil, raw oilseeds, and de-oiled cakes for B2B buyers.",
+      },
+      {
+        name: "keywords",
+        content:
+          "Prime Fresh Oil Mills, Prime Fresh oil mill, bulk edible oil supplier, mustard oil manufacturer Jaipur, yellow mustard oil wholesale, black mustard oil bulk, groundnut oil supplier, white sesame seed oil wholesale, raw oilseeds supplier Rajasthan, de-oiled mustard cake bulk, private label edible oil India",
       },
       { property: "og:type", content: "website" },
-      { property: "og:site_name", content: business?.tradeName ?? "Prime Fresh Oil Mills" },
-      { property: "og:title", content: `${business?.tradeName ?? "Prime Fresh Oil Mills"} — Wholesale Edible Oils & Seeds` },
+      { property: "og:locale", content: "en_IN" },
+      { property: "og:site_name", content: SITE_NAME },
+      { property: "og:title", content: "Prime Fresh Oil Mills | Bulk Edible Oil Mill & Supplier, Jaipur" },
       {
         property: "og:description",
         content:
-          "Ex-factory B2B supply of cold-pressed & expeller edible oils, raw seeds, and de-oiled cakes from Jaipur, Rajasthan.",
+          "Ex-factory B2B supply of yellow & black mustard oil, groundnut oil, white sesame oil, raw oilseeds, and de-oiled cakes from Jaipur, Rajasthan.",
       },
-      { property: "og:image", content: "/images/hero.jpg" },
+      { property: "og:image", content: OG_IMAGE_URL },
+      { property: "og:image:width", content: OG_IMAGE_WIDTH },
+      { property: "og:image:height", content: OG_IMAGE_HEIGHT },
+      { property: "og:image:type", content: "image/jpeg" },
+      {
+        property: "og:image:alt",
+        content: "Prime Fresh Oil Mills — Bulk Yellow Mustard Oil, Edible Oils & Oilseeds",
+      },
       { name: "twitter:card", content: "summary_large_image" },
-      { name: "twitter:title", content: business?.tradeName ?? "Prime Fresh Oil Mills" },
+      { name: "twitter:title", content: "Prime Fresh Oil Mills | Bulk Edible Oil Mill & Supplier, Jaipur" },
       {
         name: "twitter:description",
         content: "Wholesale edible oils, raw oilseeds, and de-oiled cakes from Jaipur, Rajasthan.",
       },
-      { name: "twitter:image", content: "/images/hero.jpg" },
+      { name: "twitter:image", content: OG_IMAGE_URL },
     ],
     links: [
       {

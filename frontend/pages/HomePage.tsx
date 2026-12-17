@@ -39,6 +39,7 @@ import {
 import { OrderBasketDrawer } from "@frontend/components/storefront/OrderBasketDrawer";
 import { MyOrdersDrawer } from "@frontend/components/storefront/MyOrdersDrawer";
 import { NotificationBell } from "@frontend/components/storefront/NotificationBell";
+import { LOGO_IMAGE_URL, OG_IMAGE_URL, SITE_NAME, SITE_ORIGIN } from "@frontend/utils/seo";
 
 type Cat = "Oils" | "Seeds" | "Cakes";
 type CatalogItem = StorefrontProductView;
@@ -1290,7 +1291,7 @@ export function HomePage({
         </svg>
       </a>
 
-      {/* SEO Structured Data (Organization & FAQPage — zero visual change) */}
+      {/* SEO Structured Data (Organization, WebSite & FAQPage — zero visual change) */}
       <script
         type="application/ld+json"
         dangerouslySetInnerHTML={{
@@ -1298,31 +1299,84 @@ export function HomePage({
             {
               "@context": "https://schema.org",
               "@type": "Organization",
-              name: business.legalName,
-              alternateName: business.tradeName,
+              "@id": `${SITE_ORIGIN}/#organization`,
+              name: SITE_NAME,
+              legalName: business.legalName,
+              url: SITE_ORIGIN,
+              logo: {
+                "@type": "ImageObject",
+                url: LOGO_IMAGE_URL,
+                width: 501,
+                height: 512,
+              },
+              image: OG_IMAGE_URL,
+              description:
+                "Wholesale edible oil mill and bulk B2B supplier of yellow mustard oil, black mustard oil, groundnut oil, white sesame seed oil, raw oilseeds, and de-oiled cakes in Jaipur, Rajasthan, India.",
               telephone: business.phone,
               email: business.email,
-              logo: "/images/emblem.png",
+              ...(business.gstin ? { taxID: business.gstin } : {}),
+              ...(business.fssai
+                ? {
+                    identifier: {
+                      "@type": "PropertyValue",
+                      name: "FSSAI License",
+                      value: business.fssai,
+                    },
+                  }
+                : {}),
               address: {
                 "@type": "PostalAddress",
-                streetAddress: business.addressLines.slice(0, 2).join(", "),
+                streetAddress: business.addressLines
+                  .filter((line) => !line.toLowerCase().includes((business.city || "jaipur").toLowerCase()))
+                  .map((line) => line.replace(/[.,]\s*$/, "").trim())
+                  .filter(Boolean)
+                  .join(", "),
                 addressLocality: business.city,
                 addressRegion: business.state,
-                addressCountry: business.country,
+                addressCountry: "IN",
               },
+              hasMap: business.mapsUrl,
+              areaServed: {
+                "@type": "Country",
+                name: business.country || "India",
+              },
+              contactPoint: {
+                "@type": "ContactPoint",
+                contactType: "sales",
+                telephone: business.phone,
+                email: business.email,
+                areaServed: "IN",
+              },
+              knowsAbout: products.map((p) => p.name),
             },
             {
               "@context": "https://schema.org",
-              "@type": "FAQPage",
-              mainEntity: faqs.map((item) => ({
-                "@type": "Question",
-                name: item.question,
-                acceptedAnswer: {
-                  "@type": "Answer",
-                  text: item.answer,
-                },
-              })),
+              "@type": "WebSite",
+              "@id": `${SITE_ORIGIN}/#website`,
+              url: SITE_ORIGIN,
+              name: SITE_NAME,
+              alternateName: business.legalName,
+              inLanguage: "en-IN",
+              publisher: {
+                "@id": `${SITE_ORIGIN}/#organization`,
+              },
             },
+            ...(faqs.length > 0
+              ? [
+                  {
+                    "@context": "https://schema.org",
+                    "@type": "FAQPage",
+                    mainEntity: faqs.map((item) => ({
+                      "@type": "Question",
+                      name: item.question,
+                      acceptedAnswer: {
+                        "@type": "Answer",
+                        text: item.answer,
+                      },
+                    })),
+                  },
+                ]
+              : []),
           ]).replace(/</g, "\\u003c"),
         }}
       />

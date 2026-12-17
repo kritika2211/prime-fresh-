@@ -1,5 +1,6 @@
 User-agent: *
 Allow: /
 Disallow: /admin
+Disallow: /quote/
 
-Sitemap: /sitemap.xml
+Sitemap: https://primefreshoilmill.com/sitemap.xml

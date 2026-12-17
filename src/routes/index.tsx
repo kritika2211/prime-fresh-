@@ -7,6 +7,13 @@ import {
   type PublicStockSnapshot,
 } from "@backend/models/pricing";
 import { HomePage } from "@frontend/pages/HomePage";
+import {
+  OG_IMAGE_HEIGHT,
+  OG_IMAGE_URL,
+  OG_IMAGE_WIDTH,
+  SITE_NAME,
+  canonicalUrl,
+} from "@frontend/utils/seo";
 
 export const Route = createFileRoute("/")({
   loader: async () => {
@@ -30,27 +37,47 @@ export const Route = createFileRoute("/")({
   headers: () => ({
     "Cache-Control": "no-cache",
   }),
-  head: ({ match: { context: { business } } }) => ({
-    meta: [
-      { title: `${business.tradeName} — Edible Seeds, Oils & De-oiled Cakes` },
-      {
-        name: "description",
-        content:
-          `Yellow mustard oil, sesame oil, edible seeds and de-oiled cakes for brands, FMCG and private-label businesses. ${business.city}, ${business.state}.`,
-      },
-      {
-        property: "og:title",
-        content: `${business.tradeName} — Edible Seeds, Oils & De-oiled Cakes`,
-      },
-      {
-        property: "og:description",
-        content:
-          `Bulk and private-label supply of edible oils, seeds and de-oiled cakes from ${business.city}, ${business.state}.`,
-      },
-      { property: "og:type", content: "website" },
-      { name: "twitter:card", content: "summary_large_image" },
-    ],
-  }),
+  head: ({ match: { context: { business } } }) => {
+    const locationLabel =
+      [business.city, business.state].filter(Boolean).join(", ") || "Jaipur, Rajasthan";
+    const title = `${SITE_NAME} | Bulk Edible Oil Mill & Supplier, ${business.city || "Jaipur"}`;
+    const description = `Wholesale oil mill in ${locationLabel} supplying bulk yellow & black mustard oil, groundnut oil, white sesame seed oil, raw oilseeds, and de-oiled cakes for brands, FMCG, and private-label buyers.`;
+    const url = canonicalUrl("/");
+    return {
+      meta: [
+        { title },
+        { name: "description", content: description },
+        {
+          name: "keywords",
+          content:
+            "Prime Fresh Oil Mills, Prime Fresh oil mill, bulk edible oil supplier, mustard oil manufacturer Jaipur, yellow mustard oil wholesale, black mustard oil bulk, groundnut oil wholesale, white sesame seed oil supplier, edible oilseeds wholesale Rajasthan, de-oiled mustard cake supplier, private label edible oil manufacturer India",
+        },
+        {
+          name: "robots",
+          content: "index, follow, max-image-preview:large, max-snippet:-1, max-video-preview:-1",
+        },
+        { property: "og:type", content: "website" },
+        { property: "og:locale", content: "en_IN" },
+        { property: "og:site_name", content: SITE_NAME },
+        { property: "og:url", content: url },
+        { property: "og:title", content: title },
+        { property: "og:description", content: description },
+        { property: "og:image", content: OG_IMAGE_URL },
+        { property: "og:image:width", content: OG_IMAGE_WIDTH },
+        { property: "og:image:height", content: OG_IMAGE_HEIGHT },
+        { property: "og:image:type", content: "image/jpeg" },
+        {
+          property: "og:image:alt",
+          content: "Prime Fresh Oil Mills — Bulk Yellow Mustard Oil, Edible Oils & Oilseeds",
+        },
+        { name: "twitter:card", content: "summary_large_image" },
+        { name: "twitter:title", content: title },
+        { name: "twitter:description", content: description },
+        { name: "twitter:image", content: OG_IMAGE_URL },
+      ],
+      links: [{ rel: "canonical", href: url }],
+    };
+  },
   component: IndexRoute,
 });
 
