@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { closeAllDbConnections } from "@backend/config/sqlite-driver.server";
+import { withB2BDb } from "@backend/config/database.server";
 import { bootstrapSuperAdmin, signInStaff } from "@backend/middlewares/auth.middleware";
 import {
   getAdminInventory,
@@ -424,6 +425,46 @@ describe("B2B Bulk Ordering, Customer Privacy & Admin Pricing E2E", () => {
       notes: "",
       isActive: true,
     });
+
+    const packagingOrder = {
+      requestId: crypto.randomUUID(),
+      businessName: "Alpha Oil Distributors",
+      contactPerson: "Amit Jain",
+      phone: "9829011111",
+      email: "amit@alpha.test",
+      gstin: "",
+      deliveryLocation: "Jaipur, Rajasthan",
+      notes: "",
+      createAccountPassword: "",
+      websiteHoneypot: "",
+      items: [{
+        productId: oil.id, productName: oil.name, packaging: "10 tins × 15 litres",
+        packagingVariantId: packTin.id, packCount: 10, packSize: 15,
+        quantity: 150, unit: "litres" as const,
+      }],
+    };
+    const options = { explicitToken: relogin.token, setSessionCookie: false };
+    await expect(submitPublicBulkOrder({
+      ...packagingOrder,
+      items: [{ ...packagingOrder.items[0]!, productId: seeds.id, productName: seeds.name }],
+    }, options)).rejects.toThrow(/packaging.*unavailable/i);
+    await expect(submitPublicBulkOrder({
+      ...packagingOrder,
+      items: [{ ...packagingOrder.items[0]!, packSize: 20, quantity: 200 }],
+    }, options)).rejects.toThrow(/packaging size.*changed/i);
+    await expect(submitPublicBulkOrder({
+      ...packagingOrder,
+      items: [{ ...packagingOrder.items[0]!, quantity: 999 }],
+    }, options)).rejects.toThrow(/quantity.*does not match/i);
+
+    await syncCustomerCart([{ lineKey: "kept", productName: oil.name }], relogin.token);
+    await withB2BDb((db) => db.run("CREATE TRIGGER test_order_item_failure BEFORE INSERT ON order_items BEGIN SELECT RAISE(ABORT, 'simulated order item failure'); END"));
+    try {
+      await expect(submitPublicBulkOrder(packagingOrder, options)).rejects.toThrow(/simulated order item failure/);
+      expect((await getCurrentCustomer(relogin.token))?.cartJson).toEqual([{ lineKey: "kept", productName: oil.name }]);
+    } finally {
+      await withB2BDb((db) => db.run("DROP TRIGGER test_order_item_failure"));
+    }
 
     await savePricingLogisticsConfig(admin, {
       defaultDeliveryDays: 7,

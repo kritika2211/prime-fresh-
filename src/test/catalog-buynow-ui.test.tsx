@@ -241,6 +241,11 @@ describe("Product Catalogue Cards — Clean First Sight, Product Images, Know Mo
       target: { value: "MI Road, Jaipur" },
     });
 
+    const agreement = within(drawer).getByRole("checkbox", { name: /I confirm these B2B order details/i });
+    expect(agreement).not.toBeChecked();
+    fireEvent.click(within(drawer).getByRole("button", { name: "Request Bulk Order" }));
+    expect(submitBulkOrderMock).not.toHaveBeenCalled();
+    fireEvent.click(agreement);
     fireEvent.click(within(drawer).getByRole("button", { name: "Request Bulk Order" }));
 
     await waitFor(() => {

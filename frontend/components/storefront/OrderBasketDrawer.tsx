@@ -121,7 +121,7 @@ export function OrderBasketDrawer({
   const [specialInstructions, setSpecialInstructions] = useState("");
   const [createAccount, setCreateAccount] = useState(false);
   const [password, setPassword] = useState("");
-  const [acceptedPolicies, setAcceptedPolicies] = useState(true);
+  const [acceptedPolicies, setAcceptedPolicies] = useState(false);
   const [savedAddresses, setSavedAddresses] = useState<CustomerAddressRecord[]>([]);
 
   const [submitting, setSubmitting] = useState(false);
@@ -412,6 +412,7 @@ export function OrderBasketDrawer({
       setSpecialInstructions("");
       setPassword("");
       setCreateAccount(false);
+      setAcceptedPolicies(false);
       setStep("success");
       onOrderSubmitted(res.data.signedIn);
     } catch (err) {

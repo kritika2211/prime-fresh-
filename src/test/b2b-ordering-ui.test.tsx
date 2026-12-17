@@ -265,6 +265,7 @@ describe("Prime Fresh B2B Storefront Ordering UI", () => {
       target: { value: "Jodhpur, Rajasthan" },
     });
 
+    fireEvent.click(within(drawer).getByRole("checkbox", { name: /I confirm these B2B order details/i }));
     fireEvent.click(within(drawer).getByRole("button", { name: "Request Bulk Order" }));
 
     await waitFor(() => {
@@ -532,6 +533,7 @@ describe("Prime Fresh B2B Storefront Ordering UI", () => {
     fireEvent.change(within(dialog).getByLabelText(/Delivery Location/i), {
       target: { value: "Road 14, VKI Industrial Area, Jaipur" },
     });
+    fireEvent.click(within(dialog).getByRole("checkbox", { name: /I confirm these B2B order details/i }));
     fireEvent.click(within(dialog).getByRole("button", { name: "Request Bulk Order" }));
 
     await waitFor(() => {

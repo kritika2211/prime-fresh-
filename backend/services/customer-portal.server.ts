@@ -36,6 +36,8 @@ import {
   type OrderPricingEstimate,
   type PricingLineInput,
 } from "@backend/models/pricing";
+import { parseConfiguredVariant } from "@frontend/services/cart";
+import type { PackagingVariantRow } from "@backend/models/types";
 import {
   getPricingLogisticsConfig,
   getPublicStockAvailability,
@@ -158,12 +160,46 @@ function assertUnitCompatible(
   }
 }
 
-function computeAuthoritativeQuantity(item: BulkOrderItemInput): number {
-  if (item.packCount && item.packSize) {
-    const raw = item.packCount * item.packSize;
-    return Math.round(raw * 1000) / 1000;
+function validateOrderPackaging(
+  item: BulkOrderItemInput,
+  product: { id: string; name: string; family: ProductFamily },
+  variants: Map<string, PackagingVariantRow>,
+) {
+  const variant = item.packagingVariantId ? variants.get(item.packagingVariantId) : undefined;
+  if (item.packagingVariantId && (!variant || variant.product_id !== product.id)) {
+    throw new Error(`The selected packaging for ${product.name} is unavailable. Please update your basket.`);
   }
-  return Math.round(item.quantity * 1000) / 1000;
+  const parsed = variant ? parseConfiguredVariant(variant, product.family) : undefined;
+  if (parsed && item.unit !== parsed.baseUnit) {
+    throw new Error(`The selected packaging unit for ${product.name} has changed. Please update your basket.`);
+  }
+  assertUnitCompatible(product.family, item.unit, Boolean(variant), product.name);
+  let packSize = item.packSize;
+  if (parsed) {
+    if (!item.packCount) {
+      throw new Error(`Enter the number of packs for ${product.name}.`);
+    }
+    if (parsed.packSize !== null) {
+      if (item.packSize !== parsed.packSize) {
+        throw new Error(`The selected packaging size for ${product.name} has changed. Please update your basket.`);
+      }
+      packSize = parsed.packSize;
+    } else if (item.packSize !== undefined) {
+      throw new Error(`The selected packaging for ${product.name} has changed. Please update your basket.`);
+    }
+  }
+  if (item.packSize !== undefined && !item.packCount) {
+    throw new Error(`Enter the number of packs for ${product.name}.`);
+  }
+  const expected = item.packCount && packSize ? item.packCount * packSize : item.packCount ?? item.quantity;
+  const quantity = Math.round(expected * 1000) / 1000;
+  if (quantity <= 0 || quantity > 10_000_000 || Math.abs(quantity - item.quantity) > 0.001) {
+    throw new Error(`The quantity for ${product.name} does not match its packaging. Please update your basket.`);
+  }
+  const packaging = parsed && item.packCount
+    ? `${item.packCount} ${parsed.displayName}${packSize ? ` × ${packSize} ${parsed.baseUnit}` : ""}`
+    : item.packaging.trim();
+  return { variant, packSize, quantity, packaging };
 }
 
 function composeFullDeliveryAddress(input: PublicBulkOrderInput): string {
@@ -722,7 +758,7 @@ export async function submitPublicBulkOrder(
     }
 
     // 2. Validate every product line against real Supabase catalog & compute authoritative server pricing
-    const [{ data: activeProducts }, { data: activeVariants }, business, pricingConfig, stock] =
+    const [productResult, variantResult, business, pricingConfig, stock] =
       await Promise.all([
         sb
           .from("products")
@@ -738,6 +774,8 @@ export async function submitPublicBulkOrder(
         getPublicStockAvailability(),
       ]);
 
+    if (productResult.error || variantResult.error) throw new Error("Could not verify product availability. Please retry.");
+    const activeProducts = productResult.data;
     const productById = new Map<string, { id: string; name: string; family: ProductFamily }>();
     const productByName = new Map<string, { id: string; name: string; family: ProductFamily }>();
     for (const p of (activeProducts ?? []) as Record<string, unknown>[]) {
@@ -751,9 +789,7 @@ export async function submitPublicBulkOrder(
       productByName.set(entry.name.toLowerCase(), entry);
     }
 
-    const variantIds = new Set(
-      ((activeVariants ?? []) as Record<string, unknown>[]).map((v) => String(v["id"])),
-    );
+    const variants = new Map((variantResult.data ?? []).map((v) => [String(v.id), v as PackagingVariantRow]));
 
     const validatedLines = input.items.map((item) => {
       const matched =
@@ -761,25 +797,20 @@ export async function submitPublicBulkOrder(
       if (!matched) {
         throw new Error(`Product "${item.productName}" is no longer available in the catalog.`);
       }
-      const hasVariant = Boolean(item.packagingVariantId && variantIds.has(item.packagingVariantId));
-      assertUnitCompatible(matched.family, item.unit, hasVariant, matched.name);
-      const quantity = computeAuthoritativeQuantity(item);
-      if (!(quantity > 0)) {
-        throw new Error(`Quantity for ${matched.name} must be greater than zero.`);
-      }
+      const { variant, packSize, quantity, packaging } = validateOrderPackaging(item, matched, variants);
       return {
         productId: matched.id,
         productName: matched.name,
         family: matched.family,
-        packagingVariantId: hasVariant ? item.packagingVariantId : undefined,
-        packagingMode: (hasVariant
+        packagingVariantId: variant?.id,
+        packagingMode: (variant
           ? "configured"
           : item.packCount && item.packCount > 0
             ? "pack"
             : "bulk") as "configured" | "pack" | "bulk",
         packCount: item.packCount,
-        packSize: item.packSize,
-        packaging: item.packaging.trim(),
+        packSize,
+        packaging,
         quantity,
         unit: item.unit,
       };
@@ -819,7 +850,7 @@ export async function submitPublicBulkOrder(
     let signedInNow = Boolean(signedInCustomer);
 
     if (signedInCustomer) {
-      // Refresh contact details on the buyer's own customer profile & clear synced cart
+      // Refresh contact details on the buyer's own customer profile.
       await sb
         .from("customers")
         .update({
@@ -827,7 +858,6 @@ export async function submitPublicBulkOrder(
           contact_person: input.contactPerson.trim(),
           phone: input.phone.trim(),
           gstin: input.gstin.trim() || signedInCustomer.gstin,
-          cart_json: [],
           updated_at: new Date().toISOString(),
         })
         .eq("id", signedInCustomer.id);
@@ -1050,6 +1080,9 @@ export async function submitPublicBulkOrder(
       await sb.from("orders").delete().eq("id", order.id);
       throw new Error(friendlyDbError(itemsErr.message, "Could not save order items."));
     }
+    if (signedInCustomer) {
+      await sb.from("customers").update({ cart_json: [], updated_at: new Date().toISOString() }).eq("id", signedInCustomer.id);
+    }
 
     // Notify factory owner in Admin Home dashboard
     const itemSummary =
@@ -1134,10 +1167,10 @@ export async function submitPublicBulkOrder(
        FROM products p JOIN product_categories c ON c.id = p.category_id
        WHERE p.is_active = 1 AND p.archived_at IS NULL`,
     );
-    const variants = await db.all<{ id: string }>(
-      "SELECT id FROM packaging_variants WHERE is_active = 1",
+    const variantRows = await db.all<PackagingVariantRow>(
+      "SELECT * FROM packaging_variants WHERE is_active = 1",
     );
-    const variantIds = new Set(variants.map((v) => v.id));
+    const variants = new Map(variantRows.map((v) => [v.id, v]));
 
     const byId = new Map(
       dbProducts.map((p) => [p.id, { id: p.id, name: p.name, family: mapCategoryToFamily(p.cat_slug, p.cat_name) }]),
@@ -1155,22 +1188,21 @@ export async function submitPublicBulkOrder(
       if (!matched) {
         throw new Error(`Product "${item.productName}" is no longer available in the catalog.`);
       }
-      const hasVariant = Boolean(item.packagingVariantId && variantIds.has(item.packagingVariantId));
-      assertUnitCompatible(matched.family, item.unit, hasVariant, matched.name);
+      const { variant, packSize, quantity, packaging } = validateOrderPackaging(item, matched, variants);
       return {
         productId: matched.id,
         productName: matched.name,
         family: matched.family,
-        packagingVariantId: hasVariant ? item.packagingVariantId : undefined,
-        packagingMode: (hasVariant
+        packagingVariantId: variant?.id,
+        packagingMode: (variant
           ? "configured"
           : item.packCount && item.packCount > 0
             ? "pack"
             : "bulk") as "configured" | "pack" | "bulk",
         packCount: item.packCount,
-        packSize: item.packSize,
-        packaging: item.packaging.trim(),
-        quantity: computeAuthoritativeQuantity(item),
+        packSize,
+        packaging,
+        quantity,
         unit: item.unit,
       };
     });
@@ -1209,7 +1241,7 @@ export async function submitPublicBulkOrder(
 
     if (signedInCustomer) {
       await db.run(
-        `UPDATE customers SET business_name = ?, contact_person = ?, phone = ?, cart_json = '[]', updated_at = CURRENT_TIMESTAMP WHERE id = ?`,
+        `UPDATE customers SET business_name = ?, contact_person = ?, phone = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?`,
         [input.businessName.trim(), input.contactPerson.trim(), input.phone.trim(), signedInCustomer.id],
       );
     } else if (input.createAccountPassword && input.createAccountPassword.length >= 8) {
@@ -1395,6 +1427,9 @@ export async function submitPublicBulkOrder(
           calcLine?.lineTotalPaise ?? 0,
         ],
       );
+    }
+    if (signedInCustomer) {
+      await db.run("UPDATE customers SET cart_json = '[]', updated_at = CURRENT_TIMESTAMP WHERE id = ?", [signedInCustomer.id]);
     }
 
     await db.run(
