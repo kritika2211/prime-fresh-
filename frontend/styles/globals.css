@@ -465,6 +465,20 @@
   .storefront {
     --section-space: clamp(2.75rem, 7.5svh, 4.5rem);
   }
+  /* svh stays fixed while the mobile address bar hides, so the hero does not
+     resize (and jank) while scrolling into the next section. */
+  .storefront-hero {
+    min-height: 100vh;
+    min-height: 100svh;
+    align-content: stretch;
+    grid-template-rows: 1fr;
+    padding: calc(var(--header-offset) + 2.25rem) 0 3.25rem;
+  }
+  .storefront-hero .hero-content { display: flex; flex-direction: column; align-self: stretch; }
+  .storefront-hero h1 { font-size: clamp(2.45rem, 10.8vw, 3.875rem); }
+  .hero-content > p:not(.eyebrow) { margin-bottom: 1.75rem; }
+  .hero-content > div { margin-block: auto; gap: .75rem; }
+  .hero-content > div > a { flex: 1 1 0; min-height: 3.5rem; padding: .875rem .5rem; font-size: .9375rem; white-space: nowrap; }
   .storefront-tools { gap: .25rem; }
   .storefront-section { padding-inline: 1rem; }
   .storefront #main h2 { font-size: clamp(2rem, 8.5vw, 2.625rem); line-height: 1.1; }
@@ -580,4 +594,29 @@
   .hero-content > .eyebrow { max-width: none; }
   .hero-content > p:not(.eyebrow) { margin-top: .75rem; font-size: .875rem; line-height: 1.4; }
   .hero-content > div { margin-top: 1rem; }
+}
+/* Phones (portrait): stack the hero as heading -> oil animation -> description -> buttons,
+   so the description sits just below the animation instead of on top of it. */
+@media (max-width: 47.99rem) and (orientation: portrait) {
+  .storefront-hero { grid-template-rows: auto auto auto auto 1fr; }
+  .storefront-hero .hero-content { display: contents; }
+  .storefront-hero .hero-content > * {
+    position: relative;
+    z-index: 1;
+    padding-inline: 1.25rem;
+    animation: inherit;
+  }
+  .storefront-hero .hero-content > .eyebrow { order: 1; }
+  .storefront-hero .hero-content > h1 { order: 2; }
+  .storefront-hero > svg {
+    order: 3;
+    position: relative;
+    inset: auto;
+    translate: none;
+    /* The top and bottom of the artwork fade out, so tuck them under the neighbouring text. */
+    margin-block: -14vw -10vw;
+  }
+  .storefront-hero .hero-content > p:not(.eyebrow) { order: 4; margin-top: 0; }
+  .storefront-hero .hero-content > div { order: 5; align-self: center; margin-block: 0 7svh; }
+  .storefront-hero .hero-content > h1 { font-size: clamp(2.45rem, 10.8vw, 3.875rem); }
 }

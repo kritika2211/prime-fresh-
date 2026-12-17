@@ -316,17 +316,41 @@ export function HomePage({
     const svg = heroAnimationRef.current;
     const hero = svg?.parentElement;
     if (!svg || !hero || typeof IntersectionObserver === "undefined") return;
+    // On phones, the animated SVG filter is expensive to repaint while scrolling,
+    // so it is paused during a scroll and resumes once scrolling stops.
+    const mobile = window.matchMedia("(max-width: 47.99rem)");
+    let visible = true;
+    let scrolling = false;
+    let scrollTimer: number | undefined;
+    const apply = () => {
+      const run = visible && !scrolling;
+      if (run) svg.unpauseAnimations();
+      else svg.pauseAnimations();
+      svg.style.animationPlayState = run ? "running" : "paused";
+    };
     const observer = new IntersectionObserver(([entry]) => {
-      if (entry?.isIntersecting) {
-        svg.unpauseAnimations();
-        svg.style.animationPlayState = "running";
-      } else {
-        svg.pauseAnimations();
-        svg.style.animationPlayState = "paused";
-      }
+      visible = Boolean(entry?.isIntersecting);
+      apply();
     }, { rootMargin: "150px" });
+    const onScroll = () => {
+      if (!mobile.matches) return;
+      if (!scrolling) {
+        scrolling = true;
+        apply();
+      }
+      window.clearTimeout(scrollTimer);
+      scrollTimer = window.setTimeout(() => {
+        scrolling = false;
+        apply();
+      }, 180);
+    };
     observer.observe(hero);
-    return () => observer.disconnect();
+    window.addEventListener("scroll", onScroll, { passive: true });
+    return () => {
+      observer.disconnect();
+      window.removeEventListener("scroll", onScroll);
+      window.clearTimeout(scrollTimer);
+    };
   }, []);
   const [filter, setFilter] = useState<"All" | Cat>("All");
   const [q, setQ] = useState("");
