@@ -321,7 +321,7 @@ export function OperationsModule({
             </div>
           ) : (
             <div className="overflow-x-auto">
-              <table className="w-full text-left text-sm">
+              <table className="responsive-table w-full text-left text-sm">
                 <thead className="bg-secondary/40 text-xs uppercase text-muted-foreground">
                   <tr>
                     <th className="px-4 py-2.5">Godown</th>
@@ -346,13 +346,13 @@ export function OperationsModule({
                           : ""
                       }
                     >
-                      <td className="px-4 py-3">{item.warehouse}</td>
-                      <td className="px-4 py-3 capitalize text-xs text-muted-foreground">{item.item_type}</td>
-                      <td className="px-4 py-3 font-medium">{item.product_name}</td>
-                      <td className="px-4 py-3 tabular-nums text-muted-foreground">
+                      <td data-label="Godown" className="px-4 py-3">{item.warehouse}</td>
+                      <td data-label="Type" className="px-4 py-3 capitalize text-xs text-muted-foreground">{item.item_type}</td>
+                      <td data-label="Item" className="px-4 py-3 font-medium">{item.product_name}</td>
+                      <td data-label="In Godown" className="px-4 py-3 tabular-nums text-muted-foreground">
                         {item.quantity} {item.unit}
                       </td>
-                      <td className="px-4 py-3 tabular-nums text-xs">
+                      <td data-label="Reserved" className="px-4 py-3 tabular-nums text-xs">
                         {item.reservedQuantity > 0 ? (
                           <span className="rounded-full border border-sky-500/25 bg-sky-500/15 px-2 py-0.5 font-medium text-sky-300">
                             {item.reservedQuantity} {item.unit}
@@ -361,10 +361,10 @@ export function OperationsModule({
                           <span className="text-muted-foreground">—</span>
                         )}
                       </td>
-                      <td className="px-4 py-3 font-semibold tabular-nums">
+                      <td data-label="Net Available" className="px-4 py-3 font-semibold tabular-nums">
                         {item.netAvailableQuantity} {item.unit}
                       </td>
-                      <td className="px-4 py-3 text-xs">
+                      <td data-label="Low-Stock Alert" className="px-4 py-3 text-xs">
                         {item.isLowStock ? (
                           <span className="rounded-full border border-amber-500/25 bg-amber-500/15 px-2.5 py-0.5 font-medium text-amber-300">
                             Low ({item.reorderLevel})

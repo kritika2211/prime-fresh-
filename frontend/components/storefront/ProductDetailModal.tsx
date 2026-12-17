@@ -1,3 +1,4 @@
+import { useBusiness } from "@frontend/services/business-context";
 import { useEffect, useState } from "react";
 import {
   AlertTriangle,
@@ -50,6 +51,7 @@ export type StorefrontProductView = {
   datasheetUrl: string;
   packaging: ProductDetail["packaging"];
   specifications: ProductDetail["specifications"];
+  images?: ProductDetail["images"];
 };
 
 const CAT_LABEL: Record<ProductFamily, string> = {
@@ -84,6 +86,7 @@ export function ProductDetailModal({
   onBuyNow?: ((item: CartItem) => void) | undefined;
   onOpenBasket: () => void;
 }) {
+  const business = useBusiness();
   const activeVariants = (product?.packaging ?? []).filter((v) => v.is_active !== 0);
   const standardOptions = product ? FAMILY_PACK_OPTIONS[product.cat] : [];
 
@@ -375,7 +378,7 @@ export function ProductDetailModal({
       role="dialog"
       aria-modal="true"
       aria-labelledby="product-modal-title"
-      className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-6"
+      className="storefront-dialog fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-6"
     >
       <div
         className="fixed inset-0 bg-background/80 backdrop-blur-sm"
@@ -409,6 +412,11 @@ export function ProductDetailModal({
               )}
             </div>
 
+            {!!product.images?.length && <div className="grid grid-cols-3 gap-2 p-3">
+              {product.images.map(img => <a key={img.id} href={img.image_url} target="_blank" rel="noreferrer">
+                <img loading="lazy" className="aspect-square w-full rounded object-cover" src={img.image_url} alt={img.alt_text || product.name} />
+              </a>)}
+            </div>}
             <div className="flex flex-1 flex-col space-y-4 p-5 sm:p-6">
               <div>
                 <div className="flex flex-wrap items-center gap-2">
@@ -608,7 +616,7 @@ export function ProductDetailModal({
               {liveLine && liveLine.packCount > 0 && liveLine.packagingRatePaise === null && (
                 <span className="mt-1.5 block text-[11px] text-amber-300/90">
                   Packaging availability and per-pack charges are provisional and will be confirmed
-                  by Prime Fresh Oil Mills in your quotation.
+                  by {business.tradeName} in your quotation.
                 </span>
               )}
             </label>
@@ -975,7 +983,7 @@ export function ProductDetailModal({
               </div>
             )}
 
-            <div className="mt-auto flex flex-wrap gap-2.5 pt-1">
+            <div className="product-detail-actions mt-auto flex flex-wrap gap-2.5 pt-1">
               <button
                 type="button"
                 disabled={isOutOfStock}

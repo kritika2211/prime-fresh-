@@ -1,5 +1,5 @@
 import { ArrowLeft } from "lucide-react";
-import { BUSINESS } from "@backend/utils/business";
+import { useBusiness } from "@frontend/services/business-context";
 
 export type PolicySlug = "privacy" | "terms" | "shipping" | "refunds";
 
@@ -10,11 +10,11 @@ type PolicyDoc = {
   sections: { heading: string; body: string[] }[];
 };
 
-const POLICY_DOCS: Record<PolicySlug, PolicyDoc> = {
+const policies = (business: ReturnType<typeof useBusiness>): Record<PolicySlug, PolicyDoc> => ({
   privacy: {
     eyebrow: "Legal & Compliance",
     title: "Privacy Policy",
-    intro: `This Privacy Policy explains how ${BUSINESS.legalName} collects, uses, and protects the business and contact information you submit when browsing our website, requesting a bulk quotation, or placing a B2B order.`,
+    intro: `This Privacy Policy explains how ${business.legalName} collects, uses, and protects the business and contact information you submit when browsing our website, requesting a bulk quotation, or placing a B2B order.`,
     sections: [
       {
         heading: "1. Information We Collect",
@@ -39,7 +39,7 @@ const POLICY_DOCS: Record<PolicySlug, PolicyDoc> = {
       {
         heading: "4. Your Rights & Contact",
         body: [
-          `To request correction or deletion of your contact records, or for any privacy questions, contact ${BUSINESS.legalName} at ${BUSINESS.email} or ${BUSINESS.phone}.`,
+          `To request correction or deletion of your contact records, or for any privacy questions, contact ${business.legalName} at ${business.email} or ${business.phone}.`,
         ],
       },
     ],
@@ -47,12 +47,12 @@ const POLICY_DOCS: Record<PolicySlug, PolicyDoc> = {
   terms: {
     eyebrow: "Legal & Compliance",
     title: "Terms & Conditions of Sale",
-    intro: `These commercial terms govern wholesale enquiries, quotations, and bulk orders placed with ${BUSINESS.legalName} (GSTIN: ${BUSINESS.gstin} · FSSAI: ${BUSINESS.fssai}).`,
+    intro: `These commercial terms govern wholesale enquiries, quotations, and bulk orders placed with ${business.legalName} (GSTIN: ${business.gstin} · FSSAI: ${business.fssai}).`,
     sections: [
       {
         heading: "1. Commercial Quotations & Order Confirmation",
         body: [
-          "Submitting a bulk order request or quotation enquiry through this website does not constitute a binding contract until Prime Fresh Oil Mills reviews availability, issues a formal quotation with confirmed pricing, applicable GST, packaging, and freight charges, and the buyer accepts the latest quotation.",
+          `Submitting a bulk order request or quotation enquiry through this website does not constitute a binding contract until ${business.tradeName} reviews availability, issues a formal quotation with confirmed pricing, applicable GST, packaging, and freight charges, and the buyer accepts the latest quotation.`,
           "If pricing, packaging, or freight is revised prior to confirmation, the latest quotation version supersedes all earlier versions and requires buyer acceptance.",
         ],
       },
@@ -80,7 +80,7 @@ const POLICY_DOCS: Record<PolicySlug, PolicyDoc> = {
   shipping: {
     eyebrow: "Logistics & Dispatch",
     title: "Shipping & Delivery Policy",
-    intro: `This policy outlines dispatch timelines, transportation charges, and delivery procedures for wholesale orders supplied by ${BUSINESS.legalName}.`,
+    intro: `This policy outlines dispatch timelines, transportation charges, and delivery procedures for wholesale orders supplied by ${business.legalName}.`,
     sections: [
       {
         heading: "1. Dispatch & Estimated Delivery Window",
@@ -119,7 +119,7 @@ const POLICY_DOCS: Record<PolicySlug, PolicyDoc> = {
       {
         heading: "2. Transit Damage, Leakage, or Shortage Claims",
         body: [
-          `In the event of transit leakage, damaged packaging, or quantity discrepancy, please notify ${BUSINESS.legalName} within 24 hours of delivery at ${BUSINESS.phone} or ${BUSINESS.email} along with the Order Number, LR/Challan copy, and photographs of the affected lot.`,
+          `In the event of transit leakage, damaged packaging, or quantity discrepancy, please notify ${business.legalName} within 24 hours of delivery at ${business.phone} or ${business.email} along with the Order Number, LR/Challan copy, and photographs of the affected lot.`,
         ],
       },
       {
@@ -130,18 +130,18 @@ const POLICY_DOCS: Record<PolicySlug, PolicyDoc> = {
       },
     ],
   },
-};
+});
 
 export function PolicyPage({ slug }: { slug: PolicySlug }) {
-  const doc = POLICY_DOCS[slug];
+  const business = useBusiness();
+  const doc = policies(business)[slug];
 
   return (
     <div className="min-h-screen bg-background text-foreground flex flex-col">
       <header className="sticky top-0 z-40 border-b border-border bg-background/85 backdrop-blur-md">
         <div className="mx-auto flex h-16 max-w-4xl items-center justify-between gap-4 px-6">
-          <a href="/" className="flex items-center gap-3">
-            <img src="/images/emblem.png" alt="" className="h-8 w-8" />
-            <span className="font-display text-xl tracking-wide">{BUSINESS.tradeName}</span>
+          <a href="/" aria-label={business.tradeName + " home"} className="shrink-0">
+            <img src="/images/emblem.png" alt="" className="size-10" />
           </a>
           <a
             href="/"
@@ -171,21 +171,21 @@ export function PolicyPage({ slug }: { slug: PolicySlug }) {
         </div>
 
         <div className="mt-14 rounded-2xl border border-border bg-card p-6 text-xs text-muted-foreground space-y-1.5">
-          <p className="font-semibold text-foreground">{BUSINESS.legalName}</p>
-          <p>{BUSINESS.addressLines.join(", ")}</p>
+          <p className="font-semibold text-foreground">{business.legalName}</p>
+          <p>{business.addressLines.join(", ")}</p>
           <p>
             Phone:{" "}
-            <a href={BUSINESS.phoneHref} className="text-foreground hover:text-primary">
-              {BUSINESS.phone}
+            <a href={business.phoneHref} className="text-foreground hover:text-primary">
+              {business.phone}
             </a>{" "}
             · Email:{" "}
-            <a href={`mailto:${BUSINESS.email}`} className="text-foreground hover:text-primary">
-              {BUSINESS.email}
+            <a href={`mailto:${business.email}`} className="text-foreground hover:text-primary">
+              {business.email}
             </a>
           </p>
           <p>
-            GSTIN: <span className="text-foreground">{BUSINESS.gstin}</span> · FSSAI Reg. No.:{" "}
-            <span className="text-foreground">{BUSINESS.fssai}</span>
+            GSTIN: <span className="text-foreground">{business.gstin}</span> · FSSAI Reg. No.:{" "}
+            <span className="text-foreground">{business.fssai}</span>
           </p>
         </div>
       </main>
@@ -193,7 +193,7 @@ export function PolicyPage({ slug }: { slug: PolicySlug }) {
       <footer className="border-t border-border px-6 py-6 text-xs text-muted-foreground">
         <div className="mx-auto flex max-w-4xl flex-wrap items-center justify-between gap-4">
           <span>
-            © {new Date().getFullYear()} {BUSINESS.legalName}. All rights reserved.
+            © {new Date().getFullYear()} {business.legalName}. All rights reserved.
           </span>
           <nav className="flex flex-wrap gap-4">
             <a href="/privacy" className="hover:text-foreground">

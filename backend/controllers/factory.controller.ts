@@ -24,6 +24,7 @@ export const factoryController = {
     const actor = await requireStaff("products.manage");
     return store.saveAdminProduct(actor, input);
   },
+  deleteProduct: async (id: string) => store.deleteAdminProduct(await requireStaff("products.manage"), id),
   toggleProduct: async (input: Parameters<typeof store.toggleAdminProduct>[1]) => {
     const actor = await requireStaff("products.manage");
     await store.toggleAdminProduct(actor, input);

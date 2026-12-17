@@ -424,19 +424,17 @@ export function reconcileCartWithCatalog(
   items: CartItem[],
   products: ProductDetail[],
 ): CartItem[] {
-  if (!products.length) return items;
-  const byId = new Map(products.map((p) => [p.id, p]));
-  const byName = new Map(products.map((p) => [p.name.toLowerCase(), p]));
-  return items.map((item) => {
-    const matched =
-      (item.productId ? byId.get(item.productId) : undefined) ??
-      byName.get(item.productName.toLowerCase());
-    if (!matched) return item;
-    return {
+  const active = products.filter((product) => product.is_active && !product.archived_at);
+  const byId = new Map(active.map((product) => [product.id, product]));
+  const byName = new Map(active.map((product) => [product.name.toLowerCase(), product]));
+  return items.flatMap((item) => {
+    const matched = item.productId ? byId.get(item.productId) : byName.get(item.productName.toLowerCase());
+    if (!matched) return [];
+    return [{
       ...item,
       productId: matched.id,
       productName: matched.name,
       categoryFamily: mapCategoryToFamily(matched.category_slug, matched.category_name),
-    };
+    }];
   });
 }

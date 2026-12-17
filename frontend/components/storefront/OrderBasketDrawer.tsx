@@ -431,7 +431,7 @@ export function OrderBasketDrawer({
       role="dialog"
       aria-modal="true"
       aria-labelledby="basket-drawer-title"
-      className="fixed inset-0 z-50 flex justify-end"
+      className="storefront-dialog fixed inset-0 z-50 flex justify-end"
     >
       <div
         className="fixed inset-0 bg-background/75 backdrop-blur-sm"
@@ -441,7 +441,7 @@ export function OrderBasketDrawer({
 
       <aside className="relative z-10 flex h-full w-full max-w-xl flex-col border-l border-border bg-card shadow-2xl">
         {/* Header */}
-        <div className="flex items-center justify-between border-b border-border px-6 py-4">
+        <div className="basket-heading flex items-center justify-between border-b border-border px-6 py-4">
           <div className="flex items-center gap-2.5">
             {step === "checkout" && (
               <button
@@ -478,7 +478,7 @@ export function OrderBasketDrawer({
         </div>
 
         {/* Body */}
-        <div className="flex-1 overflow-y-auto px-6 py-5">
+        <div className="basket-body flex-1 overflow-y-auto px-6 py-5">
           {step === "success" && submittedRef ? (
             <div className="space-y-5 py-4 text-center">
               <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-full border border-emerald-500/30 bg-emerald-500/10 text-emerald-300">
@@ -817,7 +817,7 @@ export function OrderBasketDrawer({
                     aria-label="Cart delivery state"
                     value={deliveryState}
                     onChange={(e) => updateLocation({ state: e.target.value })}
-                    className="rounded-lg border border-input bg-card px-2.5 py-2 text-xs text-foreground outline-none focus:border-primary"
+                    className="min-w-0 w-full rounded-lg border border-input bg-card px-2.5 py-2 text-xs text-foreground outline-none focus:border-primary"
                   >
                     <option value="">Select delivery state…</option>
                     {INDIAN_STATES.map((st) => (
@@ -836,7 +836,7 @@ export function OrderBasketDrawer({
                     onChange={(e) =>
                       updateLocation({ pincode: e.target.value.replace(/\D/g, "").slice(0, 6) })
                     }
-                    className="rounded-lg border border-input bg-card px-2.5 py-2 text-xs text-foreground outline-none focus:border-primary tabular-nums"
+                    className="min-w-0 w-full rounded-lg border border-input bg-card px-2.5 py-2 text-xs text-foreground outline-none focus:border-primary tabular-nums"
                   />
                 </div>
               </div>
@@ -1144,7 +1144,7 @@ export function OrderBasketDrawer({
                 )}
               </div>
 
-              <div className="grid gap-3.5 sm:grid-cols-2">
+              <div className="checkout-fields grid gap-3.5 sm:grid-cols-2">
                 <label className="text-xs text-muted-foreground sm:col-span-2">
                   Business / Company Name *
                   <input
@@ -1395,7 +1395,7 @@ export function OrderBasketDrawer({
 
         {/* Footer Actions */}
         {step !== "success" && items.length > 0 && (
-          <div className="border-t border-border bg-background/80 px-6 py-4">
+          <div className="basket-actions border-t border-border bg-background/80 px-6 py-4">
             {step === "basket" ? (
               <div className="flex flex-wrap items-center justify-between gap-3">
                 <button

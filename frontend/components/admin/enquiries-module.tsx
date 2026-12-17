@@ -377,7 +377,7 @@ export function EnquiriesModule({
           ) : (
             <>
               <div className="overflow-x-auto">
-                <table className="w-full text-left text-sm">
+                <table className="responsive-table w-full text-left text-sm">
                   <thead className="border-b border-border bg-secondary/40 text-xs uppercase tracking-wider text-muted-foreground">
                     <tr>
                       <th className="px-4 py-3">ID &amp; Date</th>
@@ -395,7 +395,7 @@ export function EnquiriesModule({
                           selectedId === row.id ? "bg-accent/50" : ""
                         }`}
                       >
-                        <td className="px-4 py-3.5 align-top whitespace-nowrap">
+                        <td data-label="ID &amp; Date" className="px-4 py-3.5 align-top whitespace-nowrap">
                           <div className="flex items-center gap-1.5">
                             <p className="font-mono text-xs font-semibold text-primary">
                               {row.enquiry_code}
@@ -410,7 +410,7 @@ export function EnquiriesModule({
                             {formatDateIN(row.created_at)}
                           </p>
                         </td>
-                        <td className="px-4 py-3.5 align-top">
+                        <td data-label="Company &amp; Contact" className="px-4 py-3.5 align-top">
                           <p className="font-semibold text-foreground">
                             {row.company_name || row.full_name}
                           </p>
@@ -419,20 +419,20 @@ export function EnquiriesModule({
                           </p>
                           <p className="text-xs text-muted-foreground">{row.delivery_location}</p>
                         </td>
-                        <td className="px-4 py-3.5 align-top">
+                        <td data-label="Requirement" className="px-4 py-3.5 align-top">
                           <p className="font-medium text-foreground">{row.product_name}</p>
                           <p className="text-xs text-muted-foreground">
                             {row.quantity.toLocaleString("en-IN")} {row.unit}
                             {row.packaging_preference ? ` · ${row.packaging_preference}` : ""}
                           </p>
                         </td>
-                        <td className="px-4 py-3.5 align-top space-y-1.5">
+                        <td data-label="Status &amp; Owner" className="px-4 py-3.5 align-top space-y-1.5">
                           <StatusBadge status={row.status} />
                           <p className="text-xs text-muted-foreground">
                             {row.assigned_name ?? "Unassigned"}
                           </p>
                         </td>
-                        <td className="px-4 py-3.5 align-top text-right whitespace-nowrap">
+                        <td data-label="Action" className="px-4 py-3.5 align-top text-right whitespace-nowrap">
                           <button
                             type="button"
                             onClick={() => void loadDetail(row.id)}

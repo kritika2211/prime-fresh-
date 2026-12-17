@@ -410,7 +410,7 @@ export function BusinessModule({
           {monthlySalesRows.length === 0 ? (
             <p className="text-xs text-muted-foreground">No sales orders recorded yet.</p>
           ) : (
-            <table className="w-full text-left text-xs">
+            <table className="responsive-table w-full text-left text-xs">
               <thead className="border-b border-border text-muted-foreground">
                 <tr>
                   <th className="py-2">Month</th>
@@ -422,12 +422,12 @@ export function BusinessModule({
               <tbody className="divide-y divide-border">
                 {monthlySalesRows.map((r) => (
                   <tr key={r.month}>
-                    <td className="py-2 font-medium text-foreground">{r.month}</td>
-                    <td className="py-2 text-right tabular-nums">{r.orders}</td>
-                    <td className="py-2 text-right font-semibold tabular-nums">
+                    <td data-label="Month" className="py-2 font-medium text-foreground">{r.month}</td>
+                    <td data-label="Orders" className="py-2 text-right tabular-nums">{r.orders}</td>
+                    <td data-label="Sales" className="py-2 text-right font-semibold tabular-nums">
                       {formatINR(r.totalPaise)}
                     </td>
-                    <td className="py-2 text-right tabular-nums text-emerald-300">
+                    <td data-label="Received" className="py-2 text-right tabular-nums text-emerald-300">
                       {formatINR(r.paidPaise)}
                     </td>
                   </tr>
@@ -458,7 +458,7 @@ export function BusinessModule({
           {productsSoldRows.length === 0 ? (
             <p className="text-xs text-muted-foreground">No products sold yet.</p>
           ) : (
-            <table className="w-full text-left text-xs">
+            <table className="responsive-table w-full text-left text-xs">
               <thead className="border-b border-border text-muted-foreground">
                 <tr>
                   <th className="py-2">Product</th>
@@ -469,11 +469,11 @@ export function BusinessModule({
               <tbody className="divide-y divide-border">
                 {productsSoldRows.map((r) => (
                   <tr key={`${r.productName}::${r.unit}`}>
-                    <td className="py-2 font-medium text-foreground">{r.productName}</td>
-                    <td className="py-2 text-right tabular-nums">
+                    <td data-label="Product" className="py-2 font-medium text-foreground">{r.productName}</td>
+                    <td data-label="Qty Sold" className="py-2 text-right tabular-nums">
                       {r.quantity} {r.unit}
                     </td>
-                    <td className="py-2 text-right font-semibold tabular-nums">
+                    <td data-label="Sales Value" className="py-2 text-right font-semibold tabular-nums">
                       {formatINR(r.totalPaise)}
                     </td>
                   </tr>
@@ -505,7 +505,7 @@ export function BusinessModule({
         {reports.salesByCustomer.length === 0 ? (
           <EmptyReport />
         ) : (
-          <table className="w-full text-left text-xs">
+          <table className="responsive-table w-full text-left text-xs">
             <thead>
               <tr className="border-b border-border text-muted-foreground">
                 <th className="py-2">Customer</th>
@@ -516,9 +516,9 @@ export function BusinessModule({
             <tbody className="divide-y divide-border">
               {reports.salesByCustomer.map((r) => (
                 <tr key={r.business_name}>
-                  <td className="py-2 font-medium text-foreground">{r.business_name}</td>
-                  <td className="py-2 text-right tabular-nums">{r.order_count}</td>
-                  <td className="py-2 text-right font-semibold tabular-nums">
+                  <td data-label="Customer" className="py-2 font-medium text-foreground">{r.business_name}</td>
+                  <td data-label="Orders" className="py-2 text-right tabular-nums">{r.order_count}</td>
+                  <td data-label="Total" className="py-2 text-right font-semibold tabular-nums">
                     {formatINR(r.total_paise)}
                   </td>
                 </tr>
@@ -556,7 +556,7 @@ export function BusinessModule({
         {outstandingOrders.length === 0 ? (
           <p className="text-xs text-muted-foreground">No outstanding payments at the moment.</p>
         ) : (
-          <table className="w-full text-left text-xs">
+          <table className="responsive-table w-full text-left text-xs">
             <thead className="border-b border-border text-muted-foreground">
               <tr>
                 <th className="py-2">Order</th>
@@ -569,15 +569,15 @@ export function BusinessModule({
             <tbody className="divide-y divide-border">
               {outstandingOrders.map((o) => (
                 <tr key={o.id}>
-                  <td className="py-2.5 font-mono font-medium text-primary">{o.order_number}</td>
-                  <td className="py-2.5 font-medium text-foreground">{o.customer_name}</td>
-                  <td className="py-2.5">
+                  <td data-label="Order" className="py-2.5 font-mono font-medium text-primary">{o.order_number}</td>
+                  <td data-label="Customer" className="py-2.5 font-medium text-foreground">{o.customer_name}</td>
+                  <td data-label="Status" className="py-2.5">
                     <StatusBadge status={o.payment_status} />
                   </td>
-                  <td className="py-2.5 text-right tabular-nums text-muted-foreground">
+                  <td data-label="Paid" className="py-2.5 text-right tabular-nums text-muted-foreground">
                     {formatINR(o.paid_paise)}
                   </td>
-                  <td className="py-2.5 text-right font-semibold tabular-nums text-foreground">
+                  <td data-label="Balance Due" className="py-2.5 text-right font-semibold tabular-nums text-foreground">
                     {formatINR(o.total_paise - o.paid_paise)}
                   </td>
                 </tr>
@@ -614,7 +614,7 @@ export function BusinessModule({
         {stockItems.length === 0 ? (
           <p className="text-xs text-muted-foreground">No stock balances recorded yet.</p>
         ) : (
-          <table className="w-full text-left text-xs">
+          <table className="responsive-table w-full text-left text-xs">
             <thead className="border-b border-border text-muted-foreground">
               <tr>
                 <th className="py-2">Item</th>
@@ -627,15 +627,15 @@ export function BusinessModule({
             <tbody className="divide-y divide-border">
               {stockItems.map((s) => (
                 <tr key={s.id}>
-                  <td className="py-2.5 font-medium text-foreground">{s.product_name}</td>
-                  <td className="py-2.5 text-muted-foreground">{s.warehouse}</td>
-                  <td className="py-2.5 text-right font-semibold tabular-nums text-foreground">
+                  <td data-label="Item" className="py-2.5 font-medium text-foreground">{s.product_name}</td>
+                  <td data-label="Warehouse" className="py-2.5 text-muted-foreground">{s.warehouse}</td>
+                  <td data-label="Available" className="py-2.5 text-right font-semibold tabular-nums text-foreground">
                     {s.quantity} {s.unit}
                   </td>
-                  <td className="py-2.5 text-right tabular-nums text-muted-foreground">
+                  <td data-label="Min. Level" className="py-2.5 text-right tabular-nums text-muted-foreground">
                     {s.reorderLevel ? `${s.reorderLevel} ${s.unit}` : "—"}
                   </td>
-                  <td className="py-2.5 text-right">
+                  <td data-label="Status" className="py-2.5 text-right">
                     {s.isLowStock ? (
                       <span className="rounded-full border border-amber-500/25 bg-amber-500/15 px-2.5 py-0.5 text-[11px] font-medium text-amber-300">
                         Running Low
@@ -709,7 +709,7 @@ export function BusinessModule({
             )
           }
         >
-          <table className="w-full text-left text-xs">
+          <table className="responsive-table w-full text-left text-xs">
             <thead className="border-b border-border text-muted-foreground">
               <tr>
                 <th className="py-2">Purchase</th>
@@ -722,13 +722,13 @@ export function BusinessModule({
             <tbody className="divide-y divide-border">
               {purchases.slice(0, 10).map((p) => (
                 <tr key={p.id}>
-                  <td className="py-2 font-mono text-primary">{p.purchase_number}</td>
-                  <td className="py-2 font-medium text-foreground">{p.supplier_name}</td>
-                  <td className="py-2 text-muted-foreground">{formatDateIN(p.purchase_date)}</td>
-                  <td className="py-2 text-right font-semibold tabular-nums">
+                  <td data-label="Purchase" className="py-2 font-mono text-primary">{p.purchase_number}</td>
+                  <td data-label="Supplier" className="py-2 font-medium text-foreground">{p.supplier_name}</td>
+                  <td data-label="Date" className="py-2 text-muted-foreground">{formatDateIN(p.purchase_date)}</td>
+                  <td data-label="Total" className="py-2 text-right font-semibold tabular-nums">
                     {formatINR(p.total_paise)}
                   </td>
-                  <td className="py-2 text-right">
+                  <td data-label="Status" className="py-2 text-right">
                     <StatusBadge status={p.payment_status} />
                   </td>
                 </tr>
@@ -761,7 +761,7 @@ export function BusinessModule({
             )
           }
         >
-          <table className="w-full text-left text-xs">
+          <table className="responsive-table w-full text-left text-xs">
             <thead className="border-b border-border text-muted-foreground">
               <tr>
                 <th className="py-2">Batch</th>
@@ -773,14 +773,14 @@ export function BusinessModule({
             <tbody className="divide-y divide-border">
               {batches.slice(0, 10).map((b) => (
                 <tr key={b.id}>
-                  <td className="py-2 font-mono text-primary">{b.batch_number}</td>
-                  <td className="py-2">
+                  <td data-label="Batch" className="py-2 font-mono text-primary">{b.batch_number}</td>
+                  <td data-label="Raw Material Used" className="py-2">
                     {b.raw_material_name} ({b.raw_quantity} {b.raw_unit})
                   </td>
-                  <td className="py-2 font-medium text-foreground">
+                  <td data-label="Oil Produced" className="py-2 font-medium text-foreground">
                     {b.oil_product_name} ({b.oil_quantity} {b.oil_unit})
                   </td>
-                  <td className="py-2 text-muted-foreground">
+                  <td data-label="Cake Produced" className="py-2 text-muted-foreground">
                     {b.cake_product_name && b.cake_quantity > 0
                       ? `${b.cake_product_name} (${b.cake_quantity} ${b.cake_unit})`
                       : "—"}
@@ -812,7 +812,7 @@ export function BusinessModule({
             )
           }
         >
-          <table className="w-full text-left text-xs">
+          <table className="responsive-table w-full text-left text-xs">
             <thead className="border-b border-border text-muted-foreground">
               <tr>
                 <th className="py-2">Category</th>
@@ -834,11 +834,11 @@ export function BusinessModule({
                 ),
               ).map(([cat, stats]) => (
                 <tr key={cat}>
-                  <td className="py-2 font-medium text-foreground">{cat}</td>
-                  <td className="py-2 text-right tabular-nums text-muted-foreground">
+                  <td data-label="Category" className="py-2 font-medium text-foreground">{cat}</td>
+                  <td data-label="Entries" className="py-2 text-right tabular-nums text-muted-foreground">
                     {stats.count}
                   </td>
-                  <td className="py-2 text-right font-semibold tabular-nums text-foreground">
+                  <td data-label="Total Spent" className="py-2 text-right font-semibold tabular-nums text-foreground">
                     {formatINR(stats.totalPaise)}
                   </td>
                 </tr>

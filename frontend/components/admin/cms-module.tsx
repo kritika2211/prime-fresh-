@@ -40,6 +40,7 @@ export function CmsModule({
   const [selectedPageSlug, setSelectedPageSlug] = useState("about");
   const [pageSections, setPageSections] = useState<{ heading: string; body: string }[]>([]);
 
+  const [editingFaq, setEditingFaq] = useState<CmsData["faqs"][number] | null>(null);
   const canManage = hasPermission(principal.permissions, "cms.manage");
 
   async function load() {
@@ -532,7 +533,7 @@ export function CmsModule({
     <div className="space-y-6">
       {notice && <AdminAlert type={notice.type} message={notice.text} onDismiss={() => setNotice(null)} />}
       {canManage && (
-        <form
+        <form key={editingFaq?.id ?? "new"} id="faq-editor"
           onSubmit={async (e) => {
             e.preventDefault();
             const form = e.currentTarget;
@@ -540,17 +541,19 @@ export function CmsModule({
             setBusy(true);
             const res = await saveFaqFn({
               data: {
+                id: editingFaq?.id,
                 question: String(fd.get("question") ?? ""),
                 answer: String(fd.get("answer") ?? ""),
                 category: String(fd.get("category") ?? "General"),
                 isPublished: fd.has("isPublished"),
-                sortOrder: data.faqs.length + 1,
+                sortOrder: Number(fd.get("sortOrder")),
               },
-            });
+            }).catch(() => ({ok:false as const, message:"Could not save FAQ. Check the fields and try again."}));
             setBusy(false);
             if (res.ok) {
               form.reset();
-              setNotice({ type: "success", text: "FAQ published to /faqs." });
+              setEditingFaq(null);
+              setNotice({ type: "success", text: "FAQ saved." });
               void load();
             } else {
               setNotice({ type: "error", text: res.message });
@@ -558,26 +561,30 @@ export function CmsModule({
           }}
           className="rounded-xl border border-border bg-card p-5 grid gap-4 sm:grid-cols-2"
         >
-          <h3 className="sm:col-span-2 text-base font-semibold">Add FAQ Entry</h3>
+          <h3 className="sm:col-span-2 text-base font-semibold">{editingFaq ? "Edit FAQ" : "Add FAQ Entry"}</h3>
           <label className="text-xs font-medium">
             Question *
-            <input name="question" required className={`${adminInput} mt-1`} />
+            <input name="question" defaultValue={editingFaq?.question} minLength={3} maxLength={300} required className={`${adminInput} mt-1`} />
           </label>
           <label className="text-xs font-medium">
             Category
-            <input name="category" defaultValue="Bulk Ordering" className={`${adminInput} mt-1`} />
+            <input name="category" defaultValue={editingFaq?.category ?? "Bulk Ordering"} className={`${adminInput} mt-1`} />
           </label>
           <label className="text-xs font-medium sm:col-span-2">
             Answer *
-            <textarea name="answer" required rows={3} className={`${adminInput} mt-1`} />
+            <textarea name="answer" defaultValue={editingFaq?.answer} minLength={3} maxLength={3000} required rows={3} className={`${adminInput} mt-1`} />
+          </label>
+          <label className="text-xs font-medium">Display order
+            <input type="number" name="sortOrder" min="0" max="999" required defaultValue={editingFaq?.sort_order ?? Math.min(999, 1 + Math.max(0, ...data.faqs.map(f => f.sort_order)))} className={adminInput} />
           </label>
           <label className="inline-flex items-center gap-2 text-sm sm:col-span-2">
-            <input type="checkbox" name="isPublished" defaultChecked /> Publish on /faqs
+            <input type="checkbox" name="isPublished" defaultChecked={editingFaq ? !!editingFaq.is_published : true} /> Show on website
           </label>
           <div>
             <button type="submit" disabled={busy} className={adminBtnPrimary}>
-              <Plus className="h-4 w-4" /> Save FAQ
+              Save FAQ
             </button>
+            {editingFaq && <button type="button" className={adminBtnSecondary} onClick={() => setEditingFaq(null)}>Cancel</button>}
           </div>
         </form>
       )}
@@ -585,7 +592,7 @@ export function CmsModule({
       {data.faqs.length === 0 ? (
         <AdminEmpty
           title="No FAQs published yet"
-          description="Add verified commercial questions and answers above to display them on the public /faqs page."
+          description="Add verified commercial questions and answers above to display them in the website FAQ section."
         />
       ) : (
         <div className="space-y-3">
@@ -593,22 +600,30 @@ export function CmsModule({
             <div key={f.id} className="rounded-xl border border-border bg-card p-4 flex items-start justify-between gap-4">
               <div>
                 <span className="text-[11px] font-semibold uppercase tracking-wider text-primary">
-                  {f.category}
+                  {f.sort_order} · {f.category} · {f.is_published ? "Published" : "Hidden"}
                 </span>
                 <p className="font-semibold text-sm">{f.question}</p>
                 <p className="mt-1 text-xs text-muted-foreground whitespace-pre-wrap">{f.answer}</p>
               </div>
               {canManage && (
-                <button
+                <div className="flex flex-wrap gap-2">
+                <button type="button" className={adminBtnSecondary} onClick={() => {
+                  setEditingFaq(f);
+                  document.getElementById("faq-editor")?.scrollIntoView({ block: "center" });
+                }}>Edit</button>
+                <button aria-label={"Delete " + f.question}
                   type="button"
                   onClick={async () => {
-                    await deleteFaqFn({ data: { id: f.id } });
+                    if (!window.confirm("Delete this FAQ?")) return;
+                    const result = await deleteFaqFn({ data: { id: f.id } });
+                    if (!result.ok) { setNotice({type:"error",text:result.message}); return; }
+                    if (editingFaq?.id === f.id) setEditingFaq(null);
                     void load();
                   }}
                   className={adminBtnDanger}
                 >
                   <Trash2 className="h-3.5 w-3.5" />
-                </button>
+                </button></div>
               )}
             </div>
           ))}

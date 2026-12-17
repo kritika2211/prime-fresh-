@@ -819,7 +819,7 @@ export function MoneyModule({
             ) : (
               <div className="overflow-hidden rounded-2xl border border-border bg-card">
                 <div className="overflow-x-auto">
-                  <table className="w-full text-left text-sm">
+                  <table className="responsive-table w-full text-left text-sm">
                     <thead className="border-b border-border bg-background/40 text-[11px] uppercase tracking-wider text-muted-foreground">
                       <tr>
                         <th className="px-5 py-3">Date</th>
@@ -833,19 +833,19 @@ export function MoneyModule({
                     <tbody className="divide-y divide-border">
                       {expenses.map((ex) => (
                         <tr key={ex.id}>
-                          <td className="px-5 py-3 text-xs text-muted-foreground whitespace-nowrap">
+                          <td data-label="Date" className="px-5 py-3 text-xs text-muted-foreground whitespace-nowrap">
                             {formatDateIN(ex.expense_date)}
                           </td>
-                          <td className="px-4 py-3 text-xs font-medium">{ex.category}</td>
-                          <td className="px-4 py-3 text-foreground">{ex.description}</td>
-                          <td className="px-4 py-3 text-xs text-muted-foreground">
+                          <td data-label="Category" className="px-4 py-3 text-xs font-medium">{ex.category}</td>
+                          <td data-label="Description" className="px-4 py-3 text-foreground">{ex.description}</td>
+                          <td data-label="Mode" className="px-4 py-3 text-xs text-muted-foreground">
                             {ex.payment_mode}
                           </td>
-                          <td className="px-5 py-3 text-right font-semibold tabular-nums">
+                          <td data-label="Amount" className="px-5 py-3 text-right font-semibold tabular-nums">
                             {formatINR(ex.amount_paise)}
                           </td>
                           {canManage && (
-                            <td className="px-4 py-3 text-right">
+                            <td data-label="Action" className="px-4 py-3 text-right">
                               <button
                                 type="button"
                                 onClick={async () => {
@@ -1105,7 +1105,7 @@ export function MoneyModule({
             ) : (
               <div className="overflow-hidden rounded-2xl border border-border bg-card">
                 <div className="overflow-x-auto">
-                  <table className="w-full text-left text-sm">
+                  <table className="responsive-table w-full text-left text-sm">
                     <thead className="border-b border-border bg-background/40 text-[11px] uppercase tracking-wider text-muted-foreground">
                       <tr>
                         <th className="px-5 py-3">Date</th>
@@ -1121,10 +1121,10 @@ export function MoneyModule({
                         const isRefund = tx.direction === "paid" && Boolean(tx.order_id);
                         return (
                           <tr key={tx.id}>
-                            <td className="px-5 py-3 text-xs text-muted-foreground whitespace-nowrap">
+                            <td data-label="Date" className="px-5 py-3 text-xs text-muted-foreground whitespace-nowrap">
                               {formatDateIN(tx.payment_date)}
                             </td>
-                            <td className="px-4 py-3">
+                            <td data-label="Type" className="px-4 py-3">
                               <span
                                 className={`rounded-full border px-2.5 py-0.5 text-xs font-medium ${
                                   tx.direction === "received"
@@ -1141,12 +1141,12 @@ export function MoneyModule({
                                     : "Paid Out"}
                               </span>
                             </td>
-                            <td className="px-4 py-3 font-medium text-foreground">{tx.party_name}</td>
-                            <td className="px-4 py-3 text-xs text-muted-foreground">
+                            <td data-label="Party" className="px-4 py-3 font-medium text-foreground">{tx.party_name}</td>
+                            <td data-label="Mode &amp; Reference" className="px-4 py-3 text-xs text-muted-foreground">
                               {tx.payment_mode}
                               {tx.reference_number ? ` · Ref: ${tx.reference_number}` : ""}
                             </td>
-                            <td
+                            <td data-label="Amount"
                               className={`px-4 py-3 text-right font-semibold tabular-nums ${
                                 tx.direction === "received" ? "text-emerald-300" : "text-foreground"
                               }`}
@@ -1154,7 +1154,7 @@ export function MoneyModule({
                               {tx.direction === "received" ? "+" : "−"}
                               {formatINR(tx.amount_paise)}
                             </td>
-                            <td className="px-5 py-3 text-right whitespace-nowrap">
+                            <td data-label="Receipt" className="px-5 py-3 text-right whitespace-nowrap">
                               <button
                                 type="button"
                                 disabled={busy}

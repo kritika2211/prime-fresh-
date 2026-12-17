@@ -130,9 +130,8 @@ describe("Ordering in Bulk? — Public Bulk Quote form", () => {
     expect((screen.getByLabelText("Contact person") as HTMLInputElement).value).toBe("");
     expect((screen.getByLabelText("Mobile number") as HTMLInputElement).value).toBe("");
     expect((screen.getByLabelText("Email") as HTMLInputElement).value).toBe("");
-    expect((screen.getByLabelText("Product required") as HTMLSelectElement).value).toBe(
-      "Yellow Mustard Oil",
-    );
+    expect(screen.getByLabelText("Product required")).toHaveValue("");
+    expect(screen.getByLabelText("Product required")).toHaveDisplayValue("e.g. Mustard Oil");
     expect((screen.getByLabelText("Quantity") as HTMLInputElement).value).toBe("");
     expect((screen.getByLabelText("Packaging preference") as HTMLInputElement).value).toBe("");
     expect((screen.getByLabelText("Delivery location") as HTMLInputElement).value).toBe("");
@@ -201,9 +200,11 @@ describe("Ordering in Bulk? — Public Bulk Quote form", () => {
 
   it("blocks invalid form submissions without calling backend", () => {
     render(<HomePage />);
+    expect(screen.getByLabelText("Product required")).toHaveDisplayValue("e.g. Mustard Oil");
     fireEvent.click(screen.getByRole("button", { name: "Request a Bulk Quote" }));
     expect(submitMock).not.toHaveBeenCalled();
     expect(screen.getByText("Enter your name.")).toBeInTheDocument();
+    expect(screen.getByText("Select the product required.")).toBeInTheDocument();
   });
 
   it("strictly restricts the bulk quote mobile number field to numeric digits only and max 10 digits", () => {

@@ -1,3 +1,4 @@
+import { businessSettingsSchema } from "@backend/models/types";
 import { useEffect, useState, type FormEvent } from "react";
 import { CheckCircle2, KeyRound, Shield, UserPlus, XCircle } from "lucide-react";
 import {
@@ -354,7 +355,14 @@ export function SystemModule({
         },
       };
       setBusy(true);
-      const res = await saveAdminSettingsFn({ data: { business, integrations } });
+      const parsed = businessSettingsSchema.safeParse({ business, integrations });
+      if (!parsed.success) {
+        const issue = parsed.error.issues[0]!;
+        setNotice({ type: "error", text: issue.path.join(" › ") + " — " + issue.message });
+        setBusy(false);
+        return;
+      }
+      const res = await saveAdminSettingsFn({ data: parsed.data }).catch(() => ({ ok: false as const, message: "Could not save business settings. Please retry." }));
       setBusy(false);
       if (res.ok) {
         setNotice({ type: "success", text: "Business settings and integration preferences saved." });
@@ -416,11 +424,11 @@ export function SystemModule({
             </label>
             <label className="text-xs font-medium">
               Phone
-              <input name="phone" defaultValue={b.phone} className={`${adminInput} mt-1`} />
+              <input type="tel" name="phone" defaultValue={b.phone} className={`${adminInput} mt-1`} />
             </label>
             <label className="text-xs font-medium">
               Email
-              <input name="email" defaultValue={b.email} className={`${adminInput} mt-1`} />
+              <input type="email" name="email" defaultValue={b.email} className={`${adminInput} mt-1`} />
             </label>
             <label className="text-xs font-medium">
               Address Line 1
@@ -429,6 +437,16 @@ export function SystemModule({
             <label className="text-xs font-medium">
               Address Line 2
               <input name="addressLine2" defaultValue={b.addressLine2} className={`${adminInput} mt-1`} />
+            </label>
+            <label className="text-xs font-medium">
+              City
+              <input name="city" required defaultValue={b.city} className={adminInput} />
+            </label>
+            <label className="text-xs font-medium">State
+              <input name="state" required defaultValue={b.state} className={adminInput} />
+            </label>
+            <label className="text-xs font-medium">Country
+              <input name="country" required defaultValue={b.country} className={adminInput} />
             </label>
             <label className="text-xs font-medium">
               Quotation Prefix
@@ -528,8 +546,8 @@ export function SystemModule({
                 <label className="inline-flex items-center gap-2">
                   <input type="checkbox" name="emailEnabled" defaultChecked={i.email.enabled} /> Enable when credentials present
                 </label>
-                <input name="notifyAdminEmail" defaultValue={i.email.notifyAdminEmail} placeholder="Admin alert email" className={adminInput} />
-                <input name="emailFrom" defaultValue={i.email.fromAddress} placeholder="Sender address" className={adminInput} />
+                <input type="email" name="notifyAdminEmail" defaultValue={i.email.notifyAdminEmail} placeholder="Admin alert email" className={adminInput} />
+                <input type="email" name="emailFrom" defaultValue={i.email.fromAddress} placeholder="Sender address" className={adminInput} />
               </div>
 
               <div className="rounded-lg border border-border p-4 space-y-2.5">
@@ -543,14 +561,14 @@ export function SystemModule({
                 <label className="inline-flex items-center gap-2">
                   <input type="checkbox" name="whatsappEnabled" defaultChecked={i.whatsapp.enabled} /> Enable WhatsApp Business API when token set
                 </label>
-                <input name="whatsappNumber" defaultValue={b.whatsappNumber} placeholder="WhatsApp business number" className={adminInput} />
+                <input type="tel" name="whatsappNumber" defaultValue={b.whatsappNumber} placeholder="WhatsApp business number" className={adminInput} />
               </div>
 
               <div className="rounded-lg border border-border p-4 space-y-2.5">
                 <strong className="text-sm">Maps &amp; Business Location</strong>
                 <p className="text-muted-foreground">{i.maps.statusNote}</p>
-                <input name="mapsSearchUrl" defaultValue={i.maps.searchUrl} placeholder="Google Maps search link" className={adminInput} />
-                <input name="mapsEmbedUrl" defaultValue={i.maps.embedUrl} placeholder="Verified Google Maps iframe embed URL (optional)" className={adminInput} />
+                <input type="url" name="mapsSearchUrl" defaultValue={i.maps.searchUrl} placeholder="Google Maps search link" className={adminInput} />
+                <input type="url" name="mapsEmbedUrl" defaultValue={i.maps.embedUrl} placeholder="Verified Google Maps iframe embed URL (optional)" className={adminInput} />
               </div>
 
               <div className="rounded-lg border border-border p-4 space-y-2.5">
@@ -647,7 +665,7 @@ export function SystemModule({
           </p>
         ) : (
           <div className="overflow-x-auto max-h-[420px] overflow-y-auto">
-            <table className="w-full text-left text-xs">
+            <table className="responsive-table w-full text-left text-xs">
               <thead className="border-b border-border bg-secondary/40 text-[11px] uppercase text-muted-foreground">
                 <tr>
                   <th className="px-3 py-2">Event</th>
@@ -661,12 +679,12 @@ export function SystemModule({
               <tbody className="divide-y divide-border">
                 {(auditData.notificationLogs ?? []).map((n) => (
                   <tr key={n.id}>
-                    <td className="px-3 py-2 font-medium capitalize text-foreground">
+                    <td data-label="Event" className="px-3 py-2 font-medium capitalize text-foreground">
                       {n.eventType.replace(/_/g, " ")}
                     </td>
-                    <td className="px-3 py-2 uppercase text-muted-foreground">{n.channel}</td>
-                    <td className="px-3 py-2 font-mono text-[11px]">{n.recipient || "—"}</td>
-                    <td className="px-3 py-2">
+                    <td data-label="Channel" className="px-3 py-2 uppercase text-muted-foreground">{n.channel}</td>
+                    <td data-label="Recipient" className="px-3 py-2 font-mono text-[11px]">{n.recipient || "—"}</td>
+                    <td data-label="Status" className="px-3 py-2">
                       <span
                         className={`rounded-full border px-2 py-0.5 text-[10px] font-medium ${
                           n.status === "sent"
@@ -683,10 +701,10 @@ export function SystemModule({
                             : "Not Configured"}
                       </span>
                     </td>
-                    <td className="px-3 py-2 text-muted-foreground max-w-xs truncate">
+                    <td data-label="Note / Provider" className="px-3 py-2 text-muted-foreground max-w-xs truncate">
                       {n.errorMessage || n.providerName || "—"}
                     </td>
-                    <td className="px-3 py-2 text-right text-muted-foreground whitespace-nowrap">
+                    <td data-label="Date" className="px-3 py-2 text-right text-muted-foreground whitespace-nowrap">
                       {formatDateIN(n.createdAt)}
                     </td>
                   </tr>

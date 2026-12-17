@@ -13,9 +13,9 @@ Prime Fresh Oil Mills is a unified full-stack SSR + B2B web application:
 - **Frontend Framework:** React 19 + TypeScript + Tailwind CSS v4 + TanStack Router / TanStack Start (`@tanstack/react-start`) + Vite 8.
 - **Server / Backend Runtime:** TanStack Start Server Functions (`createServerFn`) compiled by **Nitro v3** into Cloudflare's edge runtime (`cloudflare-pages` `_worker.js` on Cloudflare Pages, or `cloudflare-module` Worker with Static Assets on Cloudflare Workers) with `nodejs_compat`.
 - **Database, Auth & File Storage:** **Supabase** (`fmjrkcsefixnneqawufz.supabase.co`) — PostgreSQL with Row Level Security (RLS), Supabase Auth (separate staff & optional buyer accounts), and Supabase Storage (`public-media` public bucket + `confidential-docs` private bucket).
-- **Separate Backend Server Needed?** **No.** All 50+ server functions, PDF generators (Quotation, Proforma, GST Tax Invoice, Order Confirmation, Payment Receipt, Delivery Challan, Wholesale Catalogue), rate limiters, OTP verification, and privileged Supabase calls execute directly inside Cloudflare Pages Functions / Cloudflare Workers.
+- **Separate Backend Server Needed?** **No.** All 50+ server functions, PDF generators (Quotation, Proforma, GST Tax Invoice, Order Confirmation, Payment Receipt, Delivery Challan), rate limiters, OTP verification, and privileged Supabase calls execute directly inside Cloudflare Pages Functions / Cloudflare Workers.
 - **Public Routes:**
-  - `/` — Homepage, Product Catalogue (fixed 5% GST, pending packaging/transport clearly marked), Catalogue PDF download, Guest Bulk Order Checkout, Bulk Quote Form, FAQs, Contact, JSON-LD SEO
+  - `/` — Homepage, Product Catalogue (fixed 5% GST, pending packaging/transport clearly marked), Guest Bulk Order Checkout, Bulk Quote Form, FAQs, Contact, JSON-LD SEO
   - `/track` — Guest OTP-verified Order Tracking, Quotation Approval / Revisions & PDF Download
   - `/quote/:id` — Direct Bulk Quotation Review Page
   - `/privacy`, `/terms`, `/shipping`, `/refunds` — Legal & Policy Pages
@@ -228,7 +228,7 @@ Configure these in **Cloudflare → Project → Settings → Environment variabl
 Run this complete walkthrough on the live HTTPS domain (desktop + mobile) before announcing launch:
 
 - [ ] Homepage loads cleanly over HTTPS with valid SSL lock icon and all 11 product photos
-- [ ] **Download Catalogue (PDF)** downloads a valid PDF with current ex-factory rates
+- [ ] All category filters fit on mobile without horizontal scrolling. The pricing note and filtered product count remain visible.
 - [ ] Product Detail Modal enforces 100L MOQ on edible oils, allows seeds/cakes without 100L restriction, shows **GST (5%)**, **Packaging Charges: To be confirmed**, **Transportation: To be confirmed**, and the admin confirmation notice
 - [ ] Add multiple categories to **Order Basket**, verify unit separation (litres vs kg never mixed), verify **Estimated Subtotal (incl. 5% GST)** excludes pending charges
 - [ ] Complete **Guest Checkout** (no account required) → unique `PF-ORD-YYYY-XXXX` generated

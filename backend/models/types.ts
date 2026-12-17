@@ -684,6 +684,33 @@ export type StaffPrincipal = {
   isOwnerKey?: boolean;
 };
 
+const settingText = z.string().trim().max(500);
+const contactEmail = z.string().trim().email().max(254);
+const contactPhone = z.string().trim().regex(/^\+?[\d\s().-]+$/, "Enter a valid phone number.")
+  .refine(value => /^\d{7,15}$/.test(value.replace(/\D/g, "")), "Use 7 to 15 digits.");
+const optionalUrl = z.union([z.literal(""), z.string().trim().url().max(2048).regex(/^https?:\/\//i, "Use an HTTP or HTTPS URL.")]);
+
+export const businessSettingsSchema = z.object({
+  business: z.object({
+    legalName: settingText.min(1), tradeName: settingText.min(1),
+    addressLine1: settingText.min(1), addressLine2: settingText,
+    city: settingText.min(1), state: settingText.min(1), country: settingText.min(1),
+    gstin: settingText, fssai: settingText, phone: contactPhone, email: contactEmail,
+    whatsappNumber: z.union([z.literal(""), contactPhone]),
+    quotationPrefix: settingText, orderPrefix: settingText, enquiryPrefix: settingText, dispatchPrefix: settingText,
+    defaultGstRatePercent: z.number().min(0).max(100), defaultPaymentTerms: settingText,
+    inventoryWorkflowNote: z.string().max(3000), businessHours: settingText.optional(),
+    bankAccountName: settingText.optional(), bankName: settingText.optional(), bankAccountNumber: settingText.optional(),
+    bankIfsc: settingText.optional(), bankBranch: settingText.optional(), upiId: settingText.optional(),
+  }),
+  integrations: z.object({
+    email: z.object({ enabled: z.boolean(), provider: settingText, fromAddress: contactEmail.or(z.literal("")), notifyAdminEmail: contactEmail.or(z.literal("")), statusNote: settingText }),
+    whatsapp: z.object({ enabled: z.boolean(), phoneNumber: contactPhone.or(z.literal("")), apiProvider: settingText, statusNote: settingText }),
+    maps: z.object({ enabled: z.boolean(), embedUrl: optionalUrl, searchUrl: optionalUrl, statusNote: settingText }),
+    analytics: z.object({ enabled: z.boolean(), provider: settingText, measurementId: settingText, statusNote: settingText }),
+  }),
+});
+
 export type BusinessProfile = {
   legalName: string;
   tradeName: string;

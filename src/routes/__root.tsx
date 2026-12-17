@@ -1,3 +1,6 @@
+import { publicBusiness } from "@backend/utils/business";
+import { fetchPublicContact } from "@backend/routes/public.routes";
+import { BusinessContext } from "@frontend/services/business-context";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import {
   Outlet,
@@ -74,22 +77,23 @@ function ErrorComponent({ error, reset }: ErrorComponentProps) {
 }
 
 export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()({
-  head: () => ({
+  beforeLoad: async ({ location }) => ({ business: location.pathname === "/admin" ? publicBusiness() : await fetchPublicContact() }),
+  head: ({ match: { context: { business } } }) => ({
     // Replace these placeholders with the app's name and description when first building the app.
     // Each content route, / included, must still set its own head(). Never add og:image or
     // twitter:image here: every page without its own would inherit the root's preview image.
     meta: [
       { charSet: "utf-8" },
       { name: "viewport", content: "width=device-width, initial-scale=1" },
-      { title: "Prime Fresh Oil Mills — B2B Edible Oils, Seeds & De-oiled Cakes" },
+      { title: `${business?.tradeName ?? "Prime Fresh Oil Mills"} — B2B Edible Oils, Seeds & De-oiled Cakes` },
       {
         name: "description",
         content:
           "Wholesale manufacturer and bulk supplier of Yellow Mustard Oil, Black Mustard Oil, Groundnut Oil, White Sesame Seed Oil, raw oilseeds, and de-oiled cakes from Jaipur, Rajasthan.",
       },
       { property: "og:type", content: "website" },
-      { property: "og:site_name", content: "Prime Fresh Oil Mills" },
-      { property: "og:title", content: "Prime Fresh Oil Mills — Wholesale Edible Oils & Seeds" },
+      { property: "og:site_name", content: business?.tradeName ?? "Prime Fresh Oil Mills" },
+      { property: "og:title", content: `${business?.tradeName ?? "Prime Fresh Oil Mills"} — Wholesale Edible Oils & Seeds` },
       {
         property: "og:description",
         content:
@@ -97,7 +101,7 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
       },
       { property: "og:image", content: "/images/hero.jpg" },
       { name: "twitter:card", content: "summary_large_image" },
-      { name: "twitter:title", content: "Prime Fresh Oil Mills" },
+      { name: "twitter:title", content: business?.tradeName ?? "Prime Fresh Oil Mills" },
       {
         name: "twitter:description",
         content: "Wholesale edible oils, raw oilseeds, and de-oiled cakes from Jaipur, Rajasthan.",
@@ -136,12 +140,12 @@ function RootShell({ children }: { children: ReactNode }) {
 }
 
 function RootComponent() {
-  const { queryClient } = Route.useRouteContext();
+  const { queryClient, business } = Route.useRouteContext();
 
   return (
     <QueryClientProvider client={queryClient}>
       {/* Required: nested routes render here. Removing <Outlet /> breaks all child routes. */}
-      <Outlet />
+      <BusinessContext.Provider value={business}><Outlet /></BusinessContext.Provider>
     </QueryClientProvider>
   );
 }

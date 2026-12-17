@@ -2,6 +2,11 @@ import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import { publicEnquirySchema } from "@backend/models/types";
 
+export const fetchPublicContact = createServerFn({ method: "GET" }).handler(async () => {
+  const { getPublicContact } = await import("@backend/services/b2b-store.server");
+  return getPublicContact();
+});
+
 export const fetchPublicSite = createServerFn({ method: "GET" }).handler(async () => {
   const { publicController } = await import("@backend/controllers/public.controller");
   return publicController.getSite();
@@ -25,19 +30,6 @@ export const checkSystemHealthFn = createServerFn({ method: "GET" }).handler(asy
     missingEnvVars: sbConfigured ? [] : getMissingSupabaseServerEnvVars(),
     timestamp: new Date().toISOString(),
   };
-});
-
-export const downloadPublicCataloguePdfFn = createServerFn({ method: "POST" }).handler(async () => {
-  const { publicController } = await import("@backend/controllers/public.controller");
-  try {
-    const data = await publicController.downloadCataloguePdf();
-    return { ok: true as const, data };
-  } catch (err) {
-    return {
-      ok: false as const,
-      message: err instanceof Error ? err.message : "Could not generate catalogue PDF.",
-    };
-  }
 });
 
 export const fetchPublicProduct = createServerFn({ method: "GET" })

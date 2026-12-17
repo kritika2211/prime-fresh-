@@ -18,7 +18,7 @@ import {
   Truck,
   XCircle,
 } from "lucide-react";
-import { BUSINESS } from "@backend/utils/business";
+import { useBusiness } from "@frontend/services/business-context";
 import { formatDateIN, formatINR } from "@backend/models/types";
 import type { PublicPaymentGuide, TrackedOrderRecord } from "@backend/services/order-workflow.server";
 import {
@@ -75,6 +75,7 @@ function getStepIndex(status: string): number {
 }
 
 export function TrackOrderPage() {
+  const business = useBusiness();
   const [orderRef, setOrderRef] = useState("");
   const [phone, setPhone] = useState("");
   const [otp, setOtp] = useState("");
@@ -263,7 +264,7 @@ export function TrackOrderPage() {
           decision === "accept"
             ? `Quotation v${versionNumber} accepted! Order ${order.orderNumber} is now Confirmed.`
             : decision === "request_changes"
-              ? `Your change request on Quotation v${versionNumber} was sent to Prime Fresh Oil Mills.`
+              ? `Your change request on Quotation v${versionNumber} was sent to ${business.tradeName}.`
               : `Order ${order.orderNumber} has been cancelled as requested.`,
         );
       }
@@ -400,9 +401,8 @@ export function TrackOrderPage() {
     <div className="min-h-screen bg-background text-foreground">
       <header className="sticky top-0 z-40 border-b border-border bg-background/85 backdrop-blur-md">
         <div className="mx-auto flex max-w-5xl items-center justify-between gap-4 px-6 py-4">
-          <a href="/" className="flex items-center gap-3 min-w-0">
-            <img src="/images/emblem.png" alt="" className="h-9 w-9 shrink-0" />
-            <span className="truncate font-display text-2xl">Prime Fresh Oil Mills</span>
+          <a href="/" aria-label={business.tradeName + " home"} className="shrink-0">
+            <img src="/images/emblem.png" alt="" className="size-10" />
           </a>
           <a
             href="/"
@@ -542,7 +542,7 @@ export function TrackOrderPage() {
                         </p>
                       ) : (
                         <p>
-                          Please contact Prime Fresh Oil Mills at {BUSINESS.phone} for assistance
+                          Please contact {business.tradeName} at {business.phone} for assistance
                           while SMS/WhatsApp credentials are being configured.
                         </p>
                       )}
@@ -619,12 +619,12 @@ export function TrackOrderPage() {
               </ul>
               <div className="border-t border-border pt-4 text-xs text-muted-foreground">
                 Need help with an order? Call{" "}
-                <a href={BUSINESS.phoneHref} className="text-primary hover:underline">
-                  {BUSINESS.phone}
+                <a href={business.phoneHref} className="text-primary hover:underline">
+                  {business.phone}
                 </a>{" "}
                 or email{" "}
-                <a href={`mailto:${BUSINESS.email}`} className="text-primary hover:underline">
-                  {BUSINESS.email}
+                <a href={`mailto:${business.email}`} className="text-primary hover:underline">
+                  {business.email}
                 </a>
                 .
               </div>
@@ -1393,8 +1393,8 @@ export function TrackOrderPage() {
                             Inspect seals upon unloading and report transit damage or shortage within{" "}
                             <strong className="text-foreground">48 hours</strong> via Order Messages
                             below or on{" "}
-                            <a href={BUSINESS.phoneHref} className="text-primary hover:underline">
-                              {BUSINESS.phone}
+                            <a href={business.phoneHref} className="text-primary hover:underline">
+                              {business.phone}
                             </a>{" "}
                             with your LR copy and photos.
                           </p>

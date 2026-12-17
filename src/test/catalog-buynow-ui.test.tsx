@@ -1,7 +1,7 @@
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { ProductDetail } from "@backend/models/types";
-import { buildVendorSeedPricingConfig } from "@backend/models/pricing";
+import { buildVendorSeedPricingConfig, EX_FACTORY_PRICING_NOTE } from "@backend/models/pricing";
 
 const { submitBulkOrderMock } = vi.hoisted(() => ({
   submitBulkOrderMock: vi.fn(),
@@ -114,6 +114,44 @@ describe("Product Catalogue Cards — Clean First Sight, Product Images, Know Mo
   beforeEach(() => {
     window.localStorage.clear();
     submitBulkOrderMock.mockReset();
+  });
+
+  it("keeps FAQ answers collapsed until the matching question is toggled", () => {
+    const faqs = [
+      { question: "First question?", answer: "The first answer." },
+      { question: "Second question?", answer: "The second answer." },
+    ];
+    const { container } = render(<HomePage faqs={faqs} />);
+    const pairs = container.querySelectorAll("#faqs details");
+    expect(pairs).toHaveLength(faqs.length);
+    faqs.forEach(({ question, answer }, index) => {
+      const pair = within(pairs[index] as HTMLElement);
+      const button = pair.getByText(question);
+      expect(pairs[index]).not.toHaveAttribute("open");
+      expect(pair.getByText(answer)).not.toBeVisible();
+      fireEvent.click(button);
+      expect(pairs[index]).toHaveAttribute("open");
+      expect(pair.getByText(answer)).toBeVisible();
+      fireEvent.click(button);
+      expect(pair.getByText(answer)).not.toBeVisible();
+    });
+  });
+
+  it("keeps pricing and the result count visible when filtering without a catalogue download", () => {
+    render(<HomePage initialProducts={CATALOG_PRODUCTS} initialPricingLogistics={PRICING} />);
+    expect(screen.queryByText(/download catalogue/i)).not.toBeInTheDocument();
+    for (const [name, result] of [
+      ["Edible Oils", "1 product shown"],
+      ["Raw Seeds", "1 product shown"],
+      ["De-oiled Cakes", "0 products shown"],
+      ["All products", "2 products shown"],
+    ] as const) {
+      const filter = screen.getByRole("button", { name });
+      fireEvent.click(filter);
+      expect(filter).toHaveAttribute("aria-pressed", "true");
+      expect(screen.getByText(EX_FACTORY_PRICING_NOTE)).toBeVisible();
+      expect(screen.getByText(result)).toBeVisible();
+    }
   });
 
   it("shows product images and only Know More, Add to Cart, and Buy Now on first sight, revealing full details on click", async () => {

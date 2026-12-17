@@ -24,6 +24,7 @@ import {
   fetchAdminCatalog,
   fetchAdminCustomers,
   fetchAdminOrders,
+  reviewAdminOrderFn,
   sendAdminOrderQuotationFn,
   updateAdminOrderFn,
   updateAdminOrderPricingFn,
@@ -174,7 +175,7 @@ export function OrdersModule({
     if (cRes.ok) setCustomers(cRes.data.map((c) => ({ id: c.id, business_name: c.business_name })));
     if (pRes.ok) {
       setProducts(
-        pRes.data.products.filter((p) => !p.archived_at).map((p) => ({ id: p.id, name: p.name })),
+        pRes.data.products.filter((p) => p.is_active && !p.archived_at).map((p) => ({ id: p.id, name: p.name })),
       );
     }
     setLoading(false);
@@ -189,7 +190,7 @@ export function OrdersModule({
   }, [initialOpenForm]);
 
   const allOrdersForHistory = allRows;
-  const reviewCount = allRows.filter((o) => REVIEW_STATUSES.has(o.status)).length;
+  const reviewCount = allRows.filter((o) => (o.intake_decision !== "Ignored" && REVIEW_STATUSES.has(o.status))).length;
   const progressCount = allRows.filter((o) => PROGRESS_STATUSES.has(o.status)).length;
   const completedCount = allRows.filter((o) => o.status === "Delivered").length;
   const cancelledCount = allRows.filter((o) => o.status === "Cancelled").length;
@@ -199,7 +200,7 @@ export function OrdersModule({
       filterGroup === "all"
         ? true
         : filterGroup === "review"
-          ? REVIEW_STATUSES.has(o.status)
+          ? (o.intake_decision !== "Ignored" && REVIEW_STATUSES.has(o.status))
           : filterGroup === "progress"
             ? PROGRESS_STATUSES.has(o.status)
             : filterGroup === "completed"
@@ -797,11 +798,42 @@ export function OrdersModule({
                   highlightOrderId === o.id ? "!border-primary ring-2 ring-primary/25" : ""
                 }`}
               >
-                {nextStepHint && canManage && (
+                <div className="flex flex-wrap items-center gap-2 text-sm">
+                  {o.intake_decision ? (
+                    <p><strong>{o.intake_decision}</strong> by {o.reviewed_by} · {new Date(o.reviewed_at!).toLocaleString("en-IN", { timeZone: "Asia/Kolkata" })} IST</p>
+                  ) : canManage && (["Accepted", "Ignored"] as const).map((decision) => (
+                    <button key={decision} type="button" disabled={busy}
+                      className={decision === "Accepted" ? adminBtnPrimary : adminBtnSecondary}
+                      onClick={async () => {
+                        setBusy(true);
+                        try {
+                          const result = await reviewAdminOrderFn({ data: { id: o.id, decision } });
+                          setNotice(result.ok ? { type: "success", text: decision + " order " + o.order_number } : { type: "error", text: result.message });
+                          await loadAll();
+                        } finally { setBusy(false); }
+                      }}>
+                      {decision === "Accepted" ? "Accept order" : "Ignore order"}
+                    </button>
+                  ))}
+                </div>
+                {nextStepHint && o.intake_decision !== "Ignored" && canManage && (
                   <p className="rounded-lg border border-primary/20 bg-primary/[0.06] px-3 py-2 text-xs text-foreground/90">
                     {nextStepHint}
                   </p>
                 )}
+                <details className="rounded-lg border border-border px-3 py-2 text-xs">
+                  <summary className="cursor-pointer font-semibold">Order history</summary>
+                  <ol className="mt-2 space-y-1">
+                    {[
+                      { at: o.created_at, label: "Order received" },
+                      ...(o.reviewed_at ? [{ at: o.reviewed_at, label: o.intake_decision + " by " + o.reviewed_by }] : []),
+                      ...o.revisions.map(rev => ({ at: rev.createdAt, label: "Quotation v" + rev.versionNumber + " · " + rev.status })),
+                      ...o.history.map(entry => ({ at: entry.created_at, label: entry.action.replaceAll("_", " ") + (entry.status ? " · " + entry.status : "") })),
+                    ].sort((a,b) => Date.parse(a.at) - Date.parse(b.at)).map((event,i) => (
+                      <li key={i}>{formatDateIN(event.at)} · {event.label}</li>
+                    ))}
+                  </ol>
+                </details>
                 {/* Header: Order Number, Badges, Customer Info, Financial Total */}
                 <div className="flex flex-wrap items-start justify-between gap-4">
                   <div className="space-y-1">
@@ -869,7 +901,7 @@ export function OrdersModule({
                     </div>
 
                     <p className="text-xs text-muted-foreground">
-                      Submitted {formatDateIN(o.created_at)}
+                      Submitted {formatDateIN(o.created_at)} at {new Date(o.created_at.includes("T") ? o.created_at : o.created_at.replace(" ", "T") + "Z").toLocaleTimeString("en-IN", { hour: "2-digit", minute: "2-digit", timeZone: "Asia/Kolkata" })} IST
                       {o.delivery_address ? ` · Delivery: ${o.delivery_address}` : ""}
                       {o.billing_address && o.billing_address !== o.delivery_address
                         ? ` · Billing: ${o.billing_address}`

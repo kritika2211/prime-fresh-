@@ -1,3 +1,4 @@
+import { publicBusiness } from "@backend/utils/business";
 import {
   DEFAULT_BUSINESS_PROFILE,
   DEFAULT_HOMEPAGE_CMS,
@@ -184,6 +185,15 @@ function parsePageRow(row: {
 // ============================================================================
 // PUBLIC WEBSITE SERVICES
 // ============================================================================
+
+export async function getPublicContact() {
+  if (isSupabaseConfigured()) return sbStore.sbGetPublicContact();
+  return withB2BDb(async (db) => {
+    const business = await readSetting<BusinessProfile>(db, "business_profile", DEFAULT_BUSINESS_PROFILE);
+    const integrations = await readSetting<IntegrationsConfig>(db, "integrations", DEFAULT_INTEGRATIONS);
+    return publicBusiness(business, integrations.maps.searchUrl);
+  });
+}
 
 export async function getPublicSiteData() {
   if (isSupabaseConfigured()) return sbStore.sbGetPublicSiteData();
@@ -1474,6 +1484,21 @@ export async function generateAdminQuotationPdf(actor: StaffPrincipal, quotation
 // ADMIN ORDERS
 // ============================================================================
 
+export async function reviewAdminOrder(actor: StaffPrincipal, id: string, decision: "Accepted" | "Ignored") {
+  if (isSupabaseConfigured()) return sbStore.sbReviewAdminOrder(actor, id, decision);
+  return withB2BDb(async (db) => {
+    const result = await db.run(
+      "UPDATE orders SET intake_decision=?, reviewed_at=?, reviewed_by=? WHERE id=? AND intake_decision IS NULL",
+      [decision, new Date().toISOString(), actor.fullName, id],
+    );
+    if (!result.changes) {
+      const current = await db.get<{ intake_decision: string }>("SELECT intake_decision FROM orders WHERE id=?", [id]);
+      if (current?.intake_decision !== decision) throw new Error("Order is missing or already reviewed.");
+    }
+    return true;
+  });
+}
+
 export async function listAdminOrders(filters?: { search?: string | undefined; status?: string | undefined }) {
   if (isSupabaseConfigured()) return sbStore.sbListAdminOrders(filters);
   return withB2BDb(async (db) => {
@@ -1499,6 +1524,9 @@ export async function listAdminOrders(filters?: { search?: string | undefined; s
       customer_email: string;
       customer_gstin: string;
       customer_auth_user_id: string | null;
+      intake_decision: "Accepted" | "Ignored" | null;
+      reviewed_at: string | null;
+      reviewed_by: string | null;
       quotation_id: string | null;
       quotation_number: string | null;
       status: OrderStatus;
@@ -1552,6 +1580,9 @@ export async function listAdminOrders(filters?: { search?: string | undefined; s
       lr_number: string;
       status: string;
     }>("SELECT id, order_id, dispatch_number, transporter_name, lr_number, status FROM dispatches");
+    const history = await db.all<{entity_id:string; action:string; created_at:string; status:string | null}>(
+      "SELECT entity_id, action, created_at, json_extract(details_json, '$.status') AS status FROM audit_logs WHERE entity_type='order' ORDER BY created_at",
+    );
     const workflowMap = await getBulkOrderWorkflowMapWithDb(
       db,
       rows.map((r) => r.id),
@@ -1561,6 +1592,7 @@ export async function listAdminOrders(filters?: { search?: string | undefined; s
       const wf = workflowMap.get(r.id);
       return {
         ...r,
+        history: history.filter(event => event.entity_id === r.id),
         is_guest_order: !r.customer_auth_user_id,
         billing_address: r.billing_address || wf?.billingAddress || "",
         current_quotation_version:
@@ -2020,7 +2052,7 @@ export async function listAdminCatalog() {
   return withB2BDb(async (db) => {
     const [categories, products, packagingVariants] = await Promise.all([
       db.all<ProductCategoryRow>(
-        `SELECT c.*, (SELECT COUNT(*) FROM products p WHERE p.category_id = c.id AND p.archived_at IS NULL) AS product_count
+        `SELECT c.*, (SELECT COUNT(*) FROM products p WHERE p.category_id = c.id) AS product_count
          FROM product_categories c ORDER BY c.sort_order ASC, c.name ASC`,
       ),
       hydrateProducts(db, ""),
@@ -2050,7 +2082,7 @@ export async function saveAdminProduct(
     isFeatured: boolean;
     additionalImages: { imageUrl: string; altText: string }[];
     specifications: { specKey: string; specValue: string; unit: string }[];
-    packagingVariants: { name: string; packSize: string; unit: string; material: string; notes: string }[];
+    packagingVariants: { id?: string | undefined; isActive?: boolean | undefined; name: string; packSize: string; unit: string; material: string; notes: string }[];
   },
 ) {
   if (isSupabaseConfigured()) return sbStore.sbSaveAdminProduct(actor, input);
@@ -2060,7 +2092,7 @@ export async function saveAdminProduct(
     let productId = input.id;
 
     if (productId) {
-      await db.run(
+      const result = await db.run(
         `UPDATE products SET
           name=?, slug=?, category_id=?, short_description=?, description=?, main_image_url=?,
           moq=?, applications_json=?, datasheet_url=?, is_active=?, is_featured=?, updated_at=CURRENT_TIMESTAMP
@@ -2080,6 +2112,7 @@ export async function saveAdminProduct(
           productId,
         ],
       );
+      if (!result.changes) throw new Error("Product no longer exists.");
     } else {
       productId = crypto.randomUUID();
       await db.run(
@@ -2133,15 +2166,16 @@ export async function saveAdminProduct(
     for (const pk of input.packagingVariants) {
       if (!pk.name.trim()) continue;
       await db.run(
-        "INSERT INTO packaging_variants (id, product_id, name, pack_size, unit, material, notes, is_active) VALUES (?, ?, ?, ?, ?, ?, ?, 1)",
+        "INSERT INTO packaging_variants (id, product_id, name, pack_size, unit, material, notes, is_active) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
         [
-          crypto.randomUUID(),
+          pk.id ?? crypto.randomUUID(),
           productId,
           pk.name.trim(),
           pk.packSize.trim(),
           pk.unit.trim(),
           pk.material.trim(),
           pk.notes.trim(),
+          pk.isActive === false ? 0 : 1,
         ],
       );
     }
@@ -2151,6 +2185,15 @@ export async function saveAdminProduct(
       isActive: input.isActive,
     });
     return { id: productId, slug: baseSlug };
+  });
+}
+
+export async function deleteAdminProduct(actor: StaffPrincipal, id: string) {
+  if (isSupabaseConfigured()) return sbStore.sbDeleteAdminProduct(actor, id);
+  return withB2BDb(async (db) => {
+    const result = await db.run("DELETE FROM products WHERE id=?", [id]);
+    if (result.changes) await recordAuditLog(db, actor, "delete_product", "product", id, {});
+    return true;
   });
 }
 
@@ -2209,7 +2252,7 @@ export async function deleteAdminCategory(actor: StaffPrincipal, id: string) {
   return withB2BDb(async (db) => {
     const count = await db.get<{ n: number }>("SELECT COUNT(*) AS n FROM products WHERE category_id = ?", [id]);
     if (Number(count?.n ?? 0) > 0) {
-      throw new Error("Cannot delete a category that still has products assigned.");
+      throw new Error("Reassign all products, including archived products, before removing this category.");
     }
     await db.run("DELETE FROM product_categories WHERE id = ?", [id]);
     await recordAuditLog(db, actor, "delete_category", "category", id);

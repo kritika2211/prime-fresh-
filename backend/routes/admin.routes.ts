@@ -11,9 +11,8 @@ import {
   quotationLineSchema,
   sendOrderQuotationSchema,
   updateOrderPricingSchema,
-  type BusinessProfile,
+  businessSettingsSchema,
   type HomepageCms,
-  type IntegrationsConfig,
 } from "@backend/models/types";
 import { pricingLogisticsConfigSchema } from "@backend/models/pricing";
 
@@ -387,6 +386,13 @@ export const createManualOrderFn = createServerFn({ method: "POST" })
     }),
   );
 
+export const reviewAdminOrderFn = createServerFn({ method: "POST" })
+  .validator(z.object({ id: z.string().uuid(), decision: z.enum(["Accepted", "Ignored"]) }))
+  .handler(async ({ data }) => wrap(async () => {
+    const { salesController } = await import("@backend/controllers/sales.controller");
+    return salesController.reviewOrder(data.id, data.decision);
+  }));
+
 export const updateAdminOrderFn = createServerFn({ method: "POST" })
   .validator(
     z.object({
@@ -453,6 +459,14 @@ export const fetchAdminCatalog = createServerFn({ method: "POST" }).handler(asyn
   }),
 );
 
+const catalogAssetUrl = z.string().trim().max(2048).refine(value => {
+  if (!value) return true;
+  if (/^[a-z\d_.-]+$/i.test(value)) return true;
+  if (value.startsWith("/") && !value.startsWith("//") && !value.includes("\\")) return true;
+  try { return ["http:", "https:"].includes(new URL(value).protocol); }
+  catch { return false; }
+}, "Enter an image filename, a local path, or an HTTP(S) URL.");
+
 export const saveAdminProductFn = createServerFn({ method: "POST" })
   .validator(
     z.object({
@@ -461,14 +475,14 @@ export const saveAdminProductFn = createServerFn({ method: "POST" })
       categoryId: z.string().uuid(),
       shortDescription: z.string().trim().max(500),
       description: z.string().trim().max(5000),
-      mainImageUrl: z.string().trim().max(300),
+      mainImageUrl: catalogAssetUrl,
       moq: z.string().trim().max(160),
       applications: z.array(z.string().max(160)).max(25),
-      datasheetUrl: z.string().trim().max(300),
+      datasheetUrl: catalogAssetUrl,
       isActive: z.boolean(),
       isFeatured: z.boolean(),
       additionalImages: z
-        .array(z.object({ imageUrl: z.string().max(300), altText: z.string().max(200) }))
+        .array(z.object({ imageUrl: catalogAssetUrl, altText: z.string().max(200) }))
         .max(12),
       specifications: z
         .array(
@@ -482,6 +496,8 @@ export const saveAdminProductFn = createServerFn({ method: "POST" })
       packagingVariants: z
         .array(
           z.object({
+            id: z.string().uuid().optional(),
+            isActive: z.boolean().optional(),
             name: z.string().max(120),
             packSize: z.string().max(60),
             unit: z.string().max(40),
@@ -498,6 +514,13 @@ export const saveAdminProductFn = createServerFn({ method: "POST" })
       return factoryController.saveProduct(data);
     }),
   );
+
+export const deleteAdminProductFn = createServerFn({ method: "POST" })
+  .validator(z.object({ id: z.string().uuid() }))
+  .handler(async ({ data }) => wrap(async () => {
+    const { factoryController } = await import("@backend/controllers/factory.controller");
+    return factoryController.deleteProduct(data.id);
+  }));
 
 export const toggleAdminProductFn = createServerFn({ method: "POST" })
   .validator(
@@ -877,12 +900,7 @@ export const fetchAdminSettings = createServerFn({ method: "POST" }).handler(asy
 );
 
 export const saveAdminSettingsFn = createServerFn({ method: "POST" })
-  .validator(
-    z.object({
-      business: z.custom<BusinessProfile>(),
-      integrations: z.custom<IntegrationsConfig>(),
-    }),
-  )
+  .validator(businessSettingsSchema)
   .handler(async ({ data }) =>
     wrap(async () => {
       const { systemController } = await import("@backend/controllers/system.controller");

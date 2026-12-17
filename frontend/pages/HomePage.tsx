@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { ClipboardList, Download, MessageCircle, ShoppingBag } from "lucide-react";
-import { BUSINESS, MAPS_URL } from "@backend/utils/business";
+import { ClipboardList, MessageCircle, ShoppingBag } from "lucide-react";
+import { useBusiness } from "@frontend/services/business-context";
 import { validateEnquiry } from "@frontend/services/workflow";
-import { downloadPublicCataloguePdfFn, submitPublicRfq } from "@backend/routes/public.routes";
+import { submitPublicRfq } from "@backend/routes/public.routes";
 import { getCustomerAuthStateFn, syncCustomerCartFn } from "@backend/routes/customer.routes";
 import type {
   CustomerOrderRecord,
@@ -144,12 +144,12 @@ const DEFAULT_BY_NAME = new Map(DEFAULT_PRODUCTS.map((p) => [p.name.toLowerCase(
 const CAT_ORDER: Record<Cat, number> = { Oils: 0, Seeds: 1, Cakes: 2 };
 
 function mapSupabaseProducts(remote: ProductDetail[]): CatalogItem[] {
-  if (!remote.length) return DEFAULT_PRODUCTS;
+
   const mapped: CatalogItem[] = remote
     .filter((p) => p.is_active)
     .map((p) => {
       const key = p.name.toLowerCase();
-      const isDefault = DEFAULT_ORDER.has(key);
+
       const rawImg = (p.main_image_url || "").trim();
       const fallbackImg = DEFAULT_BY_NAME.get(key)?.imgUrl;
       const imgUrl = rawImg
@@ -165,15 +165,16 @@ function mapSupabaseProducts(remote: ProductDetail[]): CatalogItem[] {
         description: p.description || p.short_description || "",
         cat: mapCategoryToFamily(p.category_slug, p.category_name),
         ...(imgUrl ? { imgUrl } : {}),
-        best: isDefault ? key === "yellow mustard oil" : Boolean(p.is_featured),
+        best: Boolean(p.is_featured),
         moq: p.moq || "",
         applications: p.applications ?? [],
         datasheetUrl: p.datasheet_url || "",
         packaging: p.packaging ?? [],
         specifications: p.specifications ?? [],
+        images: p.images ?? [],
       };
     });
-  if (!mapped.length) return DEFAULT_PRODUCTS;
+
   return mapped.sort((a, b) => {
     const aIdx = DEFAULT_ORDER.get(a.name.toLowerCase());
     const bIdx = DEFAULT_ORDER.get(b.name.toLowerCase());
@@ -190,7 +191,7 @@ const INITIAL_QUOTE_FORM = {
   name: "",
   phone: "",
   email: "",
-  product: "Yellow Mustard Oil",
+  product: "",
   quantity: "",
   packagingPreference: "",
   deliveryLocation: "",
@@ -243,32 +244,6 @@ const CAT_LABEL: Record<Cat, string> = {
   Seeds: "Raw Seeds",
   Cakes: "De-oiled Cakes",
 };
-const WHATSAPP_URL =
-  "https://wa.me/919057292529?text=Hello%20Prime%20Fresh%20Oil%20Mills%2C%20I%20would%20like%20to%20enquire%20about%20a%20bulk%20order.";
-
-const STOREFRONT_FAQS: { q: string; a: string }[] = [
-  {
-    q: "Do I need to create an account to place a bulk order?",
-    a: "No. You can browse products, add items to your cart, and submit an order or bulk quotation request directly as a guest. After submission, you receive an order reference that you can track anytime on our Track Order page using mobile OTP verification.",
-  },
-  {
-    q: "What is the minimum order quantity (MOQ)?",
-    a: "For edible oils (Yellow Mustard Oil, Black Mustard Oil, Groundnut Oil, and White Sesame Seed Oil), the minimum wholesale order quantity is 100 litres. Raw seeds and de-oiled cakes do not carry the 100-litre oil restriction.",
-  },
-  {
-    q: "Are the listed product rates inclusive of GST, packaging, and transport?",
-    a: "All product rates listed on the website are ex-factory base rates from our Jaipur mill. Applicable GST, packaging charges, and transportation charges are calculated separately and confirmed in your formal quotation before order confirmation.",
-  },
-  {
-    q: "How does quotation approval and order confirmation work?",
-    a: "Once you submit an order or bulk quote request, our mill team reviews your quantities, packaging, and delivery location and issues a formal quotation. Your order is confirmed only after you review and accept the latest quotation.",
-  },
-  {
-    q: "What is the estimated delivery timeline?",
-    a: "Confirmed orders are targeted for delivery within 7 days, subject to stock availability, packaging readiness, delivery location, and transporter scheduling. Dispatch details including vehicle and LR number are shared once dispatched.",
-  },
-];
-
 const NAV = [
   ["Catalog", "#catalog"],
   ["Who We Serve", "#serve"],
@@ -296,7 +271,7 @@ function Section({
   children?: React.ReactNode;
 }) {
   return (
-    <section id={id} className="scroll-mt-20 border-t border-border px-6 py-24 md:py-32">
+    <section id={id} className="storefront-section border-t border-border px-6">
       <div className="mx-auto max-w-6xl">
         <p className="eyebrow">{eyebrow}</p>
         <h2 className="mt-4 max-w-3xl font-display text-4xl leading-tight md:text-6xl">{title}</h2>
@@ -308,9 +283,10 @@ function Section({
 }
 
 function Address({ className = "" }: { className?: string }) {
+  const business = useBusiness();
   return (
     <address className={`not-italic leading-relaxed ${className}`}>
-      {BUSINESS.addressLines.map((l) => (
+      {business.addressLines.map((l) => (
         <span key={l} className="block">
           {l}
         </span>
@@ -323,28 +299,47 @@ const EMPTY_PRODUCTS: ProductDetail[] = [];
 const EMPTY_STOCK: PublicStockSnapshot[] = [];
 
 export function HomePage({
-  initialProducts = EMPTY_PRODUCTS,
+  initialProducts,
+  faqs = [],
   initialPricingLogistics = DEFAULT_PRICING_LOGISTICS,
   initialStockAvailability = EMPTY_STOCK,
 }: {
   initialProducts?: ProductDetail[];
+  faqs?: { question: string; answer: string }[];
   initialPricingLogistics?: PricingLogisticsConfig;
   initialStockAvailability?: PublicStockSnapshot[];
 }) {
-  const products = useMemo(() => mapSupabaseProducts(initialProducts), [initialProducts]);
+  const products = useMemo(() => initialProducts ? mapSupabaseProducts(initialProducts) : DEFAULT_PRODUCTS, [initialProducts]);
+  const business = useBusiness();
+  const heroAnimationRef = useRef<SVGSVGElement>(null);
+  useEffect(() => {
+    const svg = heroAnimationRef.current;
+    const hero = svg?.parentElement;
+    if (!svg || !hero || typeof IntersectionObserver === "undefined") return;
+    const observer = new IntersectionObserver(([entry]) => {
+      if (entry?.isIntersecting) {
+        svg.unpauseAnimations();
+        svg.style.animationPlayState = "running";
+      } else {
+        svg.pauseAnimations();
+        svg.style.animationPlayState = "paused";
+      }
+    }, { rootMargin: "150px" });
+    observer.observe(hero);
+    return () => observer.disconnect();
+  }, []);
   const [filter, setFilter] = useState<"All" | Cat>("All");
   const [q, setQ] = useState("");
   const [sent, setSent] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const submittingRef = useRef(false);
   const [submitError, setSubmitError] = useState("");
-  const [form, setForm] = useState({ ...INITIAL_QUOTE_FORM });
+  const [form, setForm] = useState(INITIAL_QUOTE_FORM);
   const [notes, setNotes] = useState("");
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [quoteLink, setQuoteLink] = useState("");
   const [quoteRef, setQuoteRef] = useState("");
   const [requestId, setRequestId] = useState(createRequestId);
-  const [downloadingCatalogue, setDownloadingCatalogue] = useState(false);
 
   // B2B Product Details, Order Basket & My Orders state
   const [selectedProduct, setSelectedProduct] = useState<CatalogItem | null>(null);
@@ -361,7 +356,7 @@ export function HomePage({
   // Hydrate persistent order basket & delivery location from localStorage on mount
   useEffect(() => {
     const stored = loadCartFromStorage();
-    const reconciled = reconcileCartWithCatalog(stored, initialProducts);
+    const reconciled = reconcileCartWithCatalog(stored, initialProducts ?? EMPTY_PRODUCTS);
     setCartItems(reconciled);
     setDeliveryLocation(loadDeliveryLocation());
     setCartHydrated(true);
@@ -382,7 +377,7 @@ export function HomePage({
           if (prev.length > 0) return prev;
           const remoteCart = reconcileCartWithCatalog(
             parseStoredCart(state.customer?.cartJson),
-            initialProducts,
+            initialProducts ?? EMPTY_PRODUCTS,
           );
           if (remoteCart.length > 0) saveCartToStorage(remoteCart);
           return remoteCart;
@@ -446,10 +441,10 @@ export function HomePage({
         for (const item of order.items) {
           const matched = products.find(
             (p) =>
-              (item.productId && p.id === item.productId) ||
-              p.name.toLowerCase() === item.productName.toLowerCase(),
+              item.productId ? p.id === item.productId : p.name.toLowerCase() === item.productName.toLowerCase(),
           );
-          const family = matched?.cat ?? "Oils";
+          if (!matched) continue;
+          const family = matched.cat;
           const unitLower = item.unit.toLowerCase();
           const baseUnit: QuantityUnit =
             unitLower === "litres" ||
@@ -464,10 +459,10 @@ export function HomePage({
                 ? "litres"
                 : "kg";
           const cartLine = buildPackCartItem({
-            productId: matched?.id ?? item.productId ?? "",
-            productName: matched?.name ?? item.productName,
+            productId: matched.id,
+            productName: matched.name,
             categoryFamily: family,
-            imgUrl: matched?.imgUrl,
+            imgUrl: matched.imgUrl,
             packagingMode: "bulk",
             baseUnit,
             directQuantity: Math.max(1, Number(item.quantity) || 1),
@@ -493,24 +488,27 @@ export function HomePage({
   );
 
   return (
-    <div className="min-h-screen bg-background text-foreground">
+    <div className="storefront min-h-screen bg-background text-foreground">
       <a href="#main" className="sr-only focus:not-sr-only">
         Skip to content
       </a>
       <header className="fixed inset-x-0 top-0 z-50 bg-background/70 backdrop-blur-md">
-        <div className="mx-auto flex max-w-6xl items-center justify-between gap-3 px-6 py-4">
-          <a href="#" className="flex items-center gap-3 min-w-0">
-            <img src="/images/emblem.png" alt="" className="h-9 w-9 shrink-0" />
-            <span className="truncate font-display text-2xl">Prime Fresh Oil Mills</span>
+        <div className="storefront-header-inner">
+          <a href="#" aria-label={business.tradeName + " home"} className="shrink-0">
+            <img src="/images/emblem.png" alt="" className="size-10" />
           </a>
-          <nav className="hidden gap-7 text-sm text-muted-foreground lg:flex">
-            {NAV.map(([l, h]) => (
-              <a key={h} href={h} className="hover:text-foreground">
-                {l}
+          <nav aria-label="Main navigation" className="storefront-navigation text-muted-foreground">
+            {NAV.filter(([, href]) => href !== "#catalog").map(([label, href]) => (
+              <a
+                key={href}
+                href={href}
+                className="hover:text-foreground"
+              >
+                {label}
               </a>
             ))}
           </nav>
-          <div className="flex shrink-0 items-center gap-2">
+          <div className="storefront-tools flex shrink-0 items-center gap-2">
             <NotificationBell
               refreshTrigger={notifRefreshKey}
               onOpenOrder={(orderRef) => {
@@ -529,10 +527,10 @@ export function HomePage({
                 setOrdersOpen(true);
               }}
               aria-label="My Orders"
+              title="My Orders"
               className="inline-flex items-center gap-1.5 rounded-lg border border-border px-3 py-2 text-xs sm:text-sm font-medium text-foreground transition hover:border-primary hover:text-primary cursor-pointer"
             >
               <ClipboardList className="h-4 w-4 text-primary" />
-              <span className="hidden sm:inline">My Orders</span>
             </button>
             <button
               type="button"
@@ -541,26 +539,24 @@ export function HomePage({
                 setBasketOpen(true);
               }}
               aria-label={`Order Basket (${cartItems.length} items)`}
+              title="Basket"
               className="relative inline-flex items-center gap-1.5 rounded-lg border border-border px-3 py-2 text-xs sm:text-sm font-medium text-foreground transition hover:border-primary hover:text-primary cursor-pointer"
             >
               <ShoppingBag className="h-4 w-4 text-primary" />
-              <span className="hidden sm:inline">Basket</span>
               {cartItems.length > 0 && (
                 <span className="inline-flex min-w-[20px] items-center justify-center rounded-full bg-gold px-1.5 py-0.5 text-[11px] font-semibold leading-none text-primary-foreground tabular-nums">
                   {cartItems.length}
                 </span>
               )}
             </button>
-            <a href="#quote" className={`${btnGold} hidden md:inline-flex`}>
-              Request a Quote
-            </a>
           </div>
         </div>
       </header>
 
       <main id="main">
-        <section className="relative flex min-h-[92vh] items-center overflow-hidden px-6 pt-24">
+        <section className="storefront-hero relative flex items-center overflow-hidden px-6 pt-24">
           <svg
+            ref={heroAnimationRef}
             aria-hidden="true"
             className="animate-oil-splash pointer-events-none absolute inset-0 h-full w-full"
             viewBox="0 0 1920 1088"
@@ -613,10 +609,10 @@ export function HomePage({
               filter="url(#oil-splash)"
             />
           </svg>
-          <div className="absolute inset-0 bg-gradient-to-r from-background via-background/70 to-transparent" />
-          <div className="relative mx-auto w-full max-w-6xl animate-rise">
+          <div className="hero-shade absolute inset-0 bg-gradient-to-r from-background via-background/70 to-transparent" />
+          <div className="hero-content relative mx-auto w-full max-w-6xl animate-rise">
             <p className="eyebrow">
-              Prime Fresh Oil Mills — Edible seeds, oils &amp; de-oiled cakes
+              {business.tradeName} — Edible seeds, oils &amp; de-oiled cakes
             </p>
             <h1 className="mt-6 font-display text-7xl leading-[0.95] md:text-9xl">
               Yellow
@@ -638,13 +634,13 @@ export function HomePage({
           </div>
         </section>
 
-        <section id="statement" className="px-6 py-24 text-center">
+        <section id="statement" className="border-t border-border px-6 text-center">
           <img
             src="/images/emblem.png"
-            alt="Prime Fresh Oil Mills emblem"
+            alt={business.tradeName + " emblem"}
             className="mx-auto h-20 w-20"
           />
-          <p className="eyebrow mt-8">Why Prime Fresh</p>
+          <p className="eyebrow mt-8">Why {business.tradeName}</p>
           <p className="mx-auto mt-6 max-w-3xl font-display text-3xl leading-snug md:text-5xl">
             From the seed to the oil to the cake — one mill for the{" "}
             <em className="text-gold">ingredients your brand is built on.</em>
@@ -652,6 +648,7 @@ export function HomePage({
         </section>
 
         <Section
+          id="collection"
           eyebrow="The Collection"
           title={
             <>
@@ -660,7 +657,7 @@ export function HomePage({
           }
           intro="Edible oils, edible seeds and de-oiled cakes — choose a family to browse its products."
         >
-          <div className="mt-12 grid gap-5 md:grid-cols-3">
+          <div className="collection-grid mt-12 grid gap-5 md:grid-cols-3">
             {(
               [
                 ["Oils", "quality.jpg"],
@@ -679,8 +676,8 @@ export function HomePage({
                   alt={CAT_LABEL[c]}
                   className="h-full w-full object-cover transition duration-700 group-hover:scale-105"
                 />
-                <div className="absolute inset-0 bg-gradient-to-t from-background via-background/30 to-transparent" />
-                <div className="absolute bottom-6 left-6">
+                <div className="collection-shade absolute inset-0 bg-gradient-to-t from-background via-background/30 to-transparent" />
+                <div className="collection-caption absolute bottom-6 left-6">
                   <p className="eyebrow">
                     {String(products.filter((p) => p.cat === c).length).padStart(3, "0")} items
                   </p>
@@ -692,7 +689,7 @@ export function HomePage({
         </Section>
 
         <Section id="catalog" eyebrow="Catalog" title="Explore our products.">
-          <div className="mt-10 flex flex-col gap-4 md:flex-row md:items-center md:justify-between">
+          <div className="catalog-filters mt-10 flex flex-col gap-4 md:flex-row md:items-center md:justify-between">
             <input
               value={q}
               onChange={(e) => setQ(e.target.value)}
@@ -700,10 +697,12 @@ export function HomePage({
               aria-label="Search products"
               className="w-full rounded-lg border border-input bg-card px-4 py-2.5 text-sm outline-none focus:border-primary md:w-72"
             />
-            <div className="flex flex-wrap gap-2">
+            <div className="catalog-categories flex flex-wrap gap-2">
               {(["All", "Oils", "Seeds", "Cakes"] as const).map((f) => (
                 <button
                   key={f}
+                  type="button"
+                  aria-pressed={filter === f}
                   onClick={() => setFilter(f)}
                   className={`rounded-full border px-4 py-1.5 text-sm transition ${filter === f ? "border-primary bg-primary text-primary-foreground" : "border-border text-muted-foreground hover:text-foreground"}`}
                 >
@@ -712,43 +711,13 @@ export function HomePage({
               ))}
             </div>
           </div>
-          <div className="mt-5 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-primary/20 bg-primary/[0.04] px-4 py-2.5 text-xs text-muted-foreground">
+          <div className="catalog-notice mt-5 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-primary/20 bg-primary/[0.04] px-4 py-2.5 text-xs text-muted-foreground">
             <span>{EX_FACTORY_PRICING_NOTE}</span>
-            <div className="flex flex-wrap items-center gap-3 shrink-0">
-              <span className="font-medium text-foreground">
-                {list.length} {list.length === 1 ? "product" : "products"} shown
-              </span>
-              <button
-                type="button"
-                disabled={downloadingCatalogue}
-                onClick={async () => {
-                  setDownloadingCatalogue(true);
-                  try {
-                    const res = await downloadPublicCataloguePdfFn();
-                    if (res.ok) {
-                      const bin = atob(res.data.base64);
-                      const bytes = new Uint8Array(bin.length);
-                      for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
-                      const blob = new Blob([bytes], { type: "application/pdf" });
-                      const url = URL.createObjectURL(blob);
-                      const a = document.createElement("a");
-                      a.href = url;
-                      a.download = res.data.fileName;
-                      a.click();
-                      URL.revokeObjectURL(url);
-                    }
-                  } finally {
-                    setDownloadingCatalogue(false);
-                  }
-                }}
-                className="inline-flex items-center gap-1.5 rounded-lg border border-primary/40 bg-background/80 px-3 py-1.5 text-xs font-medium text-foreground transition hover:border-primary hover:text-primary disabled:opacity-50 cursor-pointer"
-              >
-                <Download className="h-3.5 w-3.5 text-primary" />
-                {downloadingCatalogue ? "Preparing PDF…" : "Download Catalogue (PDF)"}
-              </button>
-            </div>
+            <span className="font-medium text-foreground" role="status">
+              {list.length} {list.length === 1 ? "product" : "products"} shown
+            </span>
           </div>
-          <ul className="mt-6 grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
+          <ul className="catalog-grid mt-6 grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
             {list.map((p) => (
               <li key={p.name}>
                 <CatalogProductCard
@@ -775,10 +744,10 @@ export function HomePage({
           intro="Need larger quantities, customised packaging or special business pricing? Request a customised quotation from our team."
         >
           <div id="bulk-orders" className="mt-12 grid gap-12 lg:grid-cols-[0.9fr_1.4fr]">
-            <div className="space-y-4 text-muted-foreground">
+            <div className="quote-copy space-y-4 text-muted-foreground">
               <p className="text-sm leading-relaxed text-foreground/90">
-                Submit your custom bulk requirement below without creating an account. Our Jaipur
-                mill desk will prepare a formal quotation that you can review, accept, reject, or
+                Submit your custom bulk requirement below without creating an account. Our{" "}
+                {business.city} mill desk will prepare a formal quotation that you can review, accept, reject, or
                 request revisions on directly online.
               </p>
               <ul className="space-y-2.5 text-sm">
@@ -786,18 +755,18 @@ export function HomePage({
                 <li>— Private-label &amp; customised packaging options</li>
                 <li>— Transparent quotation review &amp; revision history</li>
               </ul>
-              <div className="space-y-1.5 pt-3 text-sm">
+              <div className="quote-contact space-y-1.5 pt-3 text-sm">
                 <div>
-                  <a href={BUSINESS.phoneHref} className="text-foreground hover:text-primary">
-                    {BUSINESS.phone}
+                  <a href={business.phoneHref} className="text-foreground hover:text-primary">
+                    {business.phone}
                   </a>
                 </div>
                 <div>
                   <a
-                    href={`mailto:${BUSINESS.email}`}
+                    href={`mailto:${business.email}`}
                     className="text-foreground hover:text-primary"
                   >
-                    {BUSINESS.email}
+                    {business.email}
                   </a>
                 </div>
               </div>
@@ -857,7 +826,7 @@ export function HomePage({
                     setSubmitError(result.message);
                     return;
                   }
-                  setForm({ ...INITIAL_QUOTE_FORM });
+                  setForm(INITIAL_QUOTE_FORM);
                   setNotes("");
                   setErrors({});
                   setSubmitError("");
@@ -922,10 +891,12 @@ export function HomePage({
               <label className="text-sm text-muted-foreground">
                 Product required
                 <select
+                  required
                   value={form.product}
                   onChange={(e) => setForm((prev) => ({ ...prev, product: e.target.value }))}
-                  className="mt-1.5 w-full rounded-lg border border-input bg-background px-3 py-2.5 text-foreground outline-none focus:border-primary"
+                  className="mt-1.5 w-full rounded-lg border border-input bg-background px-3 py-2.5 font-normal text-foreground invalid:text-muted-foreground/80 outline-none focus:border-primary"
                 >
+                  <option disabled value="">e.g. Mustard Oil</option>
                   {products.map((prod) => (
                     <option key={prod.name} value={prod.name}>
                       {prod.name}
@@ -1008,7 +979,7 @@ export function HomePage({
           </div>
         </Section>
 
-        <section className="relative h-[60vh] overflow-hidden">
+        <section className="oil-interlude relative h-[60vh] overflow-hidden">
           <img
             src="/images/quality.jpg"
             alt="A golden oil droplet on a dark surface"
@@ -1027,7 +998,7 @@ export function HomePage({
               Built for <em className="text-gold">brands</em> that need a partner.
             </>
           }
-          intro="Prime Fresh Oil Mills supplies edible seeds, oils and de-oiled cakes to businesses that sell under their own name."
+          intro={business.tradeName + " supplies edible seeds, oils and de-oiled cakes to businesses that sell under their own name."}
         >
           <Steps
             items={[
@@ -1082,21 +1053,27 @@ export function HomePage({
             </>
           }
         >
-          <div className="mt-12 divide-y divide-border overflow-hidden rounded-2xl border border-border bg-card">
-            {STOREFRONT_FAQS.map((item) => (
-              <details key={item.q} className="group px-6 py-5">
-                <summary className="flex cursor-pointer list-none items-center justify-between gap-4 font-display text-xl text-foreground transition hover:text-primary sm:text-2xl">
-                  <span>{item.q}</span>
-                  <span className="shrink-0 font-sans text-lg text-primary transition-transform group-open:rotate-45">
-                    +
-                  </span>
-                </summary>
-                <p className="mt-3 max-w-3xl text-sm leading-relaxed text-muted-foreground">
-                  {item.a}
-                </p>
-              </details>
-            ))}
-          </div>
+          {faqs.length ? (
+            <div className="faq-grid mt-12">
+              {faqs.map(({ question, answer }) => (
+                <details key={question} className="faq-item">
+                    <summary className="faq-question">
+                      <span>{question}</span><span className="faq-indicator" aria-hidden="true" />
+                    </summary>
+                  <p className="faq-answer whitespace-pre-line text-sm leading-relaxed text-muted-foreground">
+                    {answer}
+                  </p>
+                </details>
+              ))}
+            </div>
+          ) : (
+            <p className="mt-6 rounded-2xl border border-border bg-card p-5 text-sm leading-relaxed text-muted-foreground">
+              Questions about quantities, pricing or delivery?{" "}
+              <a href="#contact" className="font-medium text-primary hover:underline">
+                Contact the mill →
+              </a>
+            </p>
+          )}
         </Section>
 
         <Section
@@ -1113,13 +1090,13 @@ export function HomePage({
               <dt className="eyebrow">Phone &amp; WhatsApp</dt>
               <dd className="mt-3 space-y-2.5">
                 <div>
-                  <a href={BUSINESS.phoneHref} className="hover:text-primary">
-                    {BUSINESS.phone}
+                  <a href={business.phoneHref} className="hover:text-primary">
+                    {business.phone}
                   </a>
                 </div>
                 <div>
                   <a
-                    href={WHATSAPP_URL}
+                    href={business.whatsappUrl}
                     target="_blank"
                     rel="noopener noreferrer"
                     className={btnGhost}
@@ -1133,18 +1110,18 @@ export function HomePage({
             <div>
               <dt className="eyebrow">Email</dt>
               <dd className="mt-3 break-all">
-                <a href={`mailto:${BUSINESS.email}`} className="hover:text-primary">
-                  {BUSINESS.email}
+                <a href={`mailto:${business.email}`} className="hover:text-primary">
+                  {business.email}
                 </a>
               </dd>
             </div>
             <div>
               <dt className="eyebrow">Address</dt>
               <dd className="mt-3">
-                <p className="font-medium">{BUSINESS.legalName}</p>
+                <p className="font-medium">{business.legalName}</p>
                 <Address className="text-muted-foreground" />
                 <a
-                  href={MAPS_URL}
+                  href={business.mapsUrl}
                   target="_blank"
                   rel="noopener noreferrer"
                   className={`${btnGhost} mt-5`}
@@ -1159,10 +1136,10 @@ export function HomePage({
         <Section id="legal" eyebrow="Legal Information" title="Business & Registration Details">
           <dl className="mt-12 grid overflow-hidden rounded-2xl border border-border sm:grid-cols-2">
             {[
-              ["Legal Business Name", BUSINESS.legalName],
-              ["Trade Name", BUSINESS.tradeName],
-              ["FSSAI Registration Number", BUSINESS.fssai],
-              ["GSTIN", BUSINESS.gstin],
+              ["Legal Business Name", business.legalName],
+              ["Trade Name", business.tradeName],
+              ["FSSAI Registration Number", business.fssai],
+              ["GSTIN", business.gstin],
             ].map(([k, v]) => (
               <div
                 key={k}
@@ -1183,14 +1160,14 @@ export function HomePage({
           <div>
             <div className="flex items-center gap-3">
               <img src="/images/emblem.png" alt="" className="h-9 w-9" />
-              <span className="font-display text-xl">{BUSINESS.legalName}</span>
+              <span className="font-display text-xl">{business.legalName}</span>
             </div>
             <Address className="mt-5 text-muted-foreground" />
             <p className="mt-5 text-muted-foreground">
-              FSSAI Reg. No.: <span className="text-foreground">{BUSINESS.fssai}</span>
+              FSSAI Reg. No.: <span className="text-foreground">{business.fssai}</span>
             </p>
             <p className="mt-1 text-muted-foreground">
-              GSTIN: <span className="text-foreground">{BUSINESS.gstin}</span>
+              GSTIN: <span className="text-foreground">{business.gstin}</span>
             </p>
           </div>
           <div>
@@ -1203,6 +1180,11 @@ export function HomePage({
                   </a>
                 </li>
               ))}
+              <li className="md:hidden">
+                <a href="#quote" className="hover:text-foreground">
+                  Request a Quote
+                </a>
+              </li>
               <li>
                 <a href="#faqs" className="hover:text-foreground">
                   FAQs
@@ -1244,13 +1226,13 @@ export function HomePage({
             <p className="eyebrow">Contact</p>
             <ul className="mt-4 space-y-2 text-muted-foreground">
               <li>
-                <a href={BUSINESS.phoneHref} className="hover:text-foreground">
-                  {BUSINESS.phone}
+                <a href={business.phoneHref} className="hover:text-foreground">
+                  {business.phone}
                 </a>
               </li>
               <li>
                 <a
-                  href={WHATSAPP_URL}
+                  href={business.whatsappUrl}
                   target="_blank"
                   rel="noopener noreferrer"
                   className="hover:text-foreground"
@@ -1259,28 +1241,29 @@ export function HomePage({
                 </a>
               </li>
               <li className="break-all">
-                <a href={`mailto:${BUSINESS.email}`} className="hover:text-foreground">
-                  {BUSINESS.email}
+                <a href={`mailto:${business.email}`} className="hover:text-foreground">
+                  {business.email}
                 </a>
               </li>
             </ul>
           </div>
         </div>
         <p className="mx-auto mt-12 max-w-6xl border-t border-border pt-6 text-xs text-muted-foreground">
-          © {new Date().getFullYear()} {BUSINESS.legalName}. All rights reserved.
+          © {new Date().getFullYear()} {business.legalName}. All rights reserved.
         </p>
       </footer>
 
-      {/* Subtle Dark-Gold Floating WhatsApp Contact Pill */}
       <a
-        href={WHATSAPP_URL}
+        href={business.whatsappUrl}
         target="_blank"
         rel="noopener noreferrer"
-        aria-label="Chat with Prime Fresh on WhatsApp"
-        className="fixed bottom-5 right-5 z-40 inline-flex items-center gap-2 rounded-full border border-primary/45 bg-card/95 px-4 py-2.5 text-xs font-medium text-foreground shadow-xl backdrop-blur-md transition hover:border-primary hover:text-primary"
+        aria-label={"Chat with " + business.tradeName + " on WhatsApp"}
+        className="whatsapp-shortcut fixed z-40 inline-flex size-11 items-center justify-center rounded-full border border-primary/45 bg-card/95 text-primary shadow-lg backdrop-blur-md transition-colors hover:border-primary focus-visible:outline-2 focus-visible:outline-primary"
       >
-        <MessageCircle className="h-4 w-4 text-primary" />
-        <span className="hidden sm:inline">WhatsApp</span>
+        <svg aria-hidden="true" viewBox="0 0 24 24" className="size-6" fill="currentColor">
+          <path fillRule="evenodd" d="M12 1.5a10.4 10.4 0 1 1-5.13 19.45L1.4 22.4l1.46-5.32A10.4 10.4 0 0 1 12 1.5Zm0 1.8a8.6 8.6 0 0 0-7.45 12.9l.23.38-.85 3.25 3.24-.85.34.2A8.6 8.6 0 1 0 12 3.3Z" />
+          <path d="M8.4 7c-.4 0-1.7 1-1.7 2.6 0 2.6 4 7.4 8 7.4 1.4 0 2.7-1 2.7-2.4 0-.3-.1-.4-.4-.55l-2.25-1.08c-.35-.16-.53-.13-.75.15l-.93 1.13c-.16.19-.32.22-.61.08a8.1 8.1 0 0 1-3.12-2.77c-.15-.25-.12-.43.04-.62l.75-.95c.15-.2.16-.4.06-.66L9.35 7.3C9.22 7 9.03 7 8.4 7Z" />
+        </svg>
       </a>
 
       {/* SEO Structured Data (Organization & FAQPage — zero visual change) */}
@@ -1291,32 +1274,32 @@ export function HomePage({
             {
               "@context": "https://schema.org",
               "@type": "Organization",
-              name: BUSINESS.legalName,
-              alternateName: BUSINESS.tradeName,
-              telephone: BUSINESS.phone,
-              email: BUSINESS.email,
+              name: business.legalName,
+              alternateName: business.tradeName,
+              telephone: business.phone,
+              email: business.email,
               logo: "/images/emblem.png",
               address: {
                 "@type": "PostalAddress",
-                streetAddress: BUSINESS.addressLines.slice(0, 2).join(", "),
-                addressLocality: "Jaipur",
-                addressRegion: "Rajasthan",
-                addressCountry: "IN",
+                streetAddress: business.addressLines.slice(0, 2).join(", "),
+                addressLocality: business.city,
+                addressRegion: business.state,
+                addressCountry: business.country,
               },
             },
             {
               "@context": "https://schema.org",
               "@type": "FAQPage",
-              mainEntity: STOREFRONT_FAQS.map((item) => ({
+              mainEntity: faqs.map((item) => ({
                 "@type": "Question",
-                name: item.q,
+                name: item.question,
                 acceptedAnswer: {
                   "@type": "Answer",
-                  text: item.a,
+                  text: item.answer,
                 },
               })),
             },
-          ]),
+          ]).replace(/</g, "\\u003c"),
         }}
       />
 
@@ -1379,7 +1362,7 @@ export function HomePage({
           if (nextCustomer && cartItems.length === 0) {
             const remoteCart = reconcileCartWithCatalog(
               parseStoredCart(nextCustomer.cartJson),
-              initialProducts,
+              initialProducts ?? EMPTY_PRODUCTS,
             );
             if (remoteCart.length > 0) setCartItems(remoteCart);
           }
@@ -1391,7 +1374,7 @@ export function HomePage({
 
 function Steps({ items }: { items: [string, string][] }) {
   return (
-    <ol className="mt-14 grid gap-px overflow-hidden rounded-2xl border border-border bg-border sm:grid-cols-2 lg:grid-cols-4">
+    <ol className="steps-grid mt-14 grid gap-px overflow-hidden rounded-2xl border border-border bg-border sm:grid-cols-2 lg:grid-cols-4">
       {items.map(([t, d], i) => (
         <li key={t} className="bg-background p-7">
           <span className="text-gold font-display text-3xl">{String(i + 1).padStart(2, "0")}</span>

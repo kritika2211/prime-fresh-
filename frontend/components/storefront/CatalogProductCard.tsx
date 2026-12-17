@@ -1,6 +1,6 @@
 import { useMemo, useState } from "react";
 import { Check, Info, ShoppingBag, Zap } from "lucide-react";
-import type { QuantityUnit } from "@backend/models/types";
+import { formatINR, type QuantityUnit } from "@backend/models/types";
 import {
   EDIBLE_OIL_MOQ_LITRES,
   getProductPricingRule,
@@ -203,7 +203,7 @@ export function CatalogProductCard({
   }
 
   return (
-    <article className="group flex h-full w-full flex-col overflow-hidden rounded-2xl border border-border bg-card transition hover:border-primary/50">
+    <article className="catalog-card group flex h-full w-full flex-col overflow-hidden rounded-2xl border border-border bg-card transition hover:border-primary/50">
       {/* Clickable product image -> opens full product details modal */}
       <button
         type="button"
@@ -227,8 +227,8 @@ export function CatalogProductCard({
         </div>
       </button>
 
-      <div className="flex flex-1 flex-col p-5">
-        <div className="flex items-center justify-between text-xs text-muted-foreground">
+      <div className="catalog-card-content flex flex-1 flex-col p-5">
+        <div className="catalog-card-meta flex items-center justify-between text-xs text-muted-foreground">
           <span>
             {String(index + 1).padStart(2, "0")} · {CAT_LABEL[product.cat]}
           </span>
@@ -242,13 +242,18 @@ export function CatalogProductCard({
         <button
           type="button"
           onClick={() => onOpenDetails(product)}
-          className="mt-2 text-left font-display text-2xl leading-snug text-foreground transition hover:text-primary cursor-pointer"
+          className="catalog-card-title mt-2 text-left font-display text-2xl leading-snug text-foreground transition hover:text-primary cursor-pointer"
         >
           {product.name}
         </button>
 
+        <p className="catalog-card-price hidden">
+          {pRule.ratePerUnitPaise !== null && pRule.ratePerUnitPaise > 0
+            ? <>{formatINR(pRule.ratePerUnitPaise)} <span>/ {pRule.rateUnit === "litres" ? "litre" : "kg"}</span></>
+            : "Price on request"}
+        </p>
         {/* Clean action buttons only on first sight: Know More, Add to Cart, Buy Now */}
-        <div className="mt-auto space-y-2 pt-5">
+        <div className="catalog-card-actions mt-auto space-y-2 pt-5">
           <button
             type="button"
             onClick={() => onOpenDetails(product)}

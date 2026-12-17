@@ -757,8 +757,7 @@ export async function submitPublicBulkOrder(
 
     const validatedLines = input.items.map((item) => {
       const matched =
-        (item.productId ? productById.get(item.productId) : undefined) ??
-        productByName.get(item.productName.trim().toLowerCase());
+        item.productId ? productById.get(item.productId) : productByName.get(item.productName.trim().toLowerCase());
       if (!matched) {
         throw new Error(`Product "${item.productName}" is no longer available in the catalog.`);
       }
@@ -1152,8 +1151,7 @@ export async function submitPublicBulkOrder(
 
     const validatedLines = input.items.map((item) => {
       const matched =
-        (item.productId ? byId.get(item.productId) : undefined) ??
-        byName.get(item.productName.trim().toLowerCase());
+        item.productId ? byId.get(item.productId) : byName.get(item.productName.trim().toLowerCase());
       if (!matched) {
         throw new Error(`Product "${item.productName}" is no longer available in the catalog.`);
       }

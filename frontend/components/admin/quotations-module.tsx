@@ -547,7 +547,7 @@ export function QuotationsModule({
               </div>
 
               <div className="overflow-x-auto rounded-lg border border-border">
-                <table className="w-full text-left text-xs">
+                <table className="responsive-table w-full text-left text-xs">
                   <thead className="bg-secondary/40 text-muted-foreground">
                     <tr>
                       <th className="px-3 py-2">Product</th>
@@ -560,16 +560,16 @@ export function QuotationsModule({
                   <tbody className="divide-y divide-border">
                     {q.items.map((item) => (
                       <tr key={item.id}>
-                        <td className="px-3 py-2 font-medium">
+                        <td data-label="Product" className="px-3 py-2 font-medium">
                           {item.product_name}
                           {item.packaging ? ` (${item.packaging})` : ""}
                         </td>
-                        <td className="px-3 py-2">
+                        <td data-label="Quantity" className="px-3 py-2">
                           {item.quantity} {item.unit}
                         </td>
-                        <td className="px-3 py-2">{formatINR(item.unit_price_paise)}</td>
-                        <td className="px-3 py-2">{(item.gst_rate_bps / 100).toFixed(2)}%</td>
-                        <td className="px-3 py-2 text-right font-semibold">
+                        <td data-label="Rate" className="px-3 py-2">{formatINR(item.unit_price_paise)}</td>
+                        <td data-label="GST" className="px-3 py-2">{(item.gst_rate_bps / 100).toFixed(2)}%</td>
+                        <td data-label="Line Total" className="px-3 py-2 text-right font-semibold">
                           {formatINR(item.line_total_paise)}
                         </td>
                       </tr>

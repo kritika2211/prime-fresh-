@@ -4,6 +4,8 @@ import * as workflow from "@backend/services/order-workflow.server";
 import type { OrderMessageInput, SendOrderQuotationInput } from "@backend/models/types";
 
 export const salesController = {
+  reviewOrder: async (id: string, decision: "Accepted" | "Ignored") =>
+    store.reviewAdminOrder(await requireStaff("orders.manage"), id, decision),
   getDashboard: async () => {
     await requireStaff("dashboard.view");
     return store.getAdminDashboard();

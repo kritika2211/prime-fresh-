@@ -1,7 +1,9 @@
+import { publicBusiness } from "@backend/utils/business";
 import {
   DEFAULT_BUSINESS_PROFILE,
   DEFAULT_HOMEPAGE_CMS,
   DEFAULT_INTEGRATIONS,
+  STOREFRONT_FAQS,
   slugify,
 } from "@backend/config/database.server";
 import { getSupabaseAdmin, verifySupabaseConnection } from "@backend/config/supabase.server";
@@ -167,6 +169,35 @@ function mapPageRow(row: Record<string, unknown>): WebsitePageRow {
 // PUBLIC WEBSITE
 // ============================================================================
 
+export async function sbGetPublicContact() {
+  const [business, integrations] = await Promise.all([
+    readSetting<BusinessProfile>("business_profile", DEFAULT_BUSINESS_PROFILE),
+    readSetting<IntegrationsConfig>("integrations", DEFAULT_INTEGRATIONS),
+  ]);
+  return publicBusiness(business, integrations.maps.searchUrl);
+}
+
+async function readStorefrontFaqs() {
+  const sb = getSupabaseAdmin();
+  const published = await sb
+    .from("faqs")
+    .select("*")
+    .eq("is_published", true)
+    .order("sort_order", { ascending: true });
+  if (published.error) return [];
+  if (published.data.length) {
+    return published.data.map((f) => ({ ...f, is_published: boolNum(f.is_published) })) as FaqRow[];
+  }
+
+  // Keep the original copy only until the first import. A draft or an empty
+  // post-import table means the admin deliberately has no published FAQs.
+  const [marker, existing] = await Promise.all([
+    sb.from("business_settings").select("setting_key").eq("setting_key", "storefront_faq_import_v1"),
+    sb.from("faqs").select("id").limit(1),
+  ]);
+  return marker.data?.length === 0 && existing.data?.length === 0 ? STOREFRONT_FAQS : [];
+}
+
 export async function sbGetPublicSiteData() {
   const sb = getSupabaseAdmin();
   const [
@@ -178,7 +209,7 @@ export async function sbGetPublicSiteData() {
     catRes,
     products,
     testRes,
-    faqRes,
+    faqs,
     docRes,
   ] = await Promise.all([
     readSetting<BusinessProfile>("business_profile", DEFAULT_BUSINESS_PROFILE),
@@ -197,7 +228,7 @@ export async function sbGetPublicSiteData() {
       .select("*")
       .eq("is_published", true)
       .order("sort_order", { ascending: true }),
-    sb.from("faqs").select("*").eq("is_published", true).order("sort_order", { ascending: true }),
+    readStorefrontFaqs(),
     sb
       .from("documents")
       .select("*")
@@ -232,10 +263,7 @@ export async function sbGetPublicSiteData() {
       ...t,
       is_published: boolNum(t["is_published"]),
     })) as TestimonialRow[],
-    faqs: ((faqRes.data ?? []) as Record<string, unknown>[]).map((f) => ({
-      ...f,
-      is_published: boolNum(f["is_published"]),
-    })) as FaqRow[],
+    faqs,
     publicDocuments: ((docRes.data ?? []) as Record<string, unknown>[]).map((d) => ({
       ...d,
       is_confidential: boolNum(d["is_confidential"]),
@@ -1366,6 +1394,20 @@ export async function sbGenerateQuotationPdf(actor: StaffPrincipal, quotationId:
   };
 }
 
+export async function sbReviewAdminOrder(actor: StaffPrincipal, id: string, decision: "Accepted" | "Ignored") {
+  const sb = getSupabaseAdmin();
+  const { data, error } = await sb.from("orders")
+    .update({ intake_decision: decision, reviewed_by: actor.fullName, reviewed_at: new Date().toISOString() })
+    .eq("id", id).is("intake_decision", null).select("id").maybeSingle();
+  if (error) throw error;
+  if (!data) {
+    const { data: current, error: readError } = await sb.from("orders").select("intake_decision").eq("id", id).maybeSingle();
+    if (readError) throw readError;
+    if (current?.intake_decision !== decision) throw new Error("Order is missing or already reviewed.");
+  }
+  return true;
+}
+
 export async function sbListAdminOrders(filters?: {
   search?: string | undefined;
   status?: string | undefined;
@@ -1395,6 +1437,9 @@ export async function sbListAdminOrders(filters?: {
       : Promise.resolve({ data: [] as Record<string, unknown>[] }),
     getBulkOrderWorkflowMap(orderIds),
   ]);
+  const audit = orderIds.length ? await sb.from("audit_logs").select("entity_id, action, created_at, details_json").eq("entity_type","order").in("entity_id",orderIds).order("created_at") : {data:[],error:null};
+  if (audit.error) throw new Error(audit.error.message);
+  const history = (audit.data ?? []).map(entry => ({entity_id:String(entry.entity_id), action:String(entry.action), created_at:String(entry.created_at), status:typeof entry.details_json?.status === "string" ? entry.details_json.status as string : null}));
   const search = filters?.search?.trim().toLowerCase() ?? "";
 
   return orderRows
@@ -1411,6 +1456,7 @@ export async function sbListAdminOrders(filters?: {
       const id = String(r["id"]);
       const wf = workflowMap.get(id);
       return {
+        history: history.filter(event => event.entity_id === id),
         id,
         order_number: String(r["order_number"]),
         customer_id: String(r["customer_id"]),
@@ -1420,6 +1466,9 @@ export async function sbListAdminOrders(filters?: {
         customer_email: cust?.email ?? "",
         customer_gstin: cust?.gstin ?? "",
         is_guest_order: !cust?.auth_user_id,
+        intake_decision: (r["intake_decision"] as "Accepted" | "Ignored" | null) ?? null,
+        reviewed_at: (r["reviewed_at"] as string | null) ?? null,
+        reviewed_by: (r["reviewed_by"] as string | null) ?? null,
         quotation_id: (r["quotation_id"] as string | null) ?? null,
         quotation_number: qt?.quotation_number ?? null,
         status: r["status"] as OrderStatus,
@@ -1846,7 +1895,7 @@ export async function sbListAdminCatalog() {
       image_url: String(c["image_url"] ?? ""),
       sort_order: Number(c["sort_order"] ?? 0),
       is_active: boolNum(c["is_active"]),
-      product_count: products.filter((p) => p.category_id === String(c["id"]) && !p.archived_at).length,
+      product_count: products.filter((p) => p.category_id === String(c["id"])).length,
     }),
   );
 
@@ -1883,86 +1932,26 @@ export async function sbSaveAdminProduct(
     isFeatured: boolean;
     additionalImages: { imageUrl: string; altText: string }[];
     specifications: { specKey: string; specValue: string; unit: string }[];
-    packagingVariants: { name: string; packSize: string; unit: string; material: string; notes: string }[];
+    packagingVariants: { id?: string | undefined; isActive?: boolean | undefined; name: string; packSize: string; unit: string; material: string; notes: string }[];
   },
 ) {
   const sb = getSupabaseAdmin();
   const baseSlug = slugify(input.name);
   if (!baseSlug) throw new Error("Enter a valid product name.");
-  let productId = input.id;
-
-  const payload = {
-    name: input.name.trim(),
-    slug: baseSlug,
-    category_id: input.categoryId,
-    short_description: input.shortDescription.trim(),
-    description: input.description.trim(),
-    main_image_url: input.mainImageUrl.trim(),
-    moq: input.moq.trim(),
-    applications: input.applications.map((a) => a.trim()).filter(Boolean),
-    datasheet_url: input.datasheetUrl.trim(),
-    is_active: input.isActive,
-    is_featured: input.isFeatured,
-    updated_at: new Date().toISOString(),
-  };
-
-  if (productId) {
-    const { error } = await sb.from("products").update(payload).eq("id", productId);
-    if (error) throw new Error(error.message);
-  } else {
-    const { data, error } = await sb.from("products").insert(payload).select("id").single();
-    if (error || !data) throw new Error(error?.message || "Failed to save product.");
-    productId = data.id as string;
-  }
-
-  await Promise.all([
-    sb.from("product_images").delete().eq("product_id", productId),
-    sb.from("product_specifications").delete().eq("product_id", productId),
-    sb.from("packaging_variants").delete().eq("product_id", productId),
-  ]);
-
-  const validImgs = input.additionalImages.filter((i) => i.imageUrl.trim());
-  if (validImgs.length) {
-    await sb.from("product_images").insert(
-      validImgs.map((img, idx) => ({
-        product_id: productId,
-        image_url: img.imageUrl.trim(),
-        alt_text: img.altText.trim(),
-        sort_order: idx,
-      })),
-    );
-  }
-  const validSpecs = input.specifications.filter((s) => s.specKey.trim() && s.specValue.trim());
-  if (validSpecs.length) {
-    await sb.from("product_specifications").insert(
-      validSpecs.map((s, idx) => ({
-        product_id: productId,
-        spec_key: s.specKey.trim(),
-        spec_value: s.specValue.trim(),
-        unit: s.unit.trim(),
-        sort_order: idx,
-      })),
-    );
-  }
-  const validPacks = input.packagingVariants.filter((p) => p.name.trim());
-  if (validPacks.length) {
-    await sb.from("packaging_variants").insert(
-      validPacks.map((pk) => ({
-        product_id: productId,
-        name: pk.name.trim(),
-        pack_size: pk.packSize.trim(),
-        unit: pk.unit.trim(),
-        material: pk.material.trim(),
-        notes: pk.notes.trim(),
-        is_active: true,
-      })),
-    );
-  }
+  const { data: productId, error } = await sb.rpc("save_catalog_product", { payload: input, product_slug: baseSlug });
+  if (error || typeof productId !== "string") throw new Error(error?.message ?? "Could not save product.");
 
   await sbRecordAuditLog(actor, input.id ? "update_product" : "create_product", "product", productId, {
     name: input.name.trim(),
   });
   return { id: productId, slug: baseSlug };
+}
+
+export async function sbDeleteAdminProduct(actor: StaffPrincipal, id: string) {
+  const { error } = await getSupabaseAdmin().from("products").delete().eq("id", id);
+  if (error) throw error;
+  await sbRecordAuditLog(actor, "delete_product", "product", id, {});
+  return true;
 }
 
 export async function sbToggleAdminProduct(
@@ -1977,7 +1966,8 @@ export async function sbToggleAdminProduct(
     patch["archived_at"] = input.archived ? new Date().toISOString() : null;
     if (input.archived) patch["is_active"] = false;
   }
-  await sb.from("products").update(patch).eq("id", input.id);
+  const { error } = await sb.from("products").update(patch).eq("id", input.id);
+  if (error) throw new Error(error.message);
   await sbRecordAuditLog(actor, "toggle_product", "product", input.id, input);
 }
 
@@ -2011,12 +2001,15 @@ export async function sbSaveAdminCategory(
 
 export async function sbDeleteAdminCategory(actor: StaffPrincipal, id: string) {
   const sb = getSupabaseAdmin();
-  const { count } = await sb
+  const { count, error: countError } = await sb
     .from("products")
     .select("id", { count: "exact", head: true })
     .eq("category_id", id);
-  if ((count ?? 0) > 0) throw new Error("Cannot delete a category that still has products assigned.");
-  await sb.from("product_categories").delete().eq("id", id);
+  if (countError) throw new Error(countError.message);
+  if ((count ?? 0) > 0) throw new Error("Reassign all products, including archived products, before removing this category.");
+  const { error } = await sb.from("product_categories").delete().eq("id", id);
+  if (error?.code === "23503") throw new Error("A product was assigned to this category. Refresh and reassign it before removing the category.");
+  if (error) throw new Error(error.message);
   await sbRecordAuditLog(actor, "delete_category", "category", id);
 }
 
@@ -2515,7 +2508,8 @@ export async function sbSaveFaq(
   };
   let id = input.id;
   if (id) {
-    await sb.from("faqs").update(payload).eq("id", id);
+    const { error } = await sb.from("faqs").update(payload).eq("id", id).select("id").single();
+    if (error) throw new Error(error.message);
   } else {
     const { data, error } = await sb.from("faqs").insert(payload).select("id").single();
     if (error || !data) throw new Error(error?.message || "Failed to save FAQ.");
@@ -2527,7 +2521,8 @@ export async function sbSaveFaq(
 
 export async function sbDeleteFaq(actor: StaffPrincipal, id: string) {
   const sb = getSupabaseAdmin();
-  await sb.from("faqs").delete().eq("id", id);
+  const { error } = await sb.from("faqs").delete().eq("id", id);
+  if (error) throw new Error(error.message);
   await sbRecordAuditLog(actor, "delete_faq", "faq", id);
 }
 
@@ -2845,7 +2840,7 @@ export async function sbSaveAdminSettings(
 ) {
   const sb = getSupabaseAdmin();
   const now = new Date().toISOString();
-  await sb.from("business_settings").upsert([
+  const { error } = await sb.from("business_settings").upsert([
     {
       setting_key: "business_profile",
       value_json: input.business,
@@ -2859,6 +2854,7 @@ export async function sbSaveAdminSettings(
       updated_at: now,
     },
   ]);
+  if (error) throw new Error(error.message);
   await sbRecordAuditLog(actor, "update_settings", "business_settings", "all");
 }
 

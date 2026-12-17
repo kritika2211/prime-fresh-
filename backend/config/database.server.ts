@@ -8,6 +8,29 @@ import { buildVendorSeedPricingConfig } from "@backend/models/pricing";
 import { ALL_PERMISSIONS, ROLE_DEFAULT_PERMISSIONS, SYSTEM_ROLES } from "@backend/middlewares/rbac";
 import { runInTransaction, type DbClient } from "./sqlite-driver.server";
 
+export const STOREFRONT_FAQS = [
+  {
+    question: "Do I need to create an account to place a bulk order?",
+    answer: "No. You can browse products, add items to your cart, and submit an order or bulk quotation request directly as a guest. After submission, you receive an order reference that you can track anytime on our Track Order page using mobile OTP verification.",
+  },
+  {
+    question: "What is the minimum order quantity (MOQ)?",
+    answer: "For edible oils (Yellow Mustard Oil, Black Mustard Oil, Groundnut Oil, and White Sesame Seed Oil), the minimum wholesale order quantity is 100 litres. Raw seeds and de-oiled cakes do not carry the 100-litre oil restriction.",
+  },
+  {
+    question: "Are the listed product rates inclusive of GST, packaging, and transport?",
+    answer: "All product rates listed on the website are ex-factory base rates from our Jaipur mill. Applicable GST, packaging charges, and transportation charges are calculated separately and confirmed in your formal quotation before order confirmation.",
+  },
+  {
+    question: "How does quotation approval and order confirmation work?",
+    answer: "Once you submit an order or bulk quote request, our mill team reviews your quantities, packaging, and delivery location and issues a formal quotation. Your order is confirmed only after you review and accept the latest quotation.",
+  },
+  {
+    question: "What is the estimated delivery timeline?",
+    answer: "Confirmed orders are targeted for delivery within 7 days, subject to stock availability, packaging readiness, delivery location, and transporter scheduling. Dispatch details including vehicle and LR number are shared once dispatched.",
+  },
+];
+
 export const SQLITE_SCHEMA = `
 CREATE TABLE IF NOT EXISTS roles (
   id TEXT PRIMARY KEY,
@@ -896,6 +919,16 @@ export async function initializeSchemaAndSeed(db: DbClient) {
     await db.exec("ALTER TABLE orders ADD COLUMN approved_quotation_version INTEGER");
   }
 
+  for (const [name, definition] of [
+    ["intake_decision", "TEXT CHECK (intake_decision IN ('Accepted', 'Ignored'))"],
+    ["reviewed_at", "TEXT"],
+    ["reviewed_by", "TEXT"],
+  ]) {
+    if (!ordCols.some((column) => column.name === name)) {
+      await db.exec(`ALTER TABLE orders ADD COLUMN ${name} ${definition}`);
+    }
+  }
+
   // 1. Seed Roles & Permissions idempotently
   const roleIds = new Map<string, string>();
   for (const role of SYSTEM_ROLES) {
@@ -966,6 +999,25 @@ export async function initializeSchemaAndSeed(db: DbClient) {
     );
   }
 
+  await db.run("BEGIN IMMEDIATE");
+  try {
+    const migration = await db.run(
+      "INSERT OR IGNORE INTO business_settings (setting_key,value_json) VALUES ('storefront_faq_import_v1','true')",
+    );
+    if (migration.changes) {
+      for (const [index, { question, answer }] of STOREFRONT_FAQS.entries()) {
+        await db.run(
+          "INSERT INTO faqs (id,question,answer,category,sort_order) SELECT ?,?,?,'Bulk Ordering',? WHERE NOT EXISTS (SELECT 1 FROM faqs WHERE question=?)",
+          [crypto.randomUUID(), question, answer, index + 1, question],
+        );
+      }
+    }
+    await db.run("COMMIT");
+  } catch (error) {
+    await db.run("ROLLBACK");
+    throw error;
+  }
+
   // 3. Seed Product Categories (the 3 verified families from existing catalog)
   const catSeeds = [
     {
@@ -1017,7 +1069,7 @@ export async function initializeSchemaAndSeed(db: DbClient) {
   // 4. Seed products & initial vendor pricing ONLY if products table is empty (zero fabricated GST/pack/transport rates)
   const existingProductCount = await db.get<{ n: number }>("SELECT COUNT(*) AS n FROM products");
   const seededForPricing: { id: string; name: string; family: "Oils" | "Seeds" | "Cakes" }[] = [];
-  if (Number(existingProductCount?.n ?? 0) === 0) {
+  if (Number(existingProductCount?.n ?? 0) === 0 && !await db.get("SELECT 1 FROM business_settings WHERE setting_key = 'pricing_logistics'")) {
     for (const item of PRODUCTS) {
       const catId = categoryIds.get(item.cat);
       if (!catId) continue;

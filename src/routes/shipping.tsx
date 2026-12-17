@@ -2,12 +2,12 @@ import { createFileRoute } from "@tanstack/react-router";
 import { PolicyPage } from "@frontend/pages/PolicyPage";
 
 export const Route = createFileRoute("/shipping")({
-  head: () => ({
+  head: ({ match: { context: { business } } }) => ({
     meta: [
-      { title: "Shipping & Delivery Policy | Prime Fresh Oil Mills" },
+      { title: `Shipping & Delivery Policy | ${business.tradeName}` },
       {
         name: "description",
-        content: "Dispatch timelines, transportation charges, and delivery documentation for Prime Fresh Oil Mills wholesale shipments.",
+        content: `Dispatch timelines, transportation charges, and delivery documentation for ${business.tradeName} wholesale shipments.`,
       },
     ],
   }),

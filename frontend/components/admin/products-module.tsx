@@ -2,6 +2,7 @@ import { useEffect, useState, type FormEvent } from "react";
 import { Archive, Edit3, Eye, EyeOff, Plus, RotateCcw, Sparkles, Trash2, Upload } from "lucide-react";
 import {
   deleteAdminCategoryFn,
+  deleteAdminProductFn,
   deleteAdminPackagingFn,
   fetchAdminCatalog,
   saveAdminCategoryFn,
@@ -42,7 +43,7 @@ export function ProductsModule({
   const [uploadingImage, setUploadingImage] = useState(false);
   const [specs, setSpecs] = useState<{ specKey: string; specValue: string; unit: string }[]>([]);
   const [packs, setPacks] = useState<
-    { name: string; packSize: string; unit: string; material: string; notes: string }[]
+    { id?: string | undefined; isActive?: boolean | undefined; name: string; packSize: string; unit: string; material: string; notes: string }[]
   >([]);
   const [gallery, setGallery] = useState<{ imageUrl: string; altText: string }[]>([]);
   const [showArchived, setShowArchived] = useState(false);
@@ -75,6 +76,8 @@ export function ProductsModule({
       setSpecs(p.specifications.map((s) => ({ specKey: s.spec_key, specValue: s.spec_value, unit: s.unit })));
       setPacks(
         p.packaging.map((pk) => ({
+          id: pk.id,
+          isActive: !!pk.is_active,
           name: pk.name,
           packSize: pk.pack_size,
           unit: pk.unit,
@@ -113,7 +116,7 @@ export function ProductsModule({
         specifications: specs,
         packagingVariants: packs,
       },
-    });
+    }).catch(() => ({ ok: false as const, message: "Check the product fields and image or datasheet URLs, then try again." }));
     setBusy(false);
     if (res.ok) {
       setNotice({ type: "success", text: "Product saved and synced to the public website." });
@@ -137,7 +140,7 @@ export function ProductsModule({
         sortOrder: Number(fd.get("sortOrder") ?? 0),
         isActive: true,
       },
-    });
+    }).catch(() => ({ ok: false as const, message: "Could not save category. Please check the fields and retry." }));
     setBusy(false);
     if (res.ok) {
       form.reset();
@@ -212,7 +215,7 @@ export function ProductsModule({
             </label>
             <label className="text-xs font-medium">
               Sort Order
-              <input name="sortOrder" type="number" defaultValue={data.categories.length + 1} className={`${adminInput} mt-1`} />
+              <input name="sortOrder" type="number" min={0} max={999} defaultValue={Math.min(999, data.categories.length + 1)} className={`${adminInput} mt-1`} />
             </label>
             <div className="flex items-end">
               <button type="submit" disabled={busy} className={adminBtnPrimary}>
@@ -232,19 +235,41 @@ export function ProductsModule({
                 </span>
               </div>
               <p className="text-xs text-muted-foreground">{c.description || "No description"}</p>
-              {canManage && (c.product_count ?? 0) === 0 && (
-                <button
-                  type="button"
-                  onClick={async () => {
-                    if (!window.confirm(`Delete category "${c.name}"?`)) return;
-                    const res = await deleteAdminCategoryFn({ data: { id: c.id } });
-                    if (res.ok) void load();
-                    else setNotice({ type: "error", text: res.message });
-                  }}
-                  className={adminBtnDanger}
-                >
-                  <Trash2 className="h-3.5 w-3.5" /> Delete
-                </button>
+              {canManage && (
+                <div className="space-y-2">
+                  <button
+                    type="button"
+                    disabled={busy || (c.product_count ?? 0) > 0}
+                    aria-label={`Remove category ${c.name}`}
+                    aria-describedby={(c.product_count ?? 0) > 0 ? `category-removal-${c.id}` : undefined}
+                    onClick={async () => {
+                      if (!window.confirm(`Permanently remove category "${c.name}"?`)) return;
+                      setBusy(true);
+                      try {
+                        const result = await deleteAdminCategoryFn({ data: { id: c.id } });
+                        if (result.ok) {
+                          setNotice({ type: "success", text: `Category "${c.name}" removed.` });
+                          await load();
+                        } else {
+                          setNotice({ type: "error", text: result.message });
+                        }
+                      } catch {
+                        setNotice({ type: "error", text: "Could not remove category. Please retry." });
+                      } finally {
+                        setBusy(false);
+                      }
+                    }}
+                    className={adminBtnDanger}
+                  >
+                    <Trash2 className="h-3.5 w-3.5" /> Remove Category
+                  </button>
+                  {(c.product_count ?? 0) > 0 && (
+                    <p id={`category-removal-${c.id}`} className="text-xs text-muted-foreground">
+                      Reassign all products in the Products tab before removing this category.
+                      Include archived products using Show archived products.
+                    </p>
+                  )}
+                </div>
               )}
             </div>
           ))}
@@ -319,7 +344,7 @@ export function ProductsModule({
           />
         ) : (
           <div className="overflow-hidden rounded-xl border border-border bg-card">
-            <table className="w-full text-left text-sm">
+            <table className="responsive-table w-full text-left text-sm">
               <thead className="border-b border-border bg-secondary/40 text-xs uppercase text-muted-foreground">
                 <tr>
                   <th className="px-4 py-3">Product</th>
@@ -331,12 +356,12 @@ export function ProductsModule({
               <tbody className="divide-y divide-border">
                 {data.packagingVariants.map((pk) => (
                   <tr key={pk.id}>
-                    <td className="px-4 py-3 font-medium">{pk.product_name}</td>
-                    <td className="px-4 py-3">{pk.name}</td>
-                    <td className="px-4 py-3 text-muted-foreground">
+                    <td data-label="Product" className="px-4 py-3 font-medium">{pk.product_name}</td>
+                    <td data-label="Variant" className="px-4 py-3">{pk.name}</td>
+                    <td data-label="Size &amp; Material" className="px-4 py-3 text-muted-foreground">
                       {[pk.pack_size && `${pk.pack_size} ${pk.unit}`.trim(), pk.material].filter(Boolean).join(" · ") || "—"}
                     </td>
-                    <td className="px-4 py-3 text-right">
+                    <td data-label="Action" className="px-4 py-3 text-right">
                       {canManage && (
                         <button
                           type="button"
@@ -575,6 +600,8 @@ export function ProductsModule({
                   onChange={(e) => setPacks(packs.map((x, i) => (i === idx ? { ...x, material: e.target.value } : x)))}
                   className={adminInput}
                 />
+                <label className="text-xs">Notes<input value={pk.notes} className={adminInput} onChange={e => setPacks(packs.map((x,i) => i === idx ? {...x,notes:e.target.value} : x))} /></label>
+                <label className="flex items-center gap-2 text-xs"><input type="checkbox" checked={pk.isActive ?? true} onChange={e => setPacks(packs.map((x,i) => i === idx ? {...x,isActive:e.target.checked} : x))} />Available</label>
                 <button
                   type="button"
                   onClick={() => setPacks(packs.filter((_, i) => i !== idx))}
@@ -731,19 +758,32 @@ export function ProductsModule({
                 <button
                   type="button"
                   onClick={async () => {
-                    await toggleAdminProductFn({ data: { id: p.id, isActive: !p.is_active } });
-                    void load();
+                    const result = await toggleAdminProductFn({ data: { id: p.id, isActive: !p.is_active } });
+                    if (result.ok) void load();
+                    else setNotice({type:"error",text:result.message});
                   }}
                   className={adminBtnSecondary}
                   title={p.is_active ? "Unpublish" : "Publish"}
                 >
                   {p.is_active ? <EyeOff className="h-3.5 w-3.5" /> : <Eye className="h-3.5 w-3.5" />}
                 </button>
+                <button type="button" disabled={busy} className={adminBtnDanger}
+                  aria-label={`Delete ${p.name}`}
+                  onClick={async () => {
+                    if (!window.confirm(`Permanently delete ${p.name}? Existing order details will be retained.`)) return;
+                    setBusy(true);
+                    try {
+                      const result = await deleteAdminProductFn({ data: { id: p.id } });
+                      if (result.ok) await load();
+                      else setNotice({ type: "error", text: result.message });
+                    } finally { setBusy(false); }
+                  }}><Trash2 className="h-4 w-4" /> Delete</button>
                 <button
                   type="button"
                   onClick={async () => {
-                    await toggleAdminProductFn({ data: { id: p.id, isFeatured: !p.is_featured } });
-                    void load();
+                    const result = await toggleAdminProductFn({ data: { id: p.id, isFeatured: !p.is_featured } });
+                    if (result.ok) void load();
+                    else setNotice({type:"error",text:result.message});
                   }}
                   className={adminBtnSecondary}
                   title="Toggle featured"
@@ -753,8 +793,9 @@ export function ProductsModule({
                 <button
                   type="button"
                   onClick={async () => {
-                    await toggleAdminProductFn({ data: { id: p.id, archived: !p.archived_at } });
-                    void load();
+                    const result = await toggleAdminProductFn({ data: { id: p.id, archived: !p.archived_at } });
+                    if (result.ok) void load();
+                    else setNotice({type:"error",text:result.message});
                   }}
                   className={adminBtnSecondary}
                   title={p.archived_at ? "Restore" : "Archive"}

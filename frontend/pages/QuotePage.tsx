@@ -1,3 +1,4 @@
+import { useBusiness } from "@frontend/services/business-context";
 import { Link } from "@tanstack/react-router";
 import { useState } from "react";
 import { CheckCircle2, MessageSquare, XCircle } from "lucide-react";
@@ -7,6 +8,7 @@ import { formatDateIN, formatINR } from "@backend/models/types";
 type InitialQuote = Awaited<ReturnType<typeof fetchPublicQuoteByRef>>;
 
 export function QuotePage({ id, initial }: { id: string; initial: InitialQuote }) {
+  const business = useBusiness();
   const [enquiry, setEnquiry] = useState(initial);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -67,7 +69,7 @@ export function QuotePage({ id, initial }: { id: string; initial: InitialQuote }
       <div className="mx-auto max-w-2xl rounded-2xl border border-border bg-card p-6 sm:p-8 space-y-6">
         <div>
           <p className="eyebrow">
-            Prime Fresh Oil Mills · Bulk Quotation
+            {business.tradeName} · Bulk Quotation
             {enquiry.quotationNumber ? ` · ${enquiry.quotationNumber}` : ` · ${enquiry.id}`}
           </p>
           <h1 className="mt-3 font-display text-4xl sm:text-5xl">Your {enquiry.product} quote</h1>
@@ -123,7 +125,7 @@ export function QuotePage({ id, initial }: { id: string; initial: InitialQuote }
                   ],
                   ["Quotation Total", `₹${(enquiry.total ?? 0).toLocaleString("en-IN")}`],
                 ]
-              : [["Pricing Status", "Pending quotation from Prime Fresh Oil Mills"]]),
+              : [["Pricing Status", "Pending quotation from " + business.tradeName]]),
             ...(enquiry.validityDate ? [["Valid Until", formatDateIN(enquiry.validityDate)]] : []),
             ...(enquiry.paymentTerms ? [["Payment Terms", enquiry.paymentTerms]] : []),
           ].map(([label, value]) => (

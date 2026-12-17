@@ -27,3 +27,18 @@ npm run dev
 - TypeScript
 - React
 - Tailwind CSS
+
+## Responsive preview
+
+Use Node 22 and run these commands from the project directory.
+
+```sh
+npm ci
+PRIME_FRESH_DB_PATH="$PWD/.enquiries.local/responsive-preview.sqlite" npm run dev -- --host 127.0.0.1 --port 5198 --strictPort
+```
+
+Open [the website](http://127.0.0.1:5198/) and [the admin panel](http://127.0.0.1:5198/admin). The first visit to the empty local admin database offers account setup. The same file retains your changes between restarts. Use the browser's responsive device toolbar to resize either page.
+
+Product descriptions, media and visibility are under Products & Packaging. Rates, purchasing minimums and availability are under Pricing & Delivery. Use Update Stock on the dashboard to record inventory movements. Business contact details and FAQs are under Settings. View Orders opens the intake decisions and history.
+
+For an existing Supabase deployment, apply `database/migrations/008_order_intake_and_storefront_faqs.sql` before deploying the Pages build.

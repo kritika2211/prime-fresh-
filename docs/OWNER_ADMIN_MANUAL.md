@@ -62,7 +62,7 @@ Below that:
    - **Availability** (`Available`, `Limited Stock`, `Out of Stock`)
    - **Packaging Options & Per-Pack Prices** (1L bottle, 5L jar, 15L tin, 200L drum, 25 kg / 50 kg bags)
 4. Switch to **Delivery Charges** to set transport rates by state or PIN code, or **Delivery Time & GST** for default delivery window.
-5. Click **Save Changes** — updates appear immediately on the public website and in the downloadable **Product Catalogue PDF**.
+5. Click **Save Changes**. Updates appear in the public product catalogue.
 
 ---
 

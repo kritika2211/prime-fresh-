@@ -143,7 +143,7 @@ export function DashboardModule({
   // Real counts strictly from database records
   const activeOrders = orders.filter((o) => o.status !== "Delivered" && o.status !== "Cancelled");
 
-  const ordersNeedingAttention = orders.filter(
+  const ordersNeedingAttention = activeOrders.filter((o) => o.intake_decision !== "Ignored").filter(
     (o) =>
       o.status === "Pending" ||
       o.status === "Request Received" ||
@@ -219,6 +219,7 @@ export function DashboardModule({
               {ordersNeedingAttention.length > 0
                 ? `${ordersNeedingAttention.length} to confirm or send`
                 : "No active orders"}
+              <span className="block">{orders.filter(o => o.intake_decision === "Accepted").length} accepted · {orders.filter(o => o.intake_decision === "Ignored").length} ignored</span>
             </p>
           </button>
 
