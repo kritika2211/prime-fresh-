@@ -17,6 +17,11 @@ import {
 import type { BulkOrderItemInput, ProductFamily, StaffPrincipal } from "@backend/models/types";
 
 const SETTING_KEY = "pricing_logistics";
+const CAKE_RATE_MIGRATION_ID = "chg-2026-12-18-mustard-cake-rates-37-40";
+const CAKE_TARGET_RATES: Record<string, number> = {
+  "yellow-mustard-cake": 3700,
+  "black-mustard-cake": 4000,
+};
 
 function normalizeConfig(raw: unknown): PricingLogisticsConfig {
   const parsed = pricingLogisticsConfigSchema.safeParse(raw);
@@ -40,7 +45,72 @@ export async function getPricingLogisticsConfig(): Promise<PricingLogisticsConfi
       .eq("setting_key", SETTING_KEY)
       .maybeSingle();
     if (!data?.value_json) return { ...DEFAULT_PRICING_LOGISTICS };
-    return normalizeConfig(data.value_json);
+    const config = normalizeConfig(data.value_json);
+
+    const alreadyMigrated = config.pricingChangeLog.some((e) => e.id === CAKE_RATE_MIGRATION_ID);
+    if (!alreadyMigrated) {
+      const { data: cakeProducts } = await sb
+        .from("products")
+        .select("id, slug, name")
+        .in("slug", Object.keys(CAKE_TARGET_RATES));
+
+      const nextProductPricing = { ...config.productPricing };
+      for (const product of cakeProducts ?? []) {
+        const targetPaise = CAKE_TARGET_RATES[product.slug];
+        if (targetPaise === undefined) continue;
+        const existingById = nextProductPricing[product.id];
+        nextProductPricing[product.id] = {
+          gstRateBps: null,
+          minOrderQty: null,
+          availability: "available",
+          deliveryDaysOverride: null,
+          restrictedStates: [],
+          packagingChargesPaise: {},
+          ...existingById,
+          ratePerUnitPaise: targetPaise,
+          rateUnit: "kg",
+          rateUnitConfirmed: true,
+        };
+        const nameKey = product.name.trim().toLowerCase();
+        if (nextProductPricing[nameKey]) {
+          nextProductPricing[nameKey] = {
+            ...nextProductPricing[nameKey],
+            ratePerUnitPaise: targetPaise,
+            rateUnit: "kg",
+            rateUnitConfirmed: true,
+          };
+        }
+      }
+
+      const nowIso = new Date().toISOString();
+      const migrated: PricingLogisticsConfig = {
+        ...config,
+        productPricing: nextProductPricing,
+        pricingChangeLog: [
+          {
+            id: CAKE_RATE_MIGRATION_ID,
+            changedAt: nowIso,
+            changedBy: "System",
+            summary: "Updated base rates: Yellow Mustard Cake ₹37/kg, Black Mustard Cake ₹40/kg",
+          },
+          ...config.pricingChangeLog,
+        ].slice(0, 100),
+      };
+
+      try {
+        await sb
+          .from("business_settings")
+          .upsert(
+            { setting_key: SETTING_KEY, value_json: migrated, updated_at: nowIso },
+            { onConflict: "setting_key" },
+          );
+      } catch {
+        // Still return migrated rates even if upsert fails transiently.
+      }
+      return migrated;
+    }
+
+    return config;
   }
 
   return withB2BDb(async (db) => {

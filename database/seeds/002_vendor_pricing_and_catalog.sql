@@ -14,8 +14,8 @@
 --     4. White Sesame Seeds      — ₹170 / kg
 --     5. Black Sesame Seeds      — ₹160 / kg
 --   DE-OILED CAKES — per kg:
---     1. Yellow Mustard Cake     — ₹55 / kg
---     2. Black Mustard Cake      — ₹55 / kg
+--     1. Yellow Mustard Cake     — ₹37 / kg
+--     2. Black Mustard Cake      — ₹40 / kg
 --   (GST, packaging and transportation charges are additional on all products.)
 
 -- 1. Align existing Sesame Oil / Sesame Seeds labels without breaking product UUIDs or foreign keys

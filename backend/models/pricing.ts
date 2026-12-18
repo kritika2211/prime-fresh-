@@ -201,13 +201,13 @@ export const VENDOR_BASE_RATES: Record<
     minOrderQty: null,
   },
   "yellow mustard cake": {
-    ratePerUnitPaise: 5500, // ₹55 / kg
+    ratePerUnitPaise: 3700, // ₹37 / kg
     rateUnit: "kg",
     rateUnitConfirmed: true,
     minOrderQty: null,
   },
   "black mustard cake": {
-    ratePerUnitPaise: 5500, // ₹55 / kg
+    ratePerUnitPaise: 4000, // ₹40 / kg
     rateUnit: "kg",
     rateUnitConfirmed: true,
     minOrderQty: null,

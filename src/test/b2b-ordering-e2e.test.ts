@@ -67,11 +67,12 @@ describe("B2B Bulk Ordering, Customer Privacy & Admin Pricing E2E", () => {
     const groundnutSeeds = site.products.find((p) => p.name === "Groundnut Seeds")!;
     const whiteSesameSeeds = site.products.find((p) => p.name === "White Sesame Seeds")!;
     const cake = site.products.find((p) => p.name === "Yellow Mustard Cake")!;
+    const blackCake = site.products.find((p) => p.name === "Black Mustard Cake")!;
     expect(
-      oil && blackOil && groundnutOil && whiteSesameOil && seeds && blackSeeds && groundnutSeeds && whiteSesameSeeds && cake,
+      oil && blackOil && groundnutOil && whiteSesameOil && seeds && blackSeeds && groundnutSeeds && whiteSesameSeeds && cake && blackCake,
     ).toBeTruthy();
 
-    // Verify all 8 confirmed vendor base rates seeded with confirmed units (per litre / per kg), fixed 5% GST (500 bps), 100L MOQ for oils & null MOQ for seeds
+    // Verify confirmed vendor base rates seeded with confirmed units (per litre / per kg), fixed 5% GST (500 bps), 100L MOQ for oils & null MOQ for seeds/cakes
     expect(site.pricingLogistics.productPricing[oil.id]?.ratePerUnitPaise).toBe(24000);
     expect(site.pricingLogistics.productPricing[oil.id]?.rateUnit).toBe("litres");
     expect(site.pricingLogistics.productPricing[oil.id]?.rateUnitConfirmed).toBe(true);
@@ -87,6 +88,10 @@ describe("B2B Bulk Ordering, Customer Privacy & Admin Pricing E2E", () => {
     expect(site.pricingLogistics.productPricing[blackSeeds.id]?.ratePerUnitPaise).toBe(9600);
     expect(site.pricingLogistics.productPricing[groundnutSeeds.id]?.ratePerUnitPaise).toBe(11500);
     expect(site.pricingLogistics.productPricing[whiteSesameSeeds.id]?.ratePerUnitPaise).toBe(17000);
+    expect(site.pricingLogistics.productPricing[cake.id]?.ratePerUnitPaise).toBe(3700);
+    expect(site.pricingLogistics.productPricing[cake.id]?.rateUnit).toBe("kg");
+    expect(site.pricingLogistics.productPricing[blackCake.id]?.ratePerUnitPaise).toBe(4000);
+    expect(site.pricingLogistics.productPricing[blackCake.id]?.rateUnit).toBe("kg");
 
     // 1. Customer A and Customer B create separate verified buyer accounts
     const custA = await customerSignUp(
