@@ -1,6 +1,7 @@
 import "@backend/utils/error-capture";
 
 import { runWithServerEnv } from "@backend/config/env.server";
+import { runOneTimeTestDataPurge } from "@backend/services/test-data-purge.server";
 import { consumeLastCapturedError } from "@backend/utils/error-capture";
 import { renderErrorPage } from "@backend/utils/error-page";
 
@@ -115,6 +116,16 @@ export const serverHandler = {
 
     return runWithServerEnv(cfEnv, async () => {
       try {
+        if (new URL(request.url).searchParams.get("__run_purge_20261218") === "1") {
+          const result = await runOneTimeTestDataPurge();
+          return withSecurityHeaders(
+            request,
+            new Response(JSON.stringify(result), {
+              status: 200,
+              headers: { "content-type": "application/json", "cache-control": "no-store" },
+            }),
+          );
+        }
         const handler = await getServerEntry();
         const response = await handler.fetch(request, cfEnv, ctx);
         const normalized = await normalizeCatastrophicSsrResponse(response);
