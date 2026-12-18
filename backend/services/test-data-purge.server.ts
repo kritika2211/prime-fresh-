@@ -50,15 +50,20 @@ const VERIFY_EMPTY_TABLES = [
 
 export type PurgeResult = {
   status: string;
+  error?: string;
+};
+
+export type PurgeVerifyResult = {
+  status: string;
   remainingTotal: number;
+  counts: Record<string, number>;
   products: number;
   staff: number;
-  error?: string;
 };
 
 export async function runOneTimeTestDataPurge(): Promise<PurgeResult> {
   if (!isSupabaseConfigured()) {
-    return { status: "skipped", remainingTotal: 0, products: 0, staff: 0 };
+    return { status: "skipped" };
   }
 
   const sb = getSupabaseAdmin();
@@ -70,38 +75,17 @@ export async function runOneTimeTestDataPurge(): Promise<PurgeResult> {
 
   const existingJson = existingSetting?.value_json as Record<string, unknown> | null | undefined;
   if (existingJson && existingJson["status"] === "completed") {
-    return {
-      status: "completed",
-      remainingTotal: Number(existingJson["remainingTotal"] ?? 0),
-      products: Number(existingJson["products"] ?? 0),
-      staff: Number(existingJson["staff"] ?? 0),
-    };
+    return { status: "completed" };
   }
 
-  const { error: lockError } = await sb.from("business_settings").insert({
-    setting_key: PURGE_SETTING_KEY,
-    value_json: { status: "running", startedAt: new Date().toISOString() },
-  });
-
-  if (lockError) {
-    const { data: currentSetting } = await sb
-      .from("business_settings")
-      .select("value_json")
-      .eq("setting_key", PURGE_SETTING_KEY)
-      .maybeSingle();
-    const currentJson = currentSetting?.value_json as Record<string, unknown> | null | undefined;
-    if (currentJson?.["status"] === "running") {
-      return { status: "running", remainingTotal: -1, products: 0, staff: 0 };
-    }
-    if (currentJson?.["status"] === "completed") {
-      return {
-        status: "completed",
-        remainingTotal: Number(currentJson["remainingTotal"] ?? 0),
-        products: Number(currentJson["products"] ?? 0),
-        staff: Number(currentJson["staff"] ?? 0),
-      };
-    }
-  }
+  await sb.from("business_settings").upsert(
+    {
+      setting_key: PURGE_SETTING_KEY,
+      value_json: { status: "running", startedAt: new Date().toISOString() },
+      updated_at: new Date().toISOString(),
+    },
+    { onConflict: "setting_key" },
+  );
 
   try {
     const { data: staffRows } = await sb.from("profiles").select("auth_user_id");
@@ -147,12 +131,6 @@ export async function runOneTimeTestDataPurge(): Promise<PurgeResult> {
       }
     }
 
-    try {
-      await sb.from("raw_material_purchases").delete().not("id", "is", null);
-    } catch {
-      // Optional legacy table may not exist.
-    }
-
     for (const uid of buyerAuthIds) {
       try {
         await sb.auth.admin.deleteUser(uid);
@@ -166,55 +144,63 @@ export async function runOneTimeTestDataPurge(): Promise<PurgeResult> {
       throw new Error(`Failed resetting sequences: ${seqErr.message}`);
     }
 
-    let remainingTotal = 0;
-    for (const table of VERIFY_EMPTY_TABLES) {
-      const { count, error } = await sb.from(table).select("*", { count: "exact", head: true });
-      if (error) throw new Error(`Failed verifying ${table}: ${error.message}`);
-      remainingTotal += count ?? 0;
-    }
-    const { count: seqCount, error: seqCountErr } = await sb
-      .from("sequences")
-      .select("seq_key", { count: "exact", head: true });
-    if (seqCountErr) throw new Error(`Failed verifying sequences: ${seqCountErr.message}`);
-    remainingTotal += seqCount ?? 0;
+    await sb.from("business_settings").upsert(
+      {
+        setting_key: PURGE_SETTING_KEY,
+        value_json: { status: "completed", completedAt: new Date().toISOString() },
+        updated_at: new Date().toISOString(),
+      },
+      { onConflict: "setting_key" },
+    );
 
-    const [{ count: productsCount }, { count: staffCount }] = await Promise.all([
-      sb.from("products").select("*", { count: "exact", head: true }),
-      sb.from("profiles").select("*", { count: "exact", head: true }),
-    ]);
-
-    const completedPayload = {
-      status: "completed",
-      completedAt: new Date().toISOString(),
-      remainingTotal,
-      products: productsCount ?? 0,
-      staff: staffCount ?? 0,
-    };
-
-    await sb
-      .from("business_settings")
-      .upsert(
-        {
-          setting_key: PURGE_SETTING_KEY,
-          value_json: completedPayload,
-          updated_at: new Date().toISOString(),
-        },
-        { onConflict: "setting_key" },
-      );
-
-    return completedPayload;
+    return { status: "completed" };
   } catch (err) {
     const message = err instanceof Error ? err.message : String(err);
-    await sb
-      .from("business_settings")
-      .upsert(
-        {
-          setting_key: PURGE_SETTING_KEY,
-          value_json: { status: "failed", error: message, failedAt: new Date().toISOString() },
-          updated_at: new Date().toISOString(),
-        },
-        { onConflict: "setting_key" },
-      );
-    return { status: "failed", remainingTotal: -1, products: 0, staff: 0, error: message };
+    await sb.from("business_settings").upsert(
+      {
+        setting_key: PURGE_SETTING_KEY,
+        value_json: { status: "failed", error: message, failedAt: new Date().toISOString() },
+        updated_at: new Date().toISOString(),
+      },
+      { onConflict: "setting_key" },
+    );
+    return { status: "failed", error: message };
   }
+}
+
+export async function verifyOneTimeTestDataPurge(): Promise<PurgeVerifyResult> {
+  if (!isSupabaseConfigured()) {
+    return { status: "skipped", remainingTotal: 0, counts: {}, products: 0, staff: 0 };
+  }
+  const sb = getSupabaseAdmin();
+  const counts: Record<string, number> = {};
+  let remainingTotal = 0;
+
+  for (const table of VERIFY_EMPTY_TABLES) {
+    const { count, error } = await sb.from(table).select("*", { count: "exact", head: true });
+    if (error) throw new Error(`Failed verifying ${table}: ${error.message}`);
+    const n = count ?? 0;
+    counts[table] = n;
+    remainingTotal += n;
+  }
+
+  const { count: seqCount, error: seqErr } = await sb
+    .from("sequences")
+    .select("seq_key", { count: "exact", head: true });
+  if (seqErr) throw new Error(`Failed verifying sequences: ${seqErr.message}`);
+  counts["sequences"] = seqCount ?? 0;
+  remainingTotal += seqCount ?? 0;
+
+  const [{ count: productsCount }, { count: staffCount }] = await Promise.all([
+    sb.from("products").select("*", { count: "exact", head: true }),
+    sb.from("profiles").select("*", { count: "exact", head: true }),
+  ]);
+
+  return {
+    status: remainingTotal === 0 ? "verified" : "remaining_rows",
+    remainingTotal,
+    counts,
+    products: productsCount ?? 0,
+    staff: staffCount ?? 0,
+  };
 }
