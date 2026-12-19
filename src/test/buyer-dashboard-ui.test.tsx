@@ -240,8 +240,33 @@ describe("My Orders, Account Drawer with Logout Confirmation, and Full-Screen No
     );
   });
 
-  it("renders dedicated Account drawer with Account Information, Edit Details, Link Guest Orders, and Logout confirmation (Yes / No)", async () => {
+  it("renders simplified Account drawer without duplicate Account Info or pencil button, hides empty GSTIN, and keeps Edit Details + Logout confirmation", async () => {
     const onAuthChange = vi.fn();
+    fetchMyAddressesMock.mockResolvedValueOnce({
+      ok: true,
+      data: [
+        {
+          id: "addr-1",
+          addressType: "shipping",
+          line1: "Plot 12, Sitapura",
+          line2: "",
+          city: "Jaipur",
+          state: "Rajasthan",
+          postalCode: "302022",
+          isDefault: true,
+        },
+        {
+          id: "addr-2",
+          addressType: "shipping",
+          line1: "45 Industrial Area",
+          line2: "",
+          city: "Kota",
+          state: "Rajasthan",
+          postalCode: "324001",
+          isDefault: false,
+        },
+      ],
+    });
 
     render(
       <MyOrdersDrawer
@@ -257,11 +282,16 @@ describe("My Orders, Account Drawer with Logout Confirmation, and Full-Screen No
     expect(screen.getByText("Business Details")).toBeInTheDocument();
     expect(screen.getByText("Delivery Address")).toBeInTheDocument();
 
-    // Collapsible Account Information
-    const accInfoBtn = screen.getByRole("button", { name: /Account Information/i });
-    expect(accInfoBtn).toHaveAttribute("aria-expanded", "false");
-    fireEvent.click(accInfoBtn);
-    expect(accInfoBtn).toHaveAttribute("aria-expanded", "true");
+    // No separate Account Information accordion, no duplicate pencil edit button, no empty GSTIN row
+    expect(screen.queryByRole("button", { name: /Account Information/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /Edit account details/i })).not.toBeInTheDocument();
+    expect(screen.queryByText("GSTIN")).not.toBeInTheDocument();
+
+    // Shows default delivery address cleanly without repeated DELIVERY / DEFAULT pills, plus minimal +1 more link
+    await waitFor(() => {
+      expect(screen.getByText("Plot 12, Sitapura, Jaipur, Rajasthan, 302022")).toBeInTheDocument();
+      expect(screen.getByRole("button", { name: /\+1 more · Manage/i })).toBeInTheDocument();
+    });
 
     // Collapsible Link Guest Orders
     const linkBtn = screen.getByRole("button", { name: /Link Guest Orders/i });
@@ -270,7 +300,7 @@ describe("My Orders, Account Drawer with Logout Confirmation, and Full-Screen No
     expect(screen.getByRole("button", { name: "By Email" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "By Mobile (Legacy)" })).toBeInTheDocument();
 
-    // Edit Details unified form
+    // Single Edit Details button opens unified form
     fireEvent.click(screen.getByRole("button", { name: "Edit Details" }));
     expect(screen.getByRole("button", { name: "Save Changes" })).toBeInTheDocument();
     expect(screen.getByText("Saved Delivery Addresses")).toBeInTheDocument();

@@ -7,7 +7,6 @@ import {
   MapPin,
   MessageSquare,
   Package,
-  Pencil,
   Plus,
   RefreshCw,
   RotateCcw,
@@ -159,7 +158,6 @@ export function MyOrdersDrawer({
 }) {
   const [authMode, setAuthMode] = useState<"signin" | "signup">("signin");
   const [authOtpStage, setAuthOtpStage] = useState<"input" | "verify">("input");
-  const [accountInfoOpen, setAccountInfoOpen] = useState(false);
   const [editingAccount, setEditingAccount] = useState(false);
   const [linkSectionOpen, setLinkSectionOpen] = useState(false);
   const [confirmLogoutOpen, setConfirmLogoutOpen] = useState(false);
@@ -1897,152 +1895,131 @@ export function MyOrdersDrawer({
                 </div>
               )}
 
-              {/* ACCOUNT MODE (opened from upper-left Account icon): UNIFIED MY ACCOUNT + LOGOUT */}
+              {/* ACCOUNT MODE (opened from upper-left Account icon): MINIMAL MY ACCOUNT */}
               {mode === "account" && (
                 <div className="space-y-3">
-                  {/* Account Header */}
-                  <div className="flex items-center justify-between gap-3 rounded-xl border border-border bg-background/60 p-3.5">
-                    <div className="flex items-center gap-3 min-w-0">
-                      <div
-                        aria-hidden="true"
-                        className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full border border-primary/40 bg-primary/15 text-xs font-semibold text-primary"
-                      >
-                        {getInitials(customer.contactPerson || customer.businessName)}
-                      </div>
-                      <div className="min-w-0">
-                        <p className="truncate text-sm font-semibold text-foreground">
-                          {customer.contactPerson || customer.businessName}
-                        </p>
-                        <p className="truncate text-[11px] text-muted-foreground">
-                          {customer.email}
-                        </p>
-                      </div>
+                  {/* 1. Compact Profile Card (no duplicate pencil button, no separate Account Info accordion) */}
+                  <div className="flex items-center gap-3 rounded-xl border border-border/70 bg-background/60 px-3.5 py-3">
+                    <div
+                      aria-hidden="true"
+                      className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full border border-primary/35 bg-primary/15 text-xs font-semibold text-primary"
+                    >
+                      {getInitials(customer.contactPerson || customer.businessName)}
                     </div>
-                    <button
-                      type="button"
-                      aria-label={editingAccount ? "Close edit details" : "Edit account details"}
-                      onClick={() => {
-                        setEditingAccount((v) => !v);
-                        setError("");
-                        setNotice("");
-                      }}
-                      className="shrink-0 rounded-lg border border-border p-2 text-muted-foreground transition hover:border-primary hover:text-primary cursor-pointer"
-                    >
-                      <Pencil className="h-3.5 w-3.5" />
-                    </button>
-                  </div>
-
-                  {/* Collapsible Account Information */}
-                  <div className="rounded-xl border border-border bg-background/50">
-                    <button
-                      type="button"
-                      aria-expanded={accountInfoOpen}
-                      onClick={() => setAccountInfoOpen((v) => !v)}
-                      className="flex w-full items-center justify-between gap-2 px-3.5 py-2.5 text-left text-xs cursor-pointer"
-                    >
-                      <span className="font-medium text-foreground">Account Information</span>
-                      <ChevronDown
-                        className={`h-3.5 w-3.5 shrink-0 text-muted-foreground transition-transform ${
-                          accountInfoOpen ? "rotate-180" : ""
-                        }`}
-                      />
-                    </button>
-                    {accountInfoOpen && (
-                      <div className="border-t border-border/70 px-3.5 py-2.5 text-xs space-y-1">
-                        <p className="text-muted-foreground">
-                          <span className="font-medium text-foreground">Buyer:</span>{" "}
-                          {customer.contactPerson} ({customer.businessName})
-                        </p>
-                        <p className="text-muted-foreground break-all">
-                          <span className="font-medium text-foreground">Email:</span>{" "}
-                          {customer.email}
-                        </p>
-                        <p className="text-muted-foreground">
-                          <span className="font-medium text-foreground">Mobile:</span>{" "}
-                          {customer.phone || "Not provided"}
-                        </p>
-                      </div>
-                    )}
+                    <div className="min-w-0">
+                      <p className="truncate text-sm font-semibold text-foreground">
+                        {customer.contactPerson || customer.businessName}
+                      </p>
+                      <p className="truncate text-xs text-muted-foreground">
+                        {customer.email}
+                      </p>
+                    </div>
                   </div>
 
                   {!editingAccount ? (
                     <>
-                      {/* Business Details */}
-                      <div className="rounded-xl border border-border bg-background/60 p-3.5 space-y-2">
-                        <p className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground/80">
+                      {/* 3. Compact Business Details (only populated fields, GSTIN only if provided) */}
+                      <div className="rounded-xl border border-border/70 bg-background/50 px-3.5 py-3 space-y-2">
+                        <p className="text-[11px] font-medium uppercase tracking-wider text-muted-foreground/75">
                           Business Details
                         </p>
-                        <dl className="grid gap-2 text-xs sm:grid-cols-2">
-                          <div>
-                            <dt className="text-[11px] text-muted-foreground/80">
-                              Business / Company Name
-                            </dt>
-                            <dd className="font-medium text-foreground">
-                              {customer.businessName || "—"}
-                            </dd>
-                          </div>
-                          <div>
-                            <dt className="text-[11px] text-muted-foreground/80">Contact Person</dt>
-                            <dd className="font-medium text-foreground">
-                              {customer.contactPerson || "—"}
-                            </dd>
-                          </div>
-                          <div>
-                            <dt className="text-[11px] text-muted-foreground/80">Mobile Number</dt>
-                            <dd className="font-medium text-foreground">
-                              {customer.phone || "Not provided"}
-                            </dd>
-                          </div>
-                          <div>
-                            <dt className="text-[11px] text-muted-foreground/80">GSTIN</dt>
-                            <dd className="font-mono font-medium text-foreground">
-                              {customer.gstin || "Not provided"}
-                            </dd>
-                          </div>
+                        <dl className="grid gap-y-2 gap-x-4 text-xs sm:grid-cols-2">
+                          {customer.businessName && (
+                            <div>
+                              <dt className="text-[11px] text-muted-foreground/75">
+                                Business / Company Name
+                              </dt>
+                              <dd className="font-medium text-foreground">
+                                {customer.businessName}
+                              </dd>
+                            </div>
+                          )}
+                          {customer.contactPerson && (
+                            <div>
+                              <dt className="text-[11px] text-muted-foreground/75">
+                                Contact Person
+                              </dt>
+                              <dd className="font-medium text-foreground">
+                                {customer.contactPerson}
+                              </dd>
+                            </div>
+                          )}
+                          {customer.phone && (
+                            <div>
+                              <dt className="text-[11px] text-muted-foreground/75">
+                                Mobile Number
+                              </dt>
+                              <dd className="font-medium text-foreground">{customer.phone}</dd>
+                            </div>
+                          )}
+                          {customer.gstin && (
+                            <div>
+                              <dt className="text-[11px] text-muted-foreground/75">GSTIN</dt>
+                              <dd className="font-mono font-medium text-foreground">
+                                {customer.gstin}
+                              </dd>
+                            </div>
+                          )}
                         </dl>
                       </div>
 
-                      {/* Delivery Address */}
-                      <div className="rounded-xl border border-border bg-background/60 p-3.5 space-y-2">
-                        <p className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground/80">
-                          Delivery Address
-                        </p>
-                        {addresses.length === 0 ? (
-                          <p className="text-xs text-muted-foreground">
-                            No saved delivery address yet.
-                          </p>
-                        ) : (
-                          <ul className="space-y-1.5 text-xs">
-                            {addresses.map((addr) => (
-                              <li
-                                key={addr.id}
-                                className="flex items-start justify-between gap-2 rounded-lg border border-border/70 bg-card/60 px-2.5 py-2"
-                              >
-                                <div className="min-w-0">
-                                  <span className="text-[10px] font-semibold uppercase tracking-wider text-primary">
-                                    {addr.addressType === "billing" ? "Billing" : "Delivery"}
-                                    {addr.isDefault ? " · Default" : ""}
-                                  </span>
-                                  <p className="mt-0.5 text-foreground">
-                                    {formatCompactAddress(
-                                      [
-                                        addr.line1,
-                                        addr.line2,
-                                        addr.city,
-                                        addr.state,
-                                        addr.postalCode,
-                                      ]
-                                        .filter(Boolean)
-                                        .join(", "),
-                                    )}
-                                  </p>
-                                </div>
-                              </li>
-                            ))}
-                          </ul>
-                        )}
-                      </div>
+                      {/* 4. Compact Delivery Address (default address cleanly, no repeated DELIVERY/DEFAULT labels) */}
+                      {(() => {
+                        const shippingAddresses = addresses.filter(
+                          (a) => a.addressType !== "billing",
+                        );
+                        const primaryAddress =
+                          shippingAddresses.find((a) => a.isDefault) ??
+                          shippingAddresses[0] ??
+                          addresses.find((a) => a.isDefault) ??
+                          addresses[0] ??
+                          null;
+                        const extraAddressCount = Math.max(0, addresses.length - 1);
 
+                        return (
+                          <div className="rounded-xl border border-border/70 bg-background/50 px-3.5 py-3 space-y-1.5">
+                            <div className="flex items-center justify-between gap-2">
+                              <p className="text-[11px] font-medium uppercase tracking-wider text-muted-foreground/75">
+                                Delivery Address
+                              </p>
+                              {extraAddressCount > 0 && (
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setEditingAccount(true);
+                                    setError("");
+                                    setNotice("");
+                                  }}
+                                  className="text-[11px] font-medium text-primary hover:underline cursor-pointer"
+                                >
+                                  +{extraAddressCount} more · Manage
+                                </button>
+                              )}
+                            </div>
+                            {primaryAddress ? (
+                              <p className="text-xs leading-relaxed text-foreground">
+                                {formatCompactAddress(
+                                  [
+                                    primaryAddress.line1,
+                                    primaryAddress.line2,
+                                    primaryAddress.city,
+                                    primaryAddress.state,
+                                    primaryAddress.postalCode,
+                                  ]
+                                    .filter(Boolean)
+                                    .join(", "),
+                                )}
+                              </p>
+                            ) : (
+                              <p className="text-xs text-muted-foreground">
+                                No saved delivery address yet.
+                              </p>
+                            )}
+                          </div>
+                        );
+                      })()}
+
+                      {/* 5. Single Prominent Edit Details Button */}
                       <button
                         type="button"
                         onClick={() => {
