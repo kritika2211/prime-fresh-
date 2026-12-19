@@ -2439,6 +2439,106 @@ export async function confirmMyOrder(orderId: string, explicitToken?: string) {
   });
 }
 
+const BUYER_CANCELLABLE_STATUSES = new Set<string>([
+  "Request Received",
+  "Under Review",
+  "Price Confirmation Pending",
+  "Awaiting Customer Confirmation",
+  "Pending",
+  "Confirmed",
+]);
+
+export async function cancelMyOrder(
+  orderId: string,
+  reason?: string,
+  explicitToken?: string,
+) {
+  const customer = await getCurrentCustomer(explicitToken);
+  if (!customer) {
+    throw new Error("Please sign in to cancel your order.");
+  }
+
+  const cleanReason = (reason ?? "").trim().slice(0, 300);
+  const now = new Date().toISOString();
+
+  if (isSupabaseConfigured()) {
+    const sb = getSupabaseAdmin();
+    const { data: order } = await sb
+      .from("orders")
+      .select("id, order_number, customer_id, status")
+      .eq("id", orderId)
+      .maybeSingle();
+
+    if (!order || String(order.customer_id) !== customer.id) {
+      throw new Error("Order not found.");
+    }
+    const status = String(order.status);
+    if (status === "Cancelled") {
+      throw new Error("This order is already cancelled.");
+    }
+    if (!BUYER_CANCELLABLE_STATUSES.has(status)) {
+      throw new Error(
+        `Orders in "${status}" stage cannot be cancelled online. Please contact Prime Fresh support.`,
+      );
+    }
+
+    const { error } = await sb
+      .from("orders")
+      .update({
+        status: "Cancelled",
+        updated_at: now,
+      })
+      .eq("id", orderId)
+      .eq("customer_id", customer.id);
+
+    if (error) throw new Error(friendlyDbError(error.message, "Could not cancel order."));
+
+    await sb.from("notifications").insert({
+      title: `Customer Cancelled Order ${order.order_number} — ${customer.businessName}`,
+      body: cleanReason || "Cancelled by buyer from My Orders dashboard.",
+      kind: "order_cancelled",
+      entity_type: "order",
+      entity_id: orderId,
+    });
+
+    await notifyOrderEvent(orderId, "order_cancelled", {
+      note: cleanReason || "Cancelled by buyer request.",
+    });
+
+    return { cancelled: true, cancelledAt: now };
+  }
+
+  return withB2BDb(async (db) => {
+    const order = await db.get<{
+      id: string;
+      order_number: string;
+      customer_id: string;
+      status: string;
+    }>("SELECT id, order_number, customer_id, status FROM orders WHERE id = ?", [orderId]);
+    if (!order || order.customer_id !== customer.id) {
+      throw new Error("Order not found.");
+    }
+    if (order.status === "Cancelled") {
+      throw new Error("This order is already cancelled.");
+    }
+    if (!BUYER_CANCELLABLE_STATUSES.has(order.status)) {
+      throw new Error(
+        `Orders in "${order.status}" stage cannot be cancelled online. Please contact Prime Fresh support.`,
+      );
+    }
+    await db.run(
+      "UPDATE orders SET status = 'Cancelled', updated_at = CURRENT_TIMESTAMP WHERE id = ? AND customer_id = ?",
+      [orderId, customer.id],
+    );
+    return { cancelled: true, cancelledAt: now };
+  }).then(async (res) => {
+    await notifyOrderEvent(orderId, "order_cancelled", {
+      note: cleanReason || "Cancelled by buyer request.",
+    });
+    return res;
+  });
+}
+
 export async function respondMyOrderQuotation(
   input: RespondOrderQuotationInput,
   explicitToken?: string,

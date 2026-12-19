@@ -61,6 +61,7 @@ export const customerController = {
   // Registered buyer portal (optional account)
   listMyOrders: () => portal.listMyOrders(),
   confirmMyOrder: (orderId: string) => portal.confirmMyOrder(orderId),
+  cancelMyOrder: (orderId: string, reason?: string) => portal.cancelMyOrder(orderId, reason),
   respondMyOrderQuotation: (input: RespondOrderQuotationInput) =>
     portal.respondMyOrderQuotation(input),
   addMyOrderMessage: (input: OrderMessageInput) => portal.addMyOrderMessage(input),

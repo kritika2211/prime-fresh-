@@ -37,10 +37,10 @@ export function OrderProgressTracker({ status }: { status: string }) {
       <div
         role="status"
         aria-label="Order Cancelled"
-        className="flex items-center gap-2 rounded-lg border border-rose-500/30 bg-rose-500/10 px-3 py-2 text-xs font-medium text-rose-300"
+        className="flex items-center gap-1.5 rounded-md border border-rose-500/30 bg-rose-500/10 px-2.5 py-1.5 text-[11px] font-medium text-rose-300"
       >
-        <XCircle className="h-4 w-4 shrink-0" />
-        <span>This order was cancelled.</span>
+        <XCircle className="h-3.5 w-3.5 shrink-0" />
+        <span>Order cancelled</span>
       </div>
     );
   }
@@ -48,8 +48,11 @@ export function OrderProgressTracker({ status }: { status: string }) {
   const activeIdx = getOrderProgressStepIndex(status);
 
   return (
-    <div aria-label={`Order progress: ${TRACKER_STEPS[activeIdx]?.label ?? status}`} className="w-full py-1">
-      <ol className="grid grid-cols-5 gap-1">
+    <div
+      aria-label={`Order progress: ${TRACKER_STEPS[activeIdx]?.label ?? status}`}
+      className="w-full py-0.5"
+    >
+      <ol className="grid grid-cols-5 gap-0.5">
         {TRACKER_STEPS.map((step, idx) => {
           const isCompleted = idx < activeIdx;
           const isCurrent = idx === activeIdx;
@@ -60,13 +63,13 @@ export function OrderProgressTracker({ status }: { status: string }) {
               {idx > 0 && (
                 <span
                   aria-hidden="true"
-                  className={`absolute top-2.5 right-1/2 h-0.5 w-full -translate-y-1/2 ${
+                  className={`absolute top-2 right-1/2 h-px w-full -translate-y-1/2 ${
                     isDoneOrCurrent ? "bg-primary" : "bg-border"
                   }`}
                 />
               )}
               <span
-                className={`relative z-10 flex h-5 w-5 items-center justify-center rounded-full border text-[10px] font-bold transition ${
+                className={`relative z-10 flex h-4 w-4 items-center justify-center rounded-full border text-[9px] font-bold transition ${
                   isCompleted
                     ? "border-primary bg-primary text-primary-foreground"
                     : isCurrent
@@ -74,11 +77,11 @@ export function OrderProgressTracker({ status }: { status: string }) {
                       : "border-border bg-background text-muted-foreground"
                 }`}
               >
-                {isCompleted ? <Check className="h-3 w-3 stroke-[2.5]" /> : idx + 1}
+                {isCompleted ? <Check className="h-2.5 w-2.5 stroke-[2.5]" /> : idx + 1}
               </span>
               <span
-                className={`mt-1.5 w-full truncate text-[10px] leading-tight ${
-                  isDoneOrCurrent ? "font-medium text-foreground" : "text-muted-foreground"
+                className={`mt-1 w-full truncate text-[10px] leading-tight ${
+                  isDoneOrCurrent ? "font-medium text-foreground" : "text-muted-foreground/75"
                 }`}
               >
                 <span className="sm:hidden">{step.shortLabel}</span>

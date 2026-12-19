@@ -9,6 +9,7 @@ const {
   requestLinkGuestOrdersOtpMock,
   updateMyProfileMock,
   respondMyOrderQuotationMock,
+  cancelMyOrderMock,
 } = vi.hoisted(() => ({
   fetchMyOrdersMock: vi.fn(),
   fetchMyAddressesMock: vi.fn(),
@@ -17,10 +18,12 @@ const {
   requestLinkGuestOrdersOtpMock: vi.fn(),
   updateMyProfileMock: vi.fn(),
   respondMyOrderQuotationMock: vi.fn(),
+  cancelMyOrderMock: vi.fn(),
 }));
 
 vi.mock("@backend/routes/customer.routes", () => ({
   addMyOrderMessageFn: vi.fn(async () => ({ ok: true, data: {} })),
+  cancelMyOrderFn: cancelMyOrderMock,
   clearGuestTrackingSessionFn: vi.fn(async () => ({ ok: true, data: true })),
   confirmMyOrderFn: vi.fn(async () => ({ ok: true, data: {} })),
   customerSignOutFn: vi.fn(async () => ({ ok: true, data: true })),
@@ -197,12 +200,32 @@ describe("My Orders / Buyer Account & Registered Buyer Dashboard", () => {
     fireEvent.click(viewOrderBtn);
     expect(screen.getByText(/Formal Quotation v1/i)).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Hide Order" })).toBeInTheDocument();
-    // Compact Delivery Location without repeated city/state/PIN; full addresses tucked in details
-    expect(screen.getByText(/Delivery Location:/i)).toBeInTheDocument();
+
+    // Compact Delivery location without repeated city/state/PIN and no Billing address block
+    expect(screen.getByText(/Delivery:/i)).toBeInTheDocument();
     expect(
-      screen.getAllByText("Plot 12, Sitapura, Jaipur, Rajasthan, 302022").length,
-    ).toBeGreaterThanOrEqual(1);
-    expect(screen.getByText(/Full delivery & billing address/i)).toBeInTheDocument();
+      screen.getByText("Plot 12, Sitapura, Jaipur, Rajasthan, 302022"),
+    ).toBeInTheDocument();
+    expect(screen.queryByText(/Billing:/i)).not.toBeInTheDocument();
+
+    // Messages panel collapsed by default; opens on click
+    expect(screen.queryByPlaceholderText("Message Prime Fresh…")).not.toBeInTheDocument();
+    const messagesBtn = screen.getByRole("button", { name: /^Messages$/i });
+    fireEvent.click(messagesBtn);
+    expect(screen.getByPlaceholderText("Message Prime Fresh…")).toBeInTheDocument();
+
+    // Cancel Order is separate from Hide Order and requires confirmation
+    cancelMyOrderMock.mockResolvedValueOnce({
+      ok: true,
+      data: { cancelled: true, cancelledAt: "2026-12-19T06:00:00.000Z" },
+    });
+    fetchMyOrdersMock.mockResolvedValueOnce({ ok: true, data: [] });
+    fireEvent.click(screen.getByRole("button", { name: "Cancel Order" }));
+    expect(screen.getByText(/Cancel order PF-ORD-2026-0101\?/i)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Confirm Cancel" }));
+    await waitFor(() => {
+      expect(cancelMyOrderMock).toHaveBeenCalledWith({ data: { orderId: "ord-1" } });
+    });
 
     // Addresses tab empty state + Add Address
     fireEvent.click(screen.getByRole("button", { name: /Addresses \(0\)/i }));

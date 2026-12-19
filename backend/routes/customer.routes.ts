@@ -218,6 +218,22 @@ export const confirmMyOrderFn = createServerFn({ method: "POST" })
     }),
   );
 
+export const cancelMyOrderFn = createServerFn({ method: "POST" })
+  .validator((raw: { orderId: string; reason?: string | undefined }) => raw)
+  .handler(async ({ data }) =>
+    wrap(async () => {
+      const valid = parseInput(
+        z.object({
+          orderId: z.string().uuid("Invalid order ID."),
+          reason: z.string().trim().max(300).optional(),
+        }),
+        data,
+      );
+      const { customerController } = await import("@backend/controllers/customer.controller");
+      return customerController.cancelMyOrder(valid.orderId, valid.reason);
+    }),
+  );
+
 export const respondMyOrderQuotationFn = createServerFn({ method: "POST" })
   .validator(respondOrderQuotationSchema)
   .handler(async ({ data }) =>
