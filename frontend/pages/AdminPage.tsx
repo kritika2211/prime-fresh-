@@ -1090,29 +1090,29 @@ export function AdminPage() {
 
         <main
           key={view}
-          className="admin-view-enter min-w-0 flex-1 px-3.5 pt-3.5 pb-24 sm:px-5 sm:pt-5 lg:px-8 lg:py-8"
+          className="admin-view-enter min-w-0 flex-1 px-3 pt-3 pb-20 sm:px-4 sm:pt-4 lg:px-6 lg:py-6"
         >
           <div className={`mx-auto w-full ${view === "home" ? "max-w-5xl" : "max-w-6xl"}`}>
             {/* Desktop Subpage Header */}
             {view !== "home" && view !== "more" && (
-              <div className="hidden lg:flex mb-6 items-center justify-between gap-3 border-b border-border/70 pb-4">
-                <div className="flex items-center gap-3">
+              <div className="hidden lg:flex mb-4 items-center justify-between gap-3 border-b border-border/70 pb-3">
+                <div className="flex items-center gap-2.5">
                   <button
                     type="button"
                     onClick={goBack}
-                    className="inline-flex items-center gap-1.5 rounded-xl border border-border bg-card px-3 py-1.5 text-sm font-medium text-foreground transition hover:border-primary/40 hover:text-primary cursor-pointer"
+                    className="inline-flex h-8 items-center gap-1 rounded-lg border border-border bg-card px-2.5 text-xs font-medium text-foreground transition hover:border-primary/40 hover:text-primary cursor-pointer"
                   >
-                    <ArrowLeft className="h-4 w-4" />
+                    <ArrowLeft className="h-3.5 w-3.5" />
                     <span>Back</span>
                   </button>
-                  <h1 className="text-2xl font-semibold tracking-tight text-foreground">
+                  <h1 className="text-lg font-semibold tracking-tight text-foreground">
                     {VIEW_LABELS[view]}
                   </h1>
                 </div>
                 <button
                   type="button"
                   onClick={() => openView("home")}
-                  className="inline-flex items-center gap-1.5 rounded-xl border border-border/80 px-3 py-1.5 text-xs font-medium text-muted-foreground transition hover:border-primary/40 hover:text-primary cursor-pointer"
+                  className="inline-flex h-8 items-center gap-1 rounded-lg border border-border/80 px-2.5 text-xs font-medium text-muted-foreground transition hover:border-primary/40 hover:text-primary cursor-pointer"
                 >
                   <Home className="h-3.5 w-3.5" />
                   <span>Home</span>
@@ -1360,24 +1360,24 @@ export function AdminPage() {
               type="button"
               onClick={tab.onClick}
               aria-current={tab.active ? "page" : undefined}
-              className={`relative flex min-h-[60px] flex-1 flex-col items-center justify-center gap-0.5 px-0.5 py-1.5 transition cursor-pointer ${
+              className={`relative flex min-h-[54px] flex-1 flex-col items-center justify-center gap-0.5 px-0.5 py-1 transition cursor-pointer ${
                 tab.active ? "text-primary" : "text-muted-foreground hover:text-foreground"
               }`}
             >
               <span
-                className={`relative flex h-7 w-11 items-center justify-center rounded-full transition ${
+                className={`relative flex h-6 w-9 items-center justify-center rounded-full transition ${
                   tab.active ? "bg-primary/15" : ""
                 }`}
               >
-                <Icon className="h-[19px] w-[19px]" />
+                <Icon className="h-[18px] w-[18px]" />
                 {tab.badge !== undefined && tab.badge > 0 && (
-                  <span className="absolute -right-0.5 -top-0.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-primary px-1 text-[10px] font-bold leading-none text-primary-foreground tabular-nums">
+                  <span className="absolute -right-1 -top-0.5 flex h-3.5 min-w-3.5 items-center justify-center rounded-full bg-primary px-1 text-[9px] font-bold leading-none text-primary-foreground tabular-nums">
                     {tab.badge > 99 ? "99+" : tab.badge}
                   </span>
                 )}
               </span>
               <span
-                className={`text-[11px] leading-tight ${
+                className={`text-[10px] leading-tight ${
                   tab.active ? "font-semibold" : "font-medium"
                 }`}
               >

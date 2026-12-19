@@ -2,22 +2,22 @@ import type { ReactNode } from "react";
 import { AlertCircle, CheckCircle2, ChevronDown, Loader2, X } from "lucide-react";
 import { ORDER_STATUSES, type OrderStatus } from "@backend/models/types";
 
-export const adminCard = "admin-card rounded-2xl";
+export const adminCard = "admin-card rounded-xl";
 
 export const adminInput =
-  "w-full min-w-0 min-h-11 lg:min-h-9 rounded-xl border border-input bg-[#0D0C0A] px-3.5 py-2.5 lg:py-2 text-base lg:text-sm text-foreground placeholder:text-muted-foreground/55 outline-none transition duration-150 hover:border-white/20 focus:border-primary/70 focus:ring-2 focus:ring-primary/20";
+  "w-full min-w-0 min-h-9 rounded-lg border border-input bg-[#0D0C0A] px-3 py-1.5 text-xs sm:text-sm text-foreground placeholder:text-muted-foreground/55 outline-none transition duration-150 hover:border-white/20 focus:border-primary/70 focus:ring-2 focus:ring-primary/20";
 
 export const adminBtnPrimary =
-  "inline-flex max-w-full min-h-11 lg:min-h-9 items-center justify-center gap-1.5 rounded-xl bg-primary px-4 py-2.5 lg:py-2 text-center text-sm lg:text-[13px] leading-tight font-semibold text-primary-foreground shadow-[inset_0_1px_0_rgba(255,255,255,0.28),0_1px_2px_rgba(0,0,0,0.4)] transition duration-150 hover:brightness-105 active:scale-[0.98] disabled:pointer-events-none disabled:opacity-50 cursor-pointer [&>svg]:shrink-0";
+  "inline-flex max-w-full min-h-9 items-center justify-center gap-1.5 rounded-lg bg-primary px-3 py-1.5 text-center text-xs sm:text-[13px] leading-tight font-semibold text-primary-foreground shadow-[inset_0_1px_0_rgba(255,255,255,0.28),0_1px_2px_rgba(0,0,0,0.4)] transition duration-150 hover:brightness-105 active:scale-[0.98] disabled:pointer-events-none disabled:opacity-50 cursor-pointer [&>svg]:shrink-0";
 
 export const adminBtnSecondary =
-  "inline-flex max-w-full min-h-11 lg:min-h-9 items-center justify-center gap-1.5 rounded-xl border border-white/[0.1] bg-white/[0.045] px-3.5 py-2.5 lg:py-2 text-center text-sm lg:text-[13px] leading-tight font-medium text-foreground transition duration-150 hover:border-white/[0.18] hover:bg-white/[0.08] active:scale-[0.98] disabled:pointer-events-none disabled:opacity-50 cursor-pointer [&>svg]:shrink-0";
+  "inline-flex max-w-full min-h-9 items-center justify-center gap-1.5 rounded-lg border border-white/[0.1] bg-white/[0.045] px-3 py-1.5 text-center text-xs sm:text-[13px] leading-tight font-medium text-foreground transition duration-150 hover:border-white/[0.18] hover:bg-white/[0.08] active:scale-[0.98] disabled:pointer-events-none disabled:opacity-50 cursor-pointer [&>svg]:shrink-0";
 
 export const adminBtnCompact =
-  "inline-flex max-w-full min-h-10 lg:min-h-8 items-center justify-center gap-1.5 rounded-xl border border-white/[0.1] bg-white/[0.045] px-3 py-1.5 text-center text-[13px] leading-tight font-medium text-foreground transition duration-150 hover:border-white/[0.18] hover:bg-white/[0.08] active:scale-[0.98] disabled:pointer-events-none disabled:opacity-50 cursor-pointer [&>svg]:shrink-0";
+  "inline-flex max-w-full min-h-8 items-center justify-center gap-1 rounded-lg border border-white/[0.1] bg-white/[0.045] px-2.5 py-1 text-center text-xs leading-tight font-medium text-foreground transition duration-150 hover:border-white/[0.18] hover:bg-white/[0.08] active:scale-[0.98] disabled:pointer-events-none disabled:opacity-50 cursor-pointer [&>svg]:shrink-0";
 
 export const adminBtnDanger =
-  "inline-flex max-w-full min-h-11 lg:min-h-9 items-center justify-center gap-1.5 rounded-xl border border-rose-500/30 bg-rose-500/10 px-3.5 py-2.5 lg:py-2 text-center text-sm lg:text-[13px] leading-tight font-medium text-rose-300 transition duration-150 hover:bg-rose-500 hover:text-white active:scale-[0.98] disabled:pointer-events-none disabled:opacity-50 cursor-pointer [&>svg]:shrink-0";
+  "inline-flex max-w-full min-h-9 items-center justify-center gap-1.5 rounded-lg border border-rose-500/30 bg-rose-500/10 px-3 py-1.5 text-center text-xs sm:text-[13px] leading-tight font-medium text-rose-300 transition duration-150 hover:bg-rose-500 hover:text-white active:scale-[0.98] disabled:pointer-events-none disabled:opacity-50 cursor-pointer [&>svg]:shrink-0";
 
 // Calm 4-tone semantic status system:
 // 1. Gold/Amber = Needs Action / Pending

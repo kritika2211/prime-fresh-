@@ -321,17 +321,17 @@ export function EnquiriesModule({
   const totalPages = data ? Math.max(1, Math.ceil(data.total / data.pageSize)) : 1;
 
   return (
-    <div className="space-y-3.5 lg:space-y-5">
+    <div className="space-y-3">
       {notice && (
         <AdminAlert type={notice.type} message={notice.text} onDismiss={() => setNotice(null)} />
       )}
 
-      {/* Filter & Search Bar (hidden on mobile while focused detail is open) */}
-      <div className={`${selectedId ? "hidden xl:block" : "block"} space-y-2.5`}>
+      {/* Compact Filter & Search Bar (hidden on mobile while focused detail is open) */}
+      <div className={`${selectedId ? "hidden xl:block" : "block"} space-y-2`}>
         <AdminSegmentedTabs
           ariaLabel="Enquiry status filter"
+          variant="chips"
           active={status}
-          columns={3}
           onChange={(val) => {
             setStatus(val);
             setPage(1);
@@ -339,14 +339,14 @@ export function EnquiriesModule({
           tabs={[
             { key: "All", label: "All" },
             { key: "New", label: "New" },
-            { key: "Contacted", label: "Contacted" },
+            { key: "Contacted", label: "In Progress" },
             { key: "Quotation Sent", label: "Quoted" },
             { key: "Won", label: "Won" },
             { key: "Lost", label: "Lost" },
           ]}
         />
 
-        <div className="flex items-center gap-2">
+        <div className="flex items-center gap-1.5">
           <form
             onSubmit={(e) => {
               e.preventDefault();
@@ -355,28 +355,28 @@ export function EnquiriesModule({
             }}
             className="relative min-w-0 flex-1"
           >
-            <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
+            <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground" />
             <input
               type="search"
               value={search}
               onChange={(e) => setSearch(e.target.value)}
               placeholder="Search enquiries…"
-              className={`${adminInput} pl-9`}
+              className="w-full min-w-0 h-9 rounded-lg border border-input bg-[#0D0C0A] pl-8 pr-3 text-xs sm:text-sm text-foreground placeholder:text-muted-foreground/55 outline-none transition focus:border-primary/70 focus:ring-2 focus:ring-primary/20"
             />
           </form>
           <button
             type="button"
             onClick={exportCsv}
             aria-label="Export enquiries CSV"
-            className={`${adminBtnCompact} shrink-0 whitespace-nowrap`}
+            className="inline-flex h-9 shrink-0 items-center justify-center gap-1 rounded-lg border border-white/[0.1] bg-white/[0.045] px-2.5 text-xs font-medium text-foreground transition hover:bg-white/[0.08] cursor-pointer"
           >
-            <Download className="h-4 w-4" /> <span className="hidden min-[360px]:inline">CSV</span>
+            <Download className="h-3.5 w-3.5" /> <span className="hidden min-[360px]:inline">CSV</span>
           </button>
         </div>
       </div>
 
       {/* Main Split: List + Focused Detail */}
-      <div className={selectedId ? "grid gap-5 xl:grid-cols-[1.2fr_1fr]" : ""}>
+      <div className={selectedId ? "grid gap-4 xl:grid-cols-[1.2fr_1fr]" : ""}>
         <div className={selectedId ? "hidden xl:block" : ""}>
           {loading ? (
             <AdminLoading label="Loading enquiries…" />
@@ -386,9 +386,9 @@ export function EnquiriesModule({
               description="Bulk quote enquiries from your website appear here automatically."
             />
           ) : (
-            <div className="space-y-2.5 lg:space-y-0 lg:overflow-hidden lg:rounded-2xl lg:border lg:border-border lg:bg-card">
+            <div className="space-y-2 lg:space-y-0 lg:overflow-hidden lg:rounded-xl lg:border lg:border-border/80 lg:bg-card">
               {/* Mobile Enquiry Cards */}
-              <div className="space-y-3 lg:hidden">
+              <div className="space-y-2 lg:hidden">
                 {data.rows.map((row) => {
                   const cleanPhone = row.phone.replace(/[^\d]/g, "");
                   const waNum = cleanPhone.length === 10 ? `91${cleanPhone}` : cleanPhone;
@@ -404,48 +404,37 @@ export function EnquiriesModule({
                           void loadDetail(row.id);
                         }
                       }}
-                      className={`admin-card-interactive rounded-2xl p-4 space-y-2.5 cursor-pointer ${
+                      className={`admin-card-interactive rounded-xl p-3 space-y-1.5 cursor-pointer ${
                         selectedId === row.id ? "!border-primary" : ""
                       }`}
                     >
                       <div className="flex items-center justify-between gap-2">
-                        <div className="flex items-center gap-2 min-w-0">
-                          <span className="font-mono text-xs font-semibold text-primary">
-                            {row.enquiry_code}
-                          </span>
-                          <span className="text-xs text-muted-foreground">
-                            {formatDateIN(row.created_at)}
-                          </span>
-                        </div>
-                        <div className="flex shrink-0 items-center gap-1.5">
+                        <span className="font-mono text-xs font-semibold text-primary truncate">
+                          {row.enquiry_code}
+                        </span>
+                        <div className="flex shrink-0 items-center gap-1">
                           <StatusBadge status={row.status} />
-                          <ChevronRight className="h-4 w-4 text-muted-foreground" />
+                          <ChevronRight className="h-3.5 w-3.5 text-muted-foreground" />
                         </div>
                       </div>
 
-                      <div>
-                        <p className="text-[15px] font-semibold text-foreground">
-                          {row.company_name || row.full_name}
-                        </p>
-                        <p className="mt-0.5 text-[13px] text-foreground/90">
-                          {row.product_name} · {row.quantity.toLocaleString("en-IN")} {row.unit}
-                          {row.packaging_preference ? ` · ${row.packaging_preference}` : ""}
-                        </p>
-                        <p className="mt-0.5 truncate text-xs text-muted-foreground">
-                          {row.full_name} · {row.delivery_location}
-                        </p>
-                      </div>
+                      <p className="text-sm font-semibold text-foreground truncate">
+                        {row.company_name || row.full_name}
+                      </p>
+                      <p className="text-xs text-muted-foreground truncate">
+                        {row.product_name} · {row.quantity.toLocaleString("en-IN")} {row.unit}
+                      </p>
 
                       <div
                         onClick={(e) => e.stopPropagation()}
                         onKeyDown={(e) => e.stopPropagation()}
-                        className="flex flex-wrap items-center gap-2 border-t border-border/70 pt-3"
+                        className="flex flex-wrap items-center gap-1.5 border-t border-border/60 pt-2"
                       >
                         <a
                           href={`tel:${row.phone.replace(/[^+\d]/g, "")}`}
-                          className={adminBtnCompact}
+                          className="inline-flex h-8 items-center gap-1 rounded-lg border border-white/[0.1] bg-white/[0.04] px-2.5 text-xs font-medium text-foreground hover:bg-white/[0.08]"
                         >
-                          <Phone className="h-3.5 w-3.5" /> Call
+                          <Phone className="h-3 w-3" /> Call
                         </a>
                         <a
                           href={`https://wa.me/${waNum}?text=${encodeURIComponent(
@@ -453,7 +442,7 @@ export function EnquiriesModule({
                           )}`}
                           target="_blank"
                           rel="noopener noreferrer"
-                          className={adminBtnCompact}
+                          className="inline-flex h-8 items-center gap-1 rounded-lg border border-white/[0.1] bg-white/[0.04] px-2.5 text-xs font-medium text-foreground hover:bg-white/[0.08]"
                         >
                           WhatsApp
                         </a>
@@ -462,7 +451,7 @@ export function EnquiriesModule({
                             type="button"
                             disabled={busy}
                             onClick={() => void handleConvert(row, true)}
-                            className={`${adminBtnPrimary} ml-auto`}
+                            className="ml-auto inline-flex h-8 items-center justify-center rounded-lg bg-primary px-3 text-xs font-semibold text-primary-foreground transition hover:brightness-105 disabled:opacity-50 cursor-pointer"
                           >
                             Quote
                           </button>
@@ -475,59 +464,42 @@ export function EnquiriesModule({
 
               {/* Desktop Table */}
               <div className="hidden lg:block overflow-x-auto">
-                <table className="w-full text-left text-sm">
-                  <thead className="border-b border-border bg-secondary/40 text-xs uppercase tracking-wider text-muted-foreground">
+                <table className="w-full text-left text-xs">
+                  <thead className="border-b border-border/80 bg-secondary/35 text-[11px] uppercase tracking-wider text-muted-foreground">
                     <tr>
-                      <th className="px-4 py-3">ID &amp; Date</th>
-                      <th className="px-4 py-3">Company &amp; Contact</th>
-                      <th className="px-4 py-3">Requirement</th>
-                      <th className="px-4 py-3">Status &amp; Owner</th>
-                      <th className="px-4 py-3 text-right">Action</th>
+                      <th className="px-3 py-2.5">Enquiry ID</th>
+                      <th className="px-3 py-2.5">Customer</th>
+                      <th className="px-3 py-2.5">Product &amp; Qty</th>
+                      <th className="px-3 py-2.5">Status</th>
+                      <th className="px-3 py-2.5 text-right">Action</th>
                     </tr>
                   </thead>
-                  <tbody className="divide-y divide-border">
+                  <tbody className="divide-y divide-border/70">
                     {data.rows.map((row) => (
                       <tr
                         key={row.id}
                         className={`transition hover:bg-secondary/30 ${
-                          selectedId === row.id ? "bg-accent/50" : ""
+                          selectedId === row.id ? "bg-accent/40" : ""
                         }`}
                       >
-                        <td className="px-4 py-3.5 align-top whitespace-nowrap">
-                          <p className="font-mono text-xs font-semibold text-primary">
-                            {row.enquiry_code}
-                          </p>
-                          <p className="mt-0.5 text-xs text-muted-foreground">
-                            {formatDateIN(row.created_at)}
-                          </p>
+                        <td className="px-3 py-2.5 align-middle whitespace-nowrap font-mono font-semibold text-primary">
+                          {row.enquiry_code}
                         </td>
-                        <td className="px-4 py-3.5 align-top">
-                          <p className="font-semibold text-foreground">
-                            {row.company_name || row.full_name}
-                          </p>
-                          <p className="text-xs text-muted-foreground">
-                            {row.full_name} · {row.phone}
-                          </p>
-                          <p className="text-xs text-muted-foreground">{row.delivery_location}</p>
+                        <td className="px-3 py-2.5 align-middle font-medium text-foreground">
+                          {row.company_name || row.full_name}
                         </td>
-                        <td className="px-4 py-3.5 align-top">
-                          <p className="font-medium text-foreground">{row.product_name}</p>
-                          <p className="text-xs text-muted-foreground">
-                            {row.quantity.toLocaleString("en-IN")} {row.unit}
-                            {row.packaging_preference ? ` · ${row.packaging_preference}` : ""}
-                          </p>
+                        <td className="px-3 py-2.5 align-middle text-muted-foreground">
+                          <span className="text-foreground">{row.product_name}</span> ·{" "}
+                          {row.quantity.toLocaleString("en-IN")} {row.unit}
                         </td>
-                        <td className="px-4 py-3.5 align-top space-y-1.5">
+                        <td className="px-3 py-2.5 align-middle">
                           <StatusBadge status={row.status} />
-                          <p className="text-xs text-muted-foreground">
-                            {row.assigned_name ?? "Unassigned"}
-                          </p>
                         </td>
-                        <td className="px-4 py-3.5 align-top text-right whitespace-nowrap">
+                        <td className="px-3 py-2.5 align-middle text-right whitespace-nowrap">
                           <button
                             type="button"
                             onClick={() => void loadDetail(row.id)}
-                            className={adminBtnSecondary}
+                            className="inline-flex h-7 items-center rounded-lg border border-white/[0.1] bg-white/[0.04] px-2.5 text-xs font-medium text-foreground hover:border-primary/40 hover:text-primary cursor-pointer"
                           >
                             Open
                           </button>

@@ -130,18 +130,24 @@ function nextStepHintForOrder(o: OrderRow): string | null {
 
 const PROGRESS_STEPS: { key: string; label: string }[] = [
   { key: "received", label: "Received" },
-  { key: "quoted", label: "Quoted" },
   { key: "confirmed", label: "Confirmed" },
-  { key: "dispatched", label: "On Way" },
+  { key: "processing", label: "Processing" },
+  { key: "dispatched", label: "Dispatched" },
   { key: "delivered", label: "Delivered" },
 ];
 
 function orderStepIndex(status: OrderStatus): number {
-  if (status === "Request Received" || status === "Under Review" || status === "Price Confirmation Pending" || status === "Pending") {
+  if (
+    status === "Request Received" ||
+    status === "Under Review" ||
+    status === "Price Confirmation Pending" ||
+    status === "Awaiting Customer Confirmation" ||
+    status === "Pending"
+  ) {
     return 0;
   }
-  if (status === "Awaiting Customer Confirmation") return 1;
-  if (status === "Confirmed" || status === "Processing" || status === "Ready for Dispatch") return 2;
+  if (status === "Confirmed") return 1;
+  if (status === "Processing" || status === "Ready for Dispatch") return 2;
   if (status === "Dispatched") return 3;
   if (status === "Delivered") return 4;
   return -1;

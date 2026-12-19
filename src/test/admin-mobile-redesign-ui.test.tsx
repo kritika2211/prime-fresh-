@@ -454,14 +454,14 @@ describe("Prime Fresh Admin Panel — Mobile-First Redesign UI", () => {
   it("renders 5-tab mobile nav, immediate attention feed, unified Products+Stock tabs, Order History, and Notifications inbox", async () => {
     render(<AdminPage />);
 
-    // Home dashboard answers all 5 core owner questions immediately
+    // Home dashboard answers core owner questions immediately
     await waitFor(() => {
-      expect(screen.getByText("Needs Your Attention")).toBeInTheDocument();
+      expect(screen.getByText("Needs Attention")).toBeInTheDocument();
     });
     expect(screen.getByText("New Enquiries")).toBeInTheDocument();
     expect(screen.getByText("Active Orders")).toBeInTheDocument();
     expect(screen.getByText("Available Stock")).toBeInTheDocument();
-    expect(screen.getByText("To Collect")).toBeInTheDocument();
+    expect(screen.getByText("Pending Payments")).toBeInTheDocument();
     expect(screen.getByText("₹12,000")).toBeInTheDocument();
     expect(screen.getAllByText("Marwar Agro Traders").length).toBeGreaterThanOrEqual(1);
     expect(screen.getByText("Bikaner Sweets")).toBeInTheDocument();
