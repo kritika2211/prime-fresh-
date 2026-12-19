@@ -122,7 +122,10 @@ export function getNotificationProviderStatus(): NotificationProviderStatus {
   const resendKey = readEnv("RESEND_API_KEY");
   const smtpWebhookUrl = readEnv("SMTP_WEBHOOK_URL");
   const smtpApiKey = readEnv("SMTP_API_KEY");
-  const emailFrom = readEnv("EMAIL_FROM");
+  const emailFrom = readEnv("EMAIL_FROM")
+    .trim()
+    .replace(/^["'`]+|["'`]+$/g, "")
+    .trim();
   const emailConfigured = Boolean(
     emailFrom && (resendKey || (smtpWebhookUrl && smtpApiKey)),
   );
@@ -273,7 +276,10 @@ async function sendViaChannel(params: {
   const resendKey = readEnv("RESEND_API_KEY");
   const smtpWebhookUrl = readEnv("SMTP_WEBHOOK_URL");
   const smtpApiKey = readEnv("SMTP_API_KEY");
-  const emailFrom = readEnv("EMAIL_FROM");
+  const emailFrom = readEnv("EMAIL_FROM")
+    .trim()
+    .replace(/^["'`]+|["'`]+$/g, "")
+    .trim();
 
   try {
     const endpoint = resendKey ? "https://api.resend.com/emails" : smtpWebhookUrl;
