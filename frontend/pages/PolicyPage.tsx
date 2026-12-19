@@ -66,7 +66,7 @@ const policies = (business: ReturnType<typeof useBusiness>): Record<PolicySlug, 
       {
         heading: "3. Payment Terms",
         body: [
-          "Accepted payment modes (NEFT/RTGS, Bank Transfer, UPI, or agreed commercial terms) and advance/credit payment schedules are specified on each formal quotation and GST Tax Invoice.",
+          "Accepted payment modes (NEFT and RTGS) and advance/credit payment schedules are specified on each formal quotation and GST Tax Invoice.",
         ],
       },
       {

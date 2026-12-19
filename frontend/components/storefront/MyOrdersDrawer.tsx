@@ -1,7 +1,5 @@
 import { useEffect, useState, type FormEvent } from "react";
 import {
-  Bell,
-  CheckCheck,
   CheckCircle2,
   ChevronDown,
   HelpCircle,
@@ -16,7 +14,6 @@ import {
   Send,
   Trash2,
   Truck,
-  User,
   X,
   XCircle,
 } from "lucide-react";
@@ -28,10 +25,8 @@ import {
   customerSignOutFn,
   deleteMyAddressFn,
   fetchMyAddressesFn,
-  fetchMyNotificationsFn,
   fetchMyOrdersFn,
   getGuestTrackedOrdersFn,
-  markMyNotificationsReadFn,
   requestBuyerAuthOtpFn,
   requestLinkGuestOrdersOtpFn,
   respondGuestOrderQuotationFn,
@@ -51,12 +46,10 @@ import {
   formatDateIN,
   formatINR,
   type CustomerAddressRecord,
-  type CustomerNotificationRecord,
 } from "@backend/models/types";
 import { INDIAN_STATES } from "@backend/models/pricing";
 import { formatQty } from "@frontend/services/cart";
 import { OrderProgressTracker } from "./OrderProgressTracker";
-import { CompactNotificationList, dedupeNotifications } from "./NotificationBell";
 
 const btnGold =
   "inline-flex items-center justify-center gap-2 rounded-lg bg-gold px-4 py-2 text-xs sm:text-sm font-medium text-primary-foreground shadow-gold transition hover:brightness-110 disabled:cursor-not-allowed disabled:opacity-60 cursor-pointer";
@@ -128,7 +121,7 @@ const REORDERABLE_ORDER_STATUSES = new Set<string>([
   "Cancelled",
 ]);
 
-type BuyerTab = "orders" | "account" | "notifications" | "support";
+type OrdersSectionTab = "orders" | "support";
 
 function getInitials(name: string): string {
   const parts = name.trim().split(/\s+/).filter(Boolean);
@@ -139,6 +132,7 @@ function getInitials(name: string): string {
 
 export function MyOrdersDrawer({
   open,
+  mode = "orders",
   onClose,
   customer,
   onAuthChange,
@@ -148,6 +142,7 @@ export function MyOrdersDrawer({
   supportContact,
 }: {
   open: boolean;
+  mode?: "orders" | "account" | undefined;
   onClose: () => void;
   customer: CustomerPrincipal | null;
   onAuthChange: (nextCustomer: CustomerPrincipal | null) => void;
@@ -164,10 +159,10 @@ export function MyOrdersDrawer({
 }) {
   const [authMode, setAuthMode] = useState<"signin" | "signup">("signin");
   const [authOtpStage, setAuthOtpStage] = useState<"input" | "verify">("input");
+  const [accountInfoOpen, setAccountInfoOpen] = useState(false);
   const [editingAccount, setEditingAccount] = useState(false);
   const [linkSectionOpen, setLinkSectionOpen] = useState(false);
-  const [notifications, setNotifications] = useState<CustomerNotificationRecord[]>([]);
-  const [unreadNotifCount, setUnreadNotifCount] = useState(0);
+  const [confirmLogoutOpen, setConfirmLogoutOpen] = useState(false);
   const [authEmail, setAuthEmail] = useState("");
   const [authOtpCode, setAuthOtpCode] = useState("");
   const [signUpDetails, setSignUpDetails] = useState({
@@ -181,7 +176,7 @@ export function MyOrdersDrawer({
     deliveredViaProvider: boolean;
     devPreviewOtp?: string | undefined;
   } | null>(null);
-  const [activeTab, setActiveTab] = useState<BuyerTab>("orders");
+  const [activeTab, setActiveTab] = useState<OrdersSectionTab>("orders");
   const [orders, setOrders] = useState<CustomerOrderRecord[]>([]);
   const [guestOrders, setGuestOrders] = useState<TrackedOrderRecord[]>([]);
   const [guestContactLabel, setGuestContactLabel] = useState("");
@@ -241,10 +236,9 @@ export function MyOrdersDrawer({
   async function loadDashboardData() {
     setLoadingOrders(true);
     setError("");
-    const [ordRes, addrRes, notifRes] = await Promise.all([
+    const [ordRes, addrRes] = await Promise.all([
       fetchMyOrdersFn(),
       fetchMyAddressesFn(),
-      fetchMyNotificationsFn().catch(() => null),
     ]);
     if (ordRes.ok) {
       setOrders(ordRes.data);
@@ -254,45 +248,7 @@ export function MyOrdersDrawer({
     if (addrRes.ok) {
       setAddresses(addrRes.data);
     }
-    if (notifRes && notifRes.ok) {
-      const deduped = dedupeNotifications(notifRes.data.notifications);
-      setNotifications(deduped);
-      setUnreadNotifCount(deduped.filter((n) => !n.isRead).length);
-    }
     setLoadingOrders(false);
-  }
-
-  async function handleMarkAllNotificationsRead() {
-    if (unreadNotifCount === 0) return;
-    const res = await markMyNotificationsReadFn({ data: {} });
-    if (res.ok) {
-      const nowIso = new Date().toISOString();
-      setNotifications((prev) =>
-        prev.map((n) => (n.isRead ? n : { ...n, isRead: true, readAt: nowIso })),
-      );
-      setUnreadNotifCount(0);
-      onNotificationsChanged?.();
-    }
-  }
-
-  function handleSelectNotification(item: CustomerNotificationRecord) {
-    if (!item.isRead) {
-      const nowIso = new Date().toISOString();
-      setNotifications((prev) =>
-        prev.map((n) => (n.id === item.id ? { ...n, isRead: true, readAt: nowIso } : n)),
-      );
-      setUnreadNotifCount((c) => Math.max(0, c - 1));
-      void markMyNotificationsReadFn({ data: { notificationId: item.id } });
-      onNotificationsChanged?.();
-    }
-    setActiveTab("orders");
-    const targetOrderNum = item.orderNumber;
-    if (targetOrderNum) {
-      const matched = orders.find(
-        (o) => o.orderNumber.toLowerCase() === targetOrderNum.toLowerCase(),
-      );
-      if (matched) setExpandedOrderId(matched.id);
-    }
   }
 
   async function loadGuestOrders() {
@@ -462,6 +418,8 @@ export function MyOrdersDrawer({
     setBusy(true);
     await customerSignOutFn();
     setBusy(false);
+    setConfirmLogoutOpen(false);
+    setEditingAccount(false);
     setOrders([]);
     setAddresses([]);
     setAuthOtpStage("input");
@@ -754,14 +712,16 @@ export function MyOrdersDrawer({
         <div className="flex items-center justify-between border-b border-border px-4 sm:px-5 py-3">
           <div className="min-w-0">
             <p className="text-[11px] font-medium uppercase tracking-wider text-muted-foreground/80">
-              {customer
-                ? "Buyer Dashboard"
-                : guestVerified
-                  ? "Guest Orders"
-                  : "Orders & Account"}
+              {mode === "account"
+                ? "Buyer Account"
+                : customer
+                  ? "Orders & Support"
+                  : guestVerified
+                    ? "Guest Orders"
+                    : "Orders & Account"}
             </p>
             <h2 id="my-orders-title" className="font-display text-xl sm:text-2xl leading-tight">
-              My Orders
+              {mode === "account" ? "My Account" : "My Orders"}
             </h2>
           </div>
           <button
@@ -1373,96 +1333,46 @@ export function MyOrdersDrawer({
             </div>
           ) : (
             <div className="space-y-3.5">
-              {/* 5-Item Compact Buyer Dashboard Navigation */}
-              <nav
-                aria-label="Buyer dashboard navigation"
-                className="flex flex-wrap items-center gap-1 rounded-xl border border-border bg-background p-1 text-xs font-medium"
-              >
-                <button
-                  type="button"
-                  onClick={() => {
-                    setActiveTab("orders");
-                    setError("");
-                    setNotice("");
-                  }}
-                  className={`inline-flex flex-1 min-w-[92px] items-center justify-center gap-1.5 rounded-lg px-2 py-2 transition cursor-pointer ${
-                    activeTab === "orders"
-                      ? "bg-primary text-primary-foreground"
-                      : "text-muted-foreground hover:text-foreground"
-                  }`}
+              {/* My Orders mode: ONLY two main sections (My Orders + Help & Support) */}
+              {mode === "orders" && (
+                <nav
+                  aria-label="My Orders navigation"
+                  className="grid grid-cols-2 gap-1 rounded-xl border border-border bg-background p-1 text-xs font-medium"
                 >
-                  <Package className="h-3.5 w-3.5 shrink-0" />
-                  <span className="truncate">My Orders</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setActiveTab("account");
-                    setError("");
-                    setNotice("");
-                  }}
-                  className={`inline-flex flex-1 min-w-[92px] items-center justify-center gap-1.5 rounded-lg px-2 py-2 transition cursor-pointer ${
-                    activeTab === "account"
-                      ? "bg-primary text-primary-foreground"
-                      : "text-muted-foreground hover:text-foreground"
-                  }`}
-                >
-                  <User className="h-3.5 w-3.5 shrink-0" />
-                  <span className="truncate">My Account</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setActiveTab("notifications");
-                    setError("");
-                    setNotice("");
-                  }}
-                  className={`inline-flex flex-1 min-w-[96px] items-center justify-center gap-1.5 rounded-lg px-2 py-2 transition cursor-pointer ${
-                    activeTab === "notifications"
-                      ? "bg-primary text-primary-foreground"
-                      : "text-muted-foreground hover:text-foreground"
-                  }`}
-                >
-                  <Bell className="h-3.5 w-3.5 shrink-0" />
-                  <span className="truncate">Notifications</span>
-                  {unreadNotifCount > 0 && (
-                    <span
-                      className={`inline-flex min-w-[16px] items-center justify-center rounded-full px-1 text-[10px] font-semibold tabular-nums ${
-                        activeTab === "notifications"
-                          ? "bg-primary-foreground/20 text-primary-foreground"
-                          : "bg-gold text-primary-foreground"
-                      }`}
-                    >
-                      {unreadNotifCount > 99 ? "99+" : unreadNotifCount}
-                    </span>
-                  )}
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setActiveTab("support");
-                    setError("");
-                    setNotice("");
-                  }}
-                  className={`inline-flex flex-1 min-w-[96px] items-center justify-center gap-1.5 rounded-lg px-2 py-2 transition cursor-pointer ${
-                    activeTab === "support"
-                      ? "bg-primary text-primary-foreground"
-                      : "text-muted-foreground hover:text-foreground"
-                  }`}
-                >
-                  <HelpCircle className="h-3.5 w-3.5 shrink-0" />
-                  <span className="truncate">Help &amp; Support</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={handleSignOut}
-                  disabled={busy}
-                  className="inline-flex items-center justify-center gap-1 rounded-lg px-2.5 py-2 text-muted-foreground transition hover:bg-destructive/10 hover:text-destructive disabled:opacity-50 cursor-pointer"
-                >
-                  <LogOut className="h-3.5 w-3.5 shrink-0" />
-                  <span>Log Out</span>
-                </button>
-              </nav>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setActiveTab("orders");
+                      setError("");
+                      setNotice("");
+                    }}
+                    className={`inline-flex items-center justify-center gap-1.5 rounded-lg px-2 py-2 transition cursor-pointer ${
+                      activeTab === "orders"
+                        ? "bg-primary text-primary-foreground"
+                        : "text-muted-foreground hover:text-foreground"
+                    }`}
+                  >
+                    <Package className="h-3.5 w-3.5 shrink-0" />
+                    <span className="truncate">My Orders</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setActiveTab("support");
+                      setError("");
+                      setNotice("");
+                    }}
+                    className={`inline-flex items-center justify-center gap-1.5 rounded-lg px-2 py-2 transition cursor-pointer ${
+                      activeTab === "support"
+                        ? "bg-primary text-primary-foreground"
+                        : "text-muted-foreground hover:text-foreground"
+                    }`}
+                  >
+                    <HelpCircle className="h-3.5 w-3.5 shrink-0" />
+                    <span className="truncate">Help &amp; Support</span>
+                  </button>
+                </nav>
+              )}
 
               {error && (
                 <p
@@ -1482,8 +1392,8 @@ export function MyOrdersDrawer({
                 </p>
               )}
 
-              {/* TAB 1: ORDERS & QUOTATION APPROVALS */}
-              {activeTab === "orders" && (
+              {/* SECTION 1 (MY ORDERS MODE): ORDERS & QUOTATION APPROVALS */}
+              {mode === "orders" && activeTab === "orders" && (
                 <div className="space-y-3">
                   <h3 className="text-sm font-semibold text-foreground">Your Orders</h3>
                   {loadingOrders ? (
@@ -1987,8 +1897,8 @@ export function MyOrdersDrawer({
                 </div>
               )}
 
-              {/* TAB 2: UNIFIED MY ACCOUNT (PROFILE + DELIVERY ADDRESSES + LINK GUEST ORDERS) */}
-              {activeTab === "account" && (
+              {/* ACCOUNT MODE (opened from upper-left Account icon): UNIFIED MY ACCOUNT + LOGOUT */}
+              {mode === "account" && (
                 <div className="space-y-3">
                   {/* Account Header */}
                   <div className="flex items-center justify-between gap-3 rounded-xl border border-border bg-background/60 p-3.5">
@@ -2020,6 +1930,39 @@ export function MyOrdersDrawer({
                     >
                       <Pencil className="h-3.5 w-3.5" />
                     </button>
+                  </div>
+
+                  {/* Collapsible Account Information */}
+                  <div className="rounded-xl border border-border bg-background/50">
+                    <button
+                      type="button"
+                      aria-expanded={accountInfoOpen}
+                      onClick={() => setAccountInfoOpen((v) => !v)}
+                      className="flex w-full items-center justify-between gap-2 px-3.5 py-2.5 text-left text-xs cursor-pointer"
+                    >
+                      <span className="font-medium text-foreground">Account Information</span>
+                      <ChevronDown
+                        className={`h-3.5 w-3.5 shrink-0 text-muted-foreground transition-transform ${
+                          accountInfoOpen ? "rotate-180" : ""
+                        }`}
+                      />
+                    </button>
+                    {accountInfoOpen && (
+                      <div className="border-t border-border/70 px-3.5 py-2.5 text-xs space-y-1">
+                        <p className="text-muted-foreground">
+                          <span className="font-medium text-foreground">Buyer:</span>{" "}
+                          {customer.contactPerson} ({customer.businessName})
+                        </p>
+                        <p className="text-muted-foreground break-all">
+                          <span className="font-medium text-foreground">Email:</span>{" "}
+                          {customer.email}
+                        </p>
+                        <p className="text-muted-foreground">
+                          <span className="font-medium text-foreground">Mobile:</span>{" "}
+                          {customer.phone || "Not provided"}
+                        </p>
+                      </div>
+                    )}
                   </div>
 
                   {!editingAccount ? (
@@ -2490,42 +2433,55 @@ export function MyOrdersDrawer({
                       </div>
                     </div>
                   )}
-                </div>
-              )}
 
-              {/* TAB 3: COMPACT NOTIFICATIONS */}
-              {activeTab === "notifications" && (
-                <div className="rounded-xl border border-border bg-background/60 overflow-hidden">
-                  <div className="flex items-center justify-between border-b border-border px-3.5 py-2.5">
-                    <h3 className="text-xs font-semibold text-foreground">
-                      Notifications{unreadNotifCount > 0 ? ` (${unreadNotifCount})` : ""}
-                    </h3>
-                    {unreadNotifCount > 0 && (
+                  {/* Logout at Bottom of Account Section with Confirmation Dialog */}
+                  <div className="border-t border-border/70 pt-3">
+                    {!confirmLogoutOpen ? (
                       <button
                         type="button"
-                        onClick={() => void handleMarkAllNotificationsRead()}
-                        className="inline-flex items-center gap-1 text-[11px] font-medium text-primary hover:underline cursor-pointer"
+                        disabled={busy}
+                        onClick={() => setConfirmLogoutOpen(true)}
+                        className="inline-flex w-full items-center justify-center gap-1.5 rounded-lg border border-rose-500/40 px-3 py-2 text-xs font-medium text-rose-300 transition hover:bg-rose-500/10 disabled:opacity-50 cursor-pointer"
                       >
-                        <CheckCheck className="h-3.5 w-3.5" />
-                        Mark all read
+                        <LogOut className="h-3.5 w-3.5" />
+                        Log Out
                       </button>
+                    ) : (
+                      <div
+                        role="alertdialog"
+                        aria-modal="false"
+                        aria-labelledby="logout-confirm-title"
+                        className="rounded-xl border border-rose-500/40 bg-rose-500/10 p-3.5 space-y-2.5 text-xs"
+                      >
+                        <p id="logout-confirm-title" className="font-semibold text-foreground">
+                          Do you want to log out?
+                        </p>
+                        <div className="flex gap-2">
+                          <button
+                            type="button"
+                            disabled={busy}
+                            onClick={() => void handleSignOut()}
+                            className="flex-1 rounded-lg bg-rose-600 px-3 py-2 text-xs font-medium text-white hover:bg-rose-500 disabled:opacity-50 cursor-pointer"
+                          >
+                            {busy ? "Logging out…" : "Yes"}
+                          </button>
+                          <button
+                            type="button"
+                            disabled={busy}
+                            onClick={() => setConfirmLogoutOpen(false)}
+                            className={`${btnGhost} flex-1`}
+                          >
+                            No
+                          </button>
+                        </div>
+                      </div>
                     )}
                   </div>
-                  {notifications.length === 0 ? (
-                    <p className="px-4 py-8 text-center text-xs text-muted-foreground">
-                      No notifications yet.
-                    </p>
-                  ) : (
-                    <CompactNotificationList
-                      items={notifications}
-                      onSelect={handleSelectNotification}
-                    />
-                  )}
                 </div>
               )}
 
-              {/* TAB 4: HELP & SUPPORT */}
-              {activeTab === "support" && (
+              {/* SECTION 2 (MY ORDERS MODE): HELP & SUPPORT */}
+              {mode === "orders" && activeTab === "support" && (
                 <div className="rounded-xl border border-border bg-background/60 p-4 space-y-3 text-xs">
                   <h3 className="text-sm font-semibold text-foreground">Help &amp; Support</h3>
                   <p className="text-muted-foreground">

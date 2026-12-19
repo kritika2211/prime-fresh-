@@ -1526,29 +1526,24 @@ export function TrackOrderPage() {
                           </p>
                           <p className="text-muted-foreground leading-relaxed">
                             Payments are settled via{" "}
-                            <strong className="text-foreground">NEFT / RTGS / Bank Transfer / UPI</strong>{" "}
-                            as per your confirmed quotation or proforma invoice. No online payment is
-                            charged before quotation approval.
+                            <strong className="text-foreground">NEFT or RTGS</strong> as per your
+                            confirmed quotation or proforma invoice.
                           </p>
-                          {paymentGuide &&
-                          (paymentGuide.bankAccountNumber || paymentGuide.upiId) ? (
+                          {paymentGuide && paymentGuide.bankAccountNumber ? (
                             <div className="rounded-lg border border-border/80 bg-card px-2.5 py-2 text-[11px] text-foreground space-y-0.5">
                               {paymentGuide.bankAccountName && (
                                 <p>A/c Name: {paymentGuide.bankAccountName}</p>
                               )}
                               {paymentGuide.bankName && <p>Bank: {paymentGuide.bankName}</p>}
-                              {paymentGuide.bankAccountNumber && (
-                                <p className="font-mono">
-                                  A/c No.: {paymentGuide.bankAccountNumber}
-                                  {paymentGuide.bankIfsc ? ` · IFSC: ${paymentGuide.bankIfsc}` : ""}
-                                </p>
-                              )}
-                              {paymentGuide.upiId && <p>UPI ID: {paymentGuide.upiId}</p>}
+                              <p className="font-mono">
+                                A/c No.: {paymentGuide.bankAccountNumber}
+                                {paymentGuide.bankIfsc ? ` · IFSC: ${paymentGuide.bankIfsc}` : ""}
+                              </p>
                             </div>
                           ) : (
                             <p className="text-[11px] text-muted-foreground">
-                              Bank/UPI settlement details are confirmed on your issued quotation and
-                              proforma invoice.
+                              NEFT / RTGS bank settlement details are confirmed on your issued
+                              quotation and proforma invoice.
                             </p>
                           )}
                         </div>

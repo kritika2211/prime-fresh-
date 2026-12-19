@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { ClipboardList, MessageCircle, ShoppingBag } from "lucide-react";
+import { ClipboardList, MessageCircle, ShoppingBag, User } from "lucide-react";
 import { useBusiness } from "@frontend/services/business-context";
 import { validateEnquiry } from "@frontend/services/workflow";
 import { submitPublicRfq } from "@backend/routes/public.routes";
@@ -372,6 +372,7 @@ export function HomePage({
   const [basketOpen, setBasketOpen] = useState(false);
   const [basketInitialStep, setBasketInitialStep] = useState<"basket" | "checkout">("basket");
   const [ordersOpen, setOrdersOpen] = useState(false);
+  const [drawerMode, setDrawerMode] = useState<"orders" | "account">("orders");
   const [focusedOrderRef, setFocusedOrderRef] = useState<string | null>(null);
   const [notifRefreshKey, setNotifRefreshKey] = useState(0);
   const [cartItems, setCartItems] = useState<CartItem[]>([]);
@@ -520,9 +521,30 @@ export function HomePage({
       </a>
       <header className="fixed inset-x-0 top-0 z-50 bg-background/70 backdrop-blur-md">
         <div className="storefront-header-inner">
-          <a href="#" aria-label={business.tradeName + " home"} className="shrink-0">
-            <img src="/images/emblem.png" alt="" className="size-10" />
-          </a>
+          <div className="flex shrink-0 items-center gap-2">
+            <button
+              type="button"
+              onClick={() => {
+                setFocusedOrderRef(null);
+                setDrawerMode("account");
+                setOrdersOpen(true);
+              }}
+              aria-label="Account"
+              title="Account"
+              className="inline-flex h-9 w-9 items-center justify-center rounded-full border border-border bg-background/80 text-xs font-semibold text-primary transition hover:border-primary hover:bg-primary/10 cursor-pointer"
+            >
+              {customer ? (
+                <span>
+                  {(customer.contactPerson || customer.businessName).trim().slice(0, 1).toUpperCase()}
+                </span>
+              ) : (
+                <User className="h-4 w-4" />
+              )}
+            </button>
+            <a href="#" aria-label={business.tradeName + " home"} className="shrink-0">
+              <img src="/images/emblem.png" alt="" className="size-10" />
+            </a>
+          </div>
           <nav aria-label="Main navigation" className="storefront-navigation text-muted-foreground">
             {NAV.filter(([, href]) => href !== "#catalog").map(([label, href]) => (
               <a
@@ -550,6 +572,7 @@ export function HomePage({
               type="button"
               onClick={() => {
                 setFocusedOrderRef(null);
+                setDrawerMode("orders");
                 setOrdersOpen(true);
               }}
               aria-label="My Orders"
@@ -1477,12 +1500,14 @@ export function HomePage({
         }}
         onOpenMyOrders={() => {
           setFocusedOrderRef(null);
+          setDrawerMode("orders");
           setOrdersOpen(true);
         }}
       />
 
       <MyOrdersDrawer
         open={ordersOpen}
+        mode={drawerMode}
         onClose={() => {
           setOrdersOpen(false);
           setFocusedOrderRef(null);

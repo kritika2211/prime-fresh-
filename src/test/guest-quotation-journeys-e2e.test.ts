@@ -163,7 +163,7 @@ describe("Prime Fresh Complete B2B Journeys A–E (Guest Checkout, OTP Tracking,
         { orderNumber: guestOrder1.orderNumber, phone: "9829055511", otp: "000000" },
         { setSessionCookie: false },
       ),
-    ).rejects.toThrow(/invalid verification code/i);
+    ).rejects.toThrow(/incorrect otp/i);
 
     // Valid OTP unlocks guest tracking session
     const verifiedTrack = await verifyGuestOrderOtp(

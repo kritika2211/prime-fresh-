@@ -1771,7 +1771,7 @@ export async function consumeOtpChallenge(params: {
           .from("guest_otp_challenges")
           .update({ attempts: row.attempts + 1 })
           .eq("id", row.id);
-        throw new Error("Invalid verification code. Please check the 6-digit OTP and try again.");
+        throw new Error("Incorrect OTP. Please try again or resend OTP.");
       }
       const { data: updatedRow, error: updErr } = await sb
         .from("guest_otp_challenges")
@@ -1810,7 +1810,7 @@ export async function consumeOtpChallenge(params: {
       if (!safeEqualHex(row.otp_hash, expectedHash)) {
         row.attempts += 1;
         await writeSbOtpFallback(rows);
-        throw new Error("Invalid verification code. Please check the 6-digit OTP and try again.");
+        throw new Error("Incorrect OTP. Please try again or resend OTP.");
       }
       row.verified_at = nowIso;
       await writeSbOtpFallback(rows);
@@ -1846,7 +1846,7 @@ export async function consumeOtpChallenge(params: {
     }
     if (!safeEqualHex(row.otp_hash, expectedHash)) {
       await db.run("UPDATE guest_otp_challenges SET attempts = attempts + 1 WHERE id = ?", [row.id]);
-      throw new Error("Invalid verification code. Please check the 6-digit OTP and try again.");
+      throw new Error("Incorrect OTP. Please try again or resend OTP.");
     }
     const upd = await db.run(
       "UPDATE guest_otp_challenges SET verified_at = ? WHERE id = ? AND verified_at IS NULL",

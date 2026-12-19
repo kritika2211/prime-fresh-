@@ -111,6 +111,7 @@ export function OrderBasketDrawer({
 }) {
   const [step, setStep] = useState<"basket" | "checkout" | "success">(initialStep);
   const [locationOpen, setLocationOpen] = useState(false);
+  const [paymentMethod, setPaymentMethod] = useState<"NEFT" | "RTGS">("NEFT");
   const [businessName, setBusinessName] = useState("");
   const [contactPerson, setContactPerson] = useState("");
   const [phone, setPhone] = useState("");
@@ -396,7 +397,12 @@ export function OrderBasketDrawer({
           deliveryState: deliveryState.trim(),
           deliveryPincode: deliveryPincode.trim(),
           specialInstructions: specialInstructions.trim(),
-          notes: specialInstructions.trim(),
+          notes: [
+            `Payment Method: ${paymentMethod}`,
+            specialInstructions.trim(),
+          ]
+            .filter(Boolean)
+            .join(" | "),
           items: toBulkOrderPayloadItems(items),
           createAccountPassword: !customer && createAccount ? password : "",
           websiteHoneypot: "",
@@ -1303,12 +1309,30 @@ export function OrderBasketDrawer({
               </div>
 
               <div className="rounded-xl border border-border bg-background/40 p-3.5 space-y-2.5 text-xs">
-                <p className="text-muted-foreground leading-relaxed">
-                  <strong className="text-foreground">Payment Methods:</strong> No online payment
-                  is charged now. After quotation approval, settle via{" "}
-                  <strong className="text-foreground">NEFT / RTGS / Bank Transfer / UPI</strong> as
-                  per your confirmed proforma invoice.
-                </p>
+                <div className="space-y-1.5">
+                  <p className="font-medium text-foreground">Payment Method</p>
+                  <div className="grid grid-cols-2 gap-2" role="radiogroup" aria-label="Payment method">
+                    {(["NEFT", "RTGS"] as const).map((method) => (
+                      <button
+                        key={method}
+                        type="button"
+                        role="radio"
+                        aria-checked={paymentMethod === method}
+                        onClick={() => setPaymentMethod(method)}
+                        className={`rounded-lg border px-3 py-2 text-xs font-semibold transition cursor-pointer ${
+                          paymentMethod === method
+                            ? "border-primary bg-primary/15 text-primary"
+                            : "border-border bg-background text-muted-foreground hover:text-foreground"
+                        }`}
+                      >
+                        {method}
+                      </button>
+                    ))}
+                  </div>
+                  <p className="text-[11px] text-muted-foreground/80">
+                    Settled via NEFT or RTGS after quotation approval.
+                  </p>
+                </div>
                 <label className="flex items-start gap-2.5 text-muted-foreground cursor-pointer">
                   <input
                     type="checkbox"
