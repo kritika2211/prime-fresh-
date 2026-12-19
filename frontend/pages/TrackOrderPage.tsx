@@ -35,6 +35,7 @@ import {
   verifyBuyerSignUpOtpFn,
   verifyGuestOrderOtpFn,
 } from "@backend/routes/customer.routes";
+import { OrderProgressTracker } from "@frontend/components/storefront/OrderProgressTracker";
 
 const STATUS_BADGE: Record<string, string> = {
   "Request Received": "border-primary/40 bg-primary/10 text-primary",
@@ -486,15 +487,16 @@ export function TrackOrderPage() {
         </div>
       </header>
 
-      <main className="mx-auto max-w-5xl px-4 sm:px-6 py-8 sm:py-12 overflow-x-hidden">
+      <main className="mx-auto max-w-5xl px-4 sm:px-6 py-5 sm:py-10 overflow-x-hidden">
         <div className="max-w-2xl">
-          <p className="eyebrow">Order Tracking &amp; Quotation Approval</p>
-          <h1 className="mt-3 font-display text-3xl sm:text-5xl leading-tight">
+          <p className="text-[11px] font-medium uppercase tracking-wider text-muted-foreground/80">
+            Order Tracking &amp; Quotations
+          </p>
+          <h1 className="mt-1.5 font-display text-2xl sm:text-4xl leading-tight">
             Track Your <em className="text-gold">Bulk Order.</em>
           </h1>
-          <p className="mt-3 text-sm text-muted-foreground leading-relaxed">
-            Verify your order email address with a one-time Email OTP to check live order status,
-            review formal quotations, approve revised rates, and follow dispatch updates.
+          <p className="mt-1.5 text-xs text-muted-foreground/80 leading-snug">
+            Verify with Email OTP to view order status, quotations, and dispatch updates.
           </p>
         </div>
 
@@ -1030,7 +1032,11 @@ export function TrackOrderPage() {
                             {ord.status}
                           </span>
                         </div>
-                        <p className="mt-1 text-xs text-muted-foreground">
+                        <p className="mt-1.5 text-sm font-medium text-foreground truncate">
+                          {ord.items[0]?.productName ?? "Order items"}
+                          {ord.items.length > 1 ? ` + ${ord.items.length - 1} more` : ""}
+                        </p>
+                        <p className="mt-0.5 text-xs text-muted-foreground">
                           {formatDateIN(ord.createdAt)} · {ord.items.length} item
                           {ord.items.length === 1 ? "" : "s"}
                         </p>
@@ -1054,7 +1060,8 @@ export function TrackOrderPage() {
                 {/* Selected Order Full Detail */}
                 {selectedOrder && (
                   <div className="space-y-5">
-                    <div className="rounded-2xl border border-border bg-card p-6 space-y-5">
+                    <div className="rounded-2xl border border-border bg-card p-5 sm:p-6 space-y-5">
+                      <OrderProgressTracker status={selectedOrder.status} />
                       <div className="flex flex-wrap items-start justify-between gap-3">
                         <div>
                           <div className="flex flex-wrap items-center gap-2">

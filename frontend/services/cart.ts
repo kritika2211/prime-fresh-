@@ -113,6 +113,54 @@ export const FAMILY_PACK_OPTIONS: Record<ProductFamily, PackOptionDef[]> = {
   ],
 };
 
+export function getProductPackagingChoices(
+  product: { cat: ProductFamily; packaging?: PackagingVariantRow[] | undefined } | null | undefined,
+): { value: string; label: string }[] {
+  if (!product) return [];
+  const activeVariants = (product.packaging ?? []).filter((v) => v.is_active !== 0);
+  const seen = new Set<string>();
+  const choices: { value: string; label: string }[] = [];
+
+  for (const v of activeVariants) {
+    const parsed = parseConfiguredVariant(v, product.cat);
+    const label = v.material ? `${parsed.displayName} (${v.material})` : parsed.displayName;
+    const key = parsed.displayName.toLowerCase();
+    if (!seen.has(key)) {
+      seen.add(key);
+      choices.push({ value: parsed.displayName, label });
+    }
+  }
+
+  // If product has configured variants, only append family bulk-unit options (avoid duplicating pack sizes).
+  // Otherwise, provide the full family-appropriate standard packaging options.
+  const familyOptions =
+    activeVariants.length > 0
+      ? FAMILY_PACK_OPTIONS[product.cat].filter((o) => o.mode === "bulk")
+      : FAMILY_PACK_OPTIONS[product.cat];
+
+  for (const opt of familyOptions) {
+    const cleanLabel = opt.label.replace(/\s*\(specify [^)]+\)/i, "").trim();
+    const key = cleanLabel.toLowerCase();
+    if (!seen.has(key)) {
+      seen.add(key);
+      choices.push({ value: cleanLabel, label: cleanLabel });
+    }
+  }
+
+  return choices;
+}
+
+export function getStandardOptionsForProduct(
+  family: ProductFamily,
+  activeVariantsCount: number,
+): PackOptionDef[] {
+  const all = FAMILY_PACK_OPTIONS[family];
+  if (activeVariantsCount > 0) {
+    return all.filter((o) => o.mode === "bulk");
+  }
+  return all;
+}
+
 export function mapCategoryToFamily(slug: string, name: string): ProductFamily {
   const s = `${slug} ${name}`.toLowerCase();
   if (s.includes("cake")) return "Cakes";

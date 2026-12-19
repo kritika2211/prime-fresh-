@@ -81,10 +81,11 @@ export const publicBulkOrderSchema = z
     phone: z
       .string()
       .trim()
-      .regex(PHONE_REGEX, "Enter a valid mobile or phone number.")
+      .optional()
+      .default("")
       .refine(
-        (v) => /^\d{7,15}$/.test(v.replace(/\D/g, "")),
-        "Phone number must contain 7 to 15 digits.",
+        (v) => v === "" || (PHONE_REGEX.test(v) && /^\d{7,15}$/.test(v.replace(/\D/g, ""))),
+        "Phone number must contain 7 to 15 digits if provided.",
       ),
     email: z
       .string()
@@ -135,6 +136,13 @@ export const publicBulkOrderSchema = z
     websiteHoneypot: z.string().max(200).optional().default(""),
   })
   .superRefine((data, ctx) => {
+    if (!data.email && !data.phone) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ["email"],
+        message: "Enter your email address to receive order updates.",
+      });
+    }
     if (data.createAccountPassword && !data.email) {
       ctx.addIssue({
         code: z.ZodIssueCode.custom,

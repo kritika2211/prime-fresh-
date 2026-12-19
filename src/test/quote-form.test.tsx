@@ -42,7 +42,7 @@ function fillValidBulkQuoteForm() {
   });
   fireEvent.change(screen.getByLabelText("Quantity"), { target: { value: "500 litres" } });
   fireEvent.change(screen.getByLabelText("Packaging preference"), {
-    target: { value: "15L sealed tins" },
+    target: { value: "15 Litre Tin" },
   });
   fireEvent.change(screen.getByLabelText("Delivery location"), {
     target: { value: "Sitapura, Jaipur, Rajasthan" },
@@ -99,7 +99,7 @@ describe("Ordering in Bulk? — Public Bulk Quote form", () => {
           productName: "Groundnut Oil",
           quantity: 500,
           unit: "litres",
-          packagingPreference: "15L sealed tins",
+          packagingPreference: "15 Litre Tin",
           deliveryLocation: "Sitapura, Jaipur, Rajasthan",
           requirements: "Private label printing preferred",
         }),
@@ -237,5 +237,32 @@ describe("Ordering in Bulk? — Public Bulk Quote form", () => {
     fireEvent.click(screen.getByRole("button", { name: "Request a Bulk Quote" }));
     expect(submitMock).not.toHaveBeenCalled();
     expect(screen.getByText("Enter a valid 10-digit mobile number.")).toBeInTheDocument();
+  });
+
+  it("dynamically changes packaging options for oil products vs oil cake products", () => {
+    render(<HomePage />);
+    const productSelect = screen.getByLabelText("Product required");
+
+    // 1. Select an oil product -> shows oil packaging options (tins/drums/litres), NOT 50 kg bags
+    fireEvent.change(productSelect, { target: { value: "Groundnut Oil" } });
+    const oilPackSelect = screen.getByLabelText("Packaging preference") as HTMLSelectElement;
+    const oilOptions = Array.from(oilPackSelect.options).map((o) => o.value);
+    expect(oilOptions).toContain("15 Litre Tin");
+    expect(oilOptions).toContain("Drums / Barrels");
+    expect(oilOptions).not.toContain("50 kg Bulk Bags");
+
+    // Select an oil packaging option
+    fireEvent.change(oilPackSelect, { target: { value: "15 Litre Tin" } });
+    expect(oilPackSelect.value).toBe("15 Litre Tin");
+
+    // 2. Switch to an oil cake product -> resets packaging and shows cake options (bags/kg/tonnes), NOT oil tins
+    fireEvent.change(productSelect, { target: { value: "Yellow Mustard Cake" } });
+    const cakePackSelect = screen.getByLabelText("Packaging preference") as HTMLSelectElement;
+    const cakeOptions = Array.from(cakePackSelect.options).map((o) => o.value);
+    expect(cakePackSelect.value).toBe("");
+    expect(cakeOptions).toContain("50 kg Bulk Bags");
+    expect(cakeOptions).toContain("Bulk Quantity (Tonnes)");
+    expect(cakeOptions).not.toContain("15 Litre Tin");
+    expect(cakeOptions).not.toContain("Drums / Barrels");
   });
 });

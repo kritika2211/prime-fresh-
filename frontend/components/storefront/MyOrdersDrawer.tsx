@@ -1,12 +1,8 @@
 import { useEffect, useState, type FormEvent } from "react";
 import {
   CheckCircle2,
-  ExternalLink,
-  KeyRound,
-  Link2,
-  Lock,
+  ChevronDown,
   LogOut,
-  Mail,
   MapPin,
   MessageSquare,
   Package,
@@ -24,7 +20,6 @@ import {
   addMyOrderMessageFn,
   clearGuestTrackingSessionFn,
   confirmMyOrderFn,
-  customerSignInFn,
   customerSignOutFn,
   deleteMyAddressFn,
   fetchMyAddressesFn,
@@ -48,6 +43,7 @@ import type { TrackedOrderRecord } from "@backend/services/order-workflow.server
 import { formatDateIN, formatINR, type CustomerAddressRecord } from "@backend/models/types";
 import { INDIAN_STATES } from "@backend/models/pricing";
 import { formatQty } from "@frontend/services/cart";
+import { OrderProgressTracker } from "./OrderProgressTracker";
 
 const btnGold =
   "inline-flex items-center justify-center gap-2 rounded-lg bg-gold px-4 py-2 text-xs sm:text-sm font-medium text-primary-foreground shadow-gold transition hover:brightness-110 disabled:cursor-not-allowed disabled:opacity-60 cursor-pointer";
@@ -78,7 +74,7 @@ const REV_BADGE: Record<string, string> = {
   Superseded: "border-border bg-muted/40 text-muted-foreground",
 };
 
-type BuyerTab = "orders" | "addresses" | "profile" | "link";
+type BuyerTab = "orders" | "addresses" | "profile";
 
 export function MyOrdersDrawer({
   open,
@@ -88,6 +84,7 @@ export function MyOrdersDrawer({
   onReorder,
   initialOrderRef,
   onNotificationsChanged,
+  supportContact,
 }: {
   open: boolean;
   onClose: () => void;
@@ -96,10 +93,18 @@ export function MyOrdersDrawer({
   onReorder?: (order: CustomerOrderRecord) => void;
   initialOrderRef?: string | null | undefined;
   onNotificationsChanged?: (() => void) | undefined;
+  supportContact?:
+    | {
+        email?: string | undefined;
+        phone?: string | undefined;
+        phoneHref?: string | undefined;
+      }
+    | undefined;
 }) {
   const [authMode, setAuthMode] = useState<"signin" | "signup">("signin");
-  const [signInMethod, setSignInMethod] = useState<"otp" | "password">("otp");
   const [authOtpStage, setAuthOtpStage] = useState<"input" | "verify">("input");
+  const [accountInfoOpen, setAccountInfoOpen] = useState(false);
+  const [linkSectionOpen, setLinkSectionOpen] = useState(false);
   const [authEmail, setAuthEmail] = useState("");
   const [authOtpCode, setAuthOtpCode] = useState("");
   const [signUpDetails, setSignUpDetails] = useState({
@@ -346,27 +351,6 @@ export function MyOrdersDrawer({
     }
   }
 
-  async function handleSignIn(e: FormEvent<HTMLFormElement>) {
-    e.preventDefault();
-    setError("");
-    setNotice("");
-    const fd = new FormData(e.currentTarget);
-    setBusy(true);
-    const res = await customerSignInFn({
-      data: {
-        email: String(fd.get("email") ?? ""),
-        password: String(fd.get("password") ?? ""),
-      },
-    });
-    setBusy(false);
-    if (!res.ok) {
-      setError(res.message);
-      return;
-    }
-    onAuthChange(res.data);
-    onNotificationsChanged?.();
-  }
-
   async function handleSignOut() {
     setBusy(true);
     await customerSignOutFn();
@@ -605,6 +589,7 @@ export function MyOrdersDrawer({
         `Linked ${res.data.linkedOrderCount} guest order(s) (${res.data.linkedOrderNumbers.join(", ")}) to your account!`,
       );
       setActiveTab("orders");
+      setLinkSectionOpen(false);
       onNotificationsChanged?.();
       void loadDashboardData();
     } catch (err) {
@@ -633,16 +618,16 @@ export function MyOrdersDrawer({
 
       <aside className="relative z-10 flex h-full w-full max-w-2xl flex-col border-l border-border bg-card shadow-2xl">
         {/* Header */}
-        <div className="flex items-center justify-between border-b border-border px-4 sm:px-6 py-4">
+        <div className="flex items-center justify-between border-b border-border px-4 sm:px-5 py-3">
           <div className="min-w-0">
-            <p className="eyebrow">
+            <p className="text-[11px] font-medium uppercase tracking-wider text-muted-foreground/80">
               {customer
-                ? "Registered Buyer Dashboard"
+                ? "Buyer Dashboard"
                 : guestVerified
-                  ? "Guest Order History"
-                  : "Buyer Account & Orders"}
+                  ? "Guest Orders"
+                  : "Orders & Account"}
             </p>
-            <h2 id="my-orders-title" className="font-display text-2xl leading-tight">
+            <h2 id="my-orders-title" className="font-display text-xl sm:text-2xl leading-tight">
               My Orders
             </h2>
           </div>
@@ -753,7 +738,7 @@ export function MyOrdersDrawer({
                             href={`/track?ref=${encodeURIComponent(ord.orderNumber)}`}
                             className="inline-flex items-center gap-1 text-xs font-medium text-primary hover:underline"
                           >
-                            Full Details <ExternalLink className="h-3 w-3" />
+                            Full Details
                           </a>
                         </div>
 
@@ -919,7 +904,7 @@ export function MyOrdersDrawer({
 
                   <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border pt-4 text-xs">
                     <a href="/track" className={btnGhost}>
-                      Track Another Order via OTP <ExternalLink className="h-3.5 w-3.5" />
+                      Track Another Order via OTP
                     </a>
                     <button
                       type="button"
@@ -935,31 +920,27 @@ export function MyOrdersDrawer({
               ) : null}
 
               {(!guestVerified || guestOrders.length === 0 || showOptionalAuth) && (
-                <div className="mx-auto max-w-md space-y-5 py-2">
-                  {/* Guest tracking shortcut */}
+                <div className="mx-auto max-w-md space-y-4 py-1">
+                  {/* Compact Guest Order Tracking section */}
                   {(!guestVerified || guestOrders.length === 0) && (
-                    <div className="rounded-xl border border-primary/35 bg-primary/5 p-4 text-xs space-y-2">
-                      <p className="font-semibold text-foreground">
-                        Ordered as a guest? Track with Email OTP
-                      </p>
-                      <p className="text-muted-foreground">
-                        Track your order status, review quotations, and approve revisions using your
-                        Order Reference and a one-time Email OTP.
-                      </p>
-                      <a href="/track" className={`${btnGold} w-full`}>
-                        Track Guest Order via Email OTP <ExternalLink className="h-3.5 w-3.5" />
+                    <div className="flex flex-col gap-2 rounded-lg border border-primary/30 bg-primary/5 px-3 py-2.5 sm:flex-row sm:items-center sm:justify-between">
+                      <div className="min-w-0">
+                        <p className="text-sm font-semibold text-foreground">Track a Guest Order</p>
+                        <p className="text-[11px] leading-snug text-muted-foreground/80">
+                          Order Reference + Email OTP
+                        </p>
+                      </div>
+                      <a href="/track" className={`${btnGold} shrink-0 text-center`}>
+                        Track Order
                       </a>
                     </div>
                   )}
 
-                  <div className="rounded-xl border border-border bg-background/60 p-4 text-xs leading-relaxed text-muted-foreground">
-                    <p className="flex items-center gap-1.5 font-medium text-foreground">
-                      <Mail className="h-3.5 w-3.5 text-primary" /> Buyer Account — Email OTP Sign In
-                    </p>
-                    <p className="mt-1">
-                      Sign in or create your buyer account with a 6-digit Email OTP. All order
-                      confirmations, quotations, payment receipts, and delivery updates are emailed
-                      to you.
+                  {/* Buyer Account heading + concise subtitle */}
+                  <div>
+                    <h3 className="text-base font-semibold text-foreground">Buyer Account</h3>
+                    <p className="mt-0.5 text-[11px] leading-snug text-muted-foreground/80">
+                      Email OTP sign-in — order updates &amp; quotations are emailed to you.
                     </p>
                   </div>
 
@@ -987,7 +968,6 @@ export function MyOrdersDrawer({
                         setError("");
                         setNotice("");
                         setAuthMode("signup");
-                        setSignInMethod("otp");
                         setAuthOtpStage("input");
                         setAuthOtpMeta(null);
                       }}
@@ -1004,160 +984,107 @@ export function MyOrdersDrawer({
                   {error && (
                     <p
                       role="alert"
-                      className="rounded-lg border border-destructive/40 bg-destructive/10 px-3.5 py-2.5 text-xs text-destructive"
+                      className="rounded-lg border border-destructive/40 bg-destructive/10 px-3 py-2 text-xs text-destructive"
                     >
                       {error}
                     </p>
                   )}
 
                   {authMode === "signin" ? (
-                    signInMethod === "otp" ? (
-                      authOtpStage === "input" ? (
-                        <form onSubmit={handleRequestAuthOtp} className="space-y-3.5">
-                          <label className="block text-xs text-muted-foreground">
-                            Registered Email Address *
-                            <input
-                              name="email"
-                              type="email"
-                              required
-                              autoComplete="email"
-                              value={authEmail}
-                              onChange={(e) => setAuthEmail(e.target.value)}
-                              placeholder="procurement@company.com"
-                              className={fieldCls}
-                            />
-                          </label>
-                          <button type="submit" disabled={busy} className={`${btnGold} w-full`}>
-                            <KeyRound className="h-4 w-4" />
-                            {busy ? "Sending Email OTP…" : "Send Email Login OTP"}
-                          </button>
-                          <div className="pt-1 text-center">
-                            <button
-                              type="button"
-                              onClick={() => {
-                                setError("");
-                                setSignInMethod("password");
-                              }}
-                              className="text-xs text-muted-foreground hover:text-primary underline-offset-2 hover:underline cursor-pointer"
-                            >
-                              Use password instead
-                            </button>
-                          </div>
-                        </form>
-                      ) : (
-                        <form onSubmit={handleVerifyAuthOtp} className="space-y-3.5">
-                          <div className="flex items-center justify-between gap-2 text-xs">
-                            <span className="text-muted-foreground">
-                              Code for <strong className="text-foreground break-all">{authOtpMeta?.maskedEmail || authEmail}</strong>
-                            </span>
-                            <button
-                              type="button"
-                              onClick={() => {
-                                setAuthOtpStage("input");
-                                setError("");
-                              }}
-                              className="shrink-0 text-primary hover:underline cursor-pointer"
-                            >
-                              Change email
-                            </button>
-                          </div>
-
-                          {authOtpMeta?.deliveredViaProvider ? (
-                            <div className="rounded-lg border border-emerald-500/40 bg-emerald-500/10 p-3 text-xs text-emerald-300">
-                              A 6-digit login code has been emailed to {authOtpMeta.maskedEmail}. Valid for 10 minutes.
-                            </div>
-                          ) : (
-                            <div className="rounded-lg border border-amber-500/40 bg-amber-500/10 p-3 text-xs text-amber-300 space-y-1">
-                              <p>Live email delivery is not yet configured on this local server.</p>
-                              {import.meta.env.DEV && authOtpMeta?.devPreviewOtp && (
-                                <p>
-                                  Local verification code:{" "}
-                                  <strong className="font-mono text-primary">
-                                    {authOtpMeta.devPreviewOtp}
-                                  </strong>
-                                </p>
-                              )}
-                            </div>
-                          )}
-
-                          <label className="block text-xs text-muted-foreground">
-                            6-Digit Email OTP *
-                            <input
-                              required
-                              inputMode="numeric"
-                              maxLength={6}
-                              autoComplete="one-time-code"
-                              value={authOtpCode}
-                              onChange={(e) =>
-                                setAuthOtpCode(e.target.value.replace(/\D/g, "").slice(0, 6))
-                              }
-                              placeholder="Enter 6-digit code"
-                              className={`${fieldCls} text-center font-mono text-base tracking-[0.35em]`}
-                            />
-                          </label>
-                          <div className="flex flex-wrap gap-2">
-                            <button
-                              type="submit"
-                              disabled={busy || authOtpCode.length !== 6}
-                              className={`${btnGold} flex-1`}
-                            >
-                              {busy ? "Verifying…" : "Verify & Sign In"}
-                            </button>
-                            <button
-                              type="button"
-                              disabled={busy}
-                              onClick={(e) => void handleRequestAuthOtp(e as unknown as FormEvent)}
-                              className={btnGhost}
-                            >
-                              Resend OTP
-                            </button>
-                          </div>
-                        </form>
-                      )
-                    ) : (
-                      <form onSubmit={handleSignIn} className="space-y-3.5">
+                    authOtpStage === "input" ? (
+                      <form onSubmit={handleRequestAuthOtp} className="space-y-3">
                         <label className="block text-xs text-muted-foreground">
-                          Business Email *
+                          Email Address *
                           <input
                             name="email"
                             type="email"
                             required
                             autoComplete="email"
-                            defaultValue={authEmail}
-                            className={fieldCls}
-                          />
-                        </label>
-                        <label className="block text-xs text-muted-foreground">
-                          Password *
-                          <input
-                            name="password"
-                            type="password"
-                            required
-                            autoComplete="current-password"
+                            value={authEmail}
+                            onChange={(e) => setAuthEmail(e.target.value)}
+                            placeholder="procurement@company.com"
                             className={fieldCls}
                           />
                         </label>
                         <button type="submit" disabled={busy} className={`${btnGold} w-full`}>
-                          <Lock className="h-3.5 w-3.5" />
-                          {busy ? "Signing in..." : "Sign In with Password"}
+                          {busy ? "Sending Email OTP…" : "Send Email Login OTP"}
                         </button>
-                        <div className="pt-1 text-center">
+                      </form>
+                    ) : (
+                      <form onSubmit={handleVerifyAuthOtp} className="space-y-3">
+                        <div className="flex items-center justify-between gap-2 text-xs">
+                          <span className="text-muted-foreground">
+                            Code for{" "}
+                            <strong className="text-foreground break-all">
+                              {authOtpMeta?.maskedEmail || authEmail}
+                            </strong>
+                          </span>
                           <button
                             type="button"
                             onClick={() => {
-                              setError("");
-                              setSignInMethod("otp");
                               setAuthOtpStage("input");
+                              setError("");
                             }}
-                            className="text-xs text-primary hover:underline cursor-pointer"
+                            className="shrink-0 text-primary hover:underline cursor-pointer"
                           >
-                            Sign in with Email OTP instead
+                            Change email
+                          </button>
+                        </div>
+
+                        {authOtpMeta?.deliveredViaProvider ? (
+                          <div className="rounded-lg border border-emerald-500/40 bg-emerald-500/10 px-2.5 py-2 text-[11px] text-emerald-300">
+                            Code emailed to {authOtpMeta.maskedEmail} (valid 10 min).
+                          </div>
+                        ) : (
+                          <div className="rounded-lg border border-amber-500/40 bg-amber-500/10 px-2.5 py-2 text-[11px] text-amber-300 space-y-1">
+                            <p>Live email delivery is not configured on this local server.</p>
+                            {import.meta.env.DEV && authOtpMeta?.devPreviewOtp && (
+                              <p>
+                                Local verification code:{" "}
+                                <strong className="font-mono text-primary">
+                                  {authOtpMeta.devPreviewOtp}
+                                </strong>
+                              </p>
+                            )}
+                          </div>
+                        )}
+
+                        <label className="block text-xs text-muted-foreground">
+                          6-Digit Email OTP *
+                          <input
+                            required
+                            inputMode="numeric"
+                            maxLength={6}
+                            autoComplete="one-time-code"
+                            value={authOtpCode}
+                            onChange={(e) =>
+                              setAuthOtpCode(e.target.value.replace(/\D/g, "").slice(0, 6))
+                            }
+                            placeholder="Enter 6-digit code"
+                            className={`${fieldCls} text-center font-mono text-base tracking-[0.35em]`}
+                          />
+                        </label>
+                        <div className="flex flex-wrap gap-2">
+                          <button
+                            type="submit"
+                            disabled={busy || authOtpCode.length !== 6}
+                            className={`${btnGold} flex-1`}
+                          >
+                            {busy ? "Verifying…" : "Verify & Sign In"}
+                          </button>
+                          <button
+                            type="button"
+                            disabled={busy}
+                            onClick={(e) => void handleRequestAuthOtp(e as unknown as FormEvent)}
+                            className={btnGhost}
+                          >
+                            Resend OTP
                           </button>
                         </div>
                       </form>
                     )
                   ) : authOtpStage === "input" ? (
-                    <form onSubmit={handleRequestAuthOtp} className="space-y-3.5">
+                    <form onSubmit={handleRequestAuthOtp} className="space-y-3">
                       <label className="block text-xs text-muted-foreground">
                         Business / Company Name *
                         <input
@@ -1185,7 +1112,7 @@ export function MyOrdersDrawer({
                         />
                       </label>
                       <label className="block text-xs text-muted-foreground">
-                        Email *
+                        Email Address *
                         <input
                           name="email"
                           type="email"
@@ -1201,7 +1128,7 @@ export function MyOrdersDrawer({
                         <summary className="cursor-pointer font-medium text-muted-foreground hover:text-foreground">
                           Optional: Phone &amp; GSTIN
                         </summary>
-                        <div className="mt-2.5 grid gap-3 sm:grid-cols-2">
+                        <div className="mt-2.5 grid gap-2.5 sm:grid-cols-2">
                           <label className="block text-xs text-muted-foreground">
                             Phone (optional)
                             <input
@@ -1231,15 +1158,17 @@ export function MyOrdersDrawer({
                         </div>
                       </details>
                       <button type="submit" disabled={busy} className={`${btnGold} w-full`}>
-                        <Mail className="h-4 w-4" />
                         {busy ? "Sending OTP…" : "Send OTP"}
                       </button>
                     </form>
                   ) : (
-                    <form onSubmit={handleVerifyAuthOtp} className="space-y-3.5">
+                    <form onSubmit={handleVerifyAuthOtp} className="space-y-3">
                       <div className="flex items-center justify-between gap-2 text-xs">
                         <span className="text-muted-foreground">
-                          Verify <strong className="text-foreground break-all">{authOtpMeta?.maskedEmail || authEmail}</strong>
+                          Verify{" "}
+                          <strong className="text-foreground break-all">
+                            {authOtpMeta?.maskedEmail || authEmail}
+                          </strong>
                         </span>
                         <button
                           type="button"
@@ -1254,12 +1183,12 @@ export function MyOrdersDrawer({
                       </div>
 
                       {authOtpMeta?.deliveredViaProvider ? (
-                        <div className="rounded-lg border border-emerald-500/40 bg-emerald-500/10 p-3 text-xs text-emerald-300">
-                          A 6-digit verification code has been emailed to {authOtpMeta.maskedEmail}. Enter it below to create your account.
+                        <div className="rounded-lg border border-emerald-500/40 bg-emerald-500/10 px-2.5 py-2 text-[11px] text-emerald-300">
+                          Code emailed to {authOtpMeta.maskedEmail}. Enter it below to finish.
                         </div>
                       ) : (
-                        <div className="rounded-lg border border-amber-500/40 bg-amber-500/10 p-3 text-xs text-amber-300 space-y-1">
-                          <p>Live email delivery is not yet configured on this local server.</p>
+                        <div className="rounded-lg border border-amber-500/40 bg-amber-500/10 px-2.5 py-2 text-[11px] text-amber-300 space-y-1">
+                          <p>Live email delivery is not configured on this local server.</p>
                           {import.meta.env.DEV && authOtpMeta?.devPreviewOtp && (
                             <p>
                               Local verification code:{" "}
@@ -1309,41 +1238,63 @@ export function MyOrdersDrawer({
               )}
             </div>
           ) : (
-            <div className="space-y-5">
-              {/* Signed-In Buyer Strip */}
-              <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border bg-background/60 px-4 py-3">
-                <div className="min-w-0">
-                  <p className="truncate text-sm font-medium text-foreground">
-                    {customer.businessName}
-                  </p>
-                  <p className="truncate text-xs text-muted-foreground">
-                    {customer.contactPerson} · {customer.email} · {customer.phone}
-                  </p>
-                </div>
-                <div className="flex items-center gap-2">
-                  <button
-                    type="button"
-                    onClick={() => void loadDashboardData()}
-                    disabled={loadingOrders}
-                    className={btnGhost}
-                  >
-                    <RefreshCw className={`h-3.5 w-3.5 ${loadingOrders ? "animate-spin" : ""}`} />
-                    Refresh
-                  </button>
-                  <button type="button" onClick={handleSignOut} disabled={busy} className={btnGhost}>
-                    <LogOut className="h-3.5 w-3.5" /> Sign Out
-                  </button>
-                </div>
+            <div className="space-y-4">
+              {/* Collapsible Account Information */}
+              <div className="rounded-xl border border-border bg-background/60">
+                <button
+                  type="button"
+                  aria-expanded={accountInfoOpen}
+                  onClick={() => setAccountInfoOpen((v) => !v)}
+                  className="flex w-full items-center justify-between gap-2 px-3.5 py-2.5 text-left cursor-pointer"
+                >
+                  <div className="min-w-0">
+                    <p className="text-xs font-semibold text-foreground">Account Information</p>
+                    <p className="truncate text-[11px] text-muted-foreground">
+                      {customer.businessName} · {customer.email}
+                    </p>
+                  </div>
+                  <ChevronDown
+                    className={`h-4 w-4 shrink-0 text-muted-foreground transition-transform ${
+                      accountInfoOpen ? "rotate-180" : ""
+                    }`}
+                  />
+                </button>
+                {accountInfoOpen && (
+                  <div className="border-t border-border/70 px-3.5 py-3 text-xs space-y-2">
+                    <div className="grid gap-1.5 sm:grid-cols-2">
+                      <p className="text-muted-foreground">
+                        <span className="text-foreground font-medium">Buyer:</span>{" "}
+                        {customer.contactPerson} ({customer.businessName})
+                      </p>
+                      <p className="text-muted-foreground break-all">
+                        <span className="text-foreground font-medium">Email:</span> {customer.email}
+                      </p>
+                      <p className="text-muted-foreground">
+                        <span className="text-foreground font-medium">Mobile:</span>{" "}
+                        {customer.phone || "Not provided"}
+                      </p>
+                    </div>
+                    <div className="pt-1">
+                      <button
+                        type="button"
+                        onClick={handleSignOut}
+                        disabled={busy}
+                        className={btnGhost}
+                      >
+                        <LogOut className="h-3.5 w-3.5" /> Sign Out
+                      </button>
+                    </div>
+                  </div>
+                )}
               </div>
 
-              {/* Dashboard Navigation Tabs */}
-              <div className="grid grid-cols-2 gap-1 rounded-xl border border-border bg-background p-1 text-xs font-medium sm:grid-cols-4">
+              {/* 3 Primary Dashboard Navigation Tabs */}
+              <div className="grid grid-cols-3 gap-1 rounded-xl border border-border bg-background p-1 text-xs font-medium">
                 {(
                   [
                     ["orders", `Orders (${orders.length})`, Package],
                     ["addresses", `Addresses (${addresses.length})`, MapPin],
                     ["profile", "Profile", User],
-                    ["link", "Link Guest Orders", Link2],
                   ] as const
                 ).map(([tabId, label, Icon]) => (
                   <button
@@ -1366,10 +1317,161 @@ export function MyOrdersDrawer({
                 ))}
               </div>
 
+              {/* Collapsible Link Guest Orders Section */}
+              <div className="rounded-xl border border-border bg-background/50">
+                <button
+                  type="button"
+                  aria-expanded={linkSectionOpen}
+                  onClick={() => setLinkSectionOpen((v) => !v)}
+                  className="flex w-full items-center justify-between gap-2 px-3.5 py-2.5 text-left text-xs cursor-pointer"
+                >
+                  <span className="font-medium text-foreground">Link Guest Orders</span>
+                  <ChevronDown
+                    className={`h-4 w-4 shrink-0 text-muted-foreground transition-transform ${
+                      linkSectionOpen ? "rotate-180" : ""
+                    }`}
+                  />
+                </button>
+                {linkSectionOpen && (
+                  <div className="border-t border-border/70 px-3.5 py-2.5 space-y-2.5">
+                    <p className="text-[11px] leading-snug text-muted-foreground/80">
+                      Import previous guest orders via OTP.
+                    </p>
+
+                    {linkStage === "contact" ? (
+                      <form onSubmit={handleRequestLinkOtp} className="space-y-3">
+                        <div className="grid grid-cols-2 gap-1 rounded-lg border border-border bg-card p-1 text-xs font-medium">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setLinkBy("email");
+                              setError("");
+                            }}
+                            className={`rounded-md py-1.5 transition cursor-pointer ${
+                              linkBy === "email"
+                                ? "bg-primary text-primary-foreground"
+                                : "text-muted-foreground hover:text-foreground"
+                            }`}
+                          >
+                            By Email
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setLinkBy("phone");
+                              setError("");
+                            }}
+                            className={`rounded-md py-1.5 transition cursor-pointer ${
+                              linkBy === "phone"
+                                ? "bg-primary text-primary-foreground"
+                                : "text-muted-foreground hover:text-foreground"
+                            }`}
+                          >
+                            By Mobile (Legacy)
+                          </button>
+                        </div>
+
+                        {linkBy === "email" ? (
+                          <label className="block text-xs text-muted-foreground">
+                            Email Address *
+                            <input
+                              required
+                              type="email"
+                              value={linkEmail}
+                              onChange={(e) => setLinkEmail(e.target.value)}
+                              placeholder="orders@company.com"
+                              className={fieldCls}
+                            />
+                          </label>
+                        ) : (
+                          <label className="block text-xs text-muted-foreground">
+                            Mobile Number *
+                            <input
+                              required
+                              type="tel"
+                              value={linkPhone}
+                              onChange={(e) => setLinkPhone(e.target.value)}
+                              placeholder="+91 98XXXXXXXX"
+                              className={fieldCls}
+                            />
+                          </label>
+                        )}
+                        <button type="submit" disabled={busy} className={btnGold}>
+                          {busy ? "Checking guest orders…" : "Send Verification OTP"}
+                        </button>
+                      </form>
+                    ) : (
+                      <form onSubmit={handleVerifyLinkOtp} className="space-y-3">
+                        <p className="text-xs text-muted-foreground">
+                          Found{" "}
+                          <strong className="text-foreground">
+                            {linkOtpMeta?.linkableCount} guest order(s)
+                          </strong>{" "}
+                          matching{" "}
+                          <strong className="text-foreground break-all">
+                            {linkOtpMeta?.maskedEmail || linkOtpMeta?.maskedPhone}
+                          </strong>
+                          .
+                        </p>
+
+                        {linkOtpMeta?.deliveredViaProvider ? (
+                          <div className="rounded-lg border border-emerald-500/40 bg-emerald-500/10 p-2.5 text-xs text-emerald-300">
+                            A 6-digit verification code has been emailed to {linkOtpMeta.maskedEmail}.
+                          </div>
+                        ) : (
+                          <div className="rounded-lg border border-amber-500/40 bg-amber-500/10 p-2.5 text-xs text-amber-300 space-y-1">
+                            <p>Live email delivery is not yet configured on this server.</p>
+                            {import.meta.env.DEV && linkOtpMeta?.devPreviewOtp && (
+                              <p>
+                                Local verification code:{" "}
+                                <strong className="font-mono text-primary">
+                                  {linkOtpMeta.devPreviewOtp}
+                                </strong>
+                              </p>
+                            )}
+                          </div>
+                        )}
+
+                        <label className="block text-xs text-muted-foreground">
+                          6-Digit Verification OTP *
+                          <input
+                            required
+                            inputMode="numeric"
+                            maxLength={6}
+                            value={linkOtp}
+                            onChange={(e) =>
+                              setLinkOtp(e.target.value.replace(/\D/g, "").slice(0, 6))
+                            }
+                            placeholder="Enter 6-digit OTP"
+                            className={`${fieldCls} text-center font-mono tracking-[0.3em]`}
+                          />
+                        </label>
+                        <div className="flex flex-wrap gap-2">
+                          <button
+                            type="submit"
+                            disabled={busy || linkOtp.length !== 6}
+                            className={btnGold}
+                          >
+                            {busy ? "Linking…" : "Verify & Link Guest Orders"}
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setLinkStage("contact")}
+                            className={btnGhost}
+                          >
+                            Back
+                          </button>
+                        </div>
+                      </form>
+                    )}
+                  </div>
+                )}
+              </div>
+
               {error && (
                 <p
                   role="alert"
-                  className="rounded-lg border border-destructive/40 bg-destructive/10 px-3.5 py-2.5 text-xs text-destructive"
+                  className="rounded-lg border border-destructive/40 bg-destructive/10 px-3 py-2 text-xs text-destructive"
                 >
                   {error}
                 </p>
@@ -1377,7 +1479,7 @@ export function MyOrdersDrawer({
               {notice && (
                 <p
                   role="status"
-                  className="flex items-center gap-2 rounded-lg border border-emerald-500/30 bg-emerald-500/10 px-3.5 py-2.5 text-xs text-emerald-300"
+                  className="flex items-center gap-2 rounded-lg border border-emerald-500/30 bg-emerald-500/10 px-3 py-2 text-xs text-emerald-300"
                 >
                   <CheckCircle2 className="h-4 w-4 shrink-0" />
                   <span>{notice}</span>
@@ -1385,82 +1487,91 @@ export function MyOrdersDrawer({
               )}
 
               {/* TAB 1: ORDERS & QUOTATION APPROVALS */}
-              {activeTab === "orders" &&
-                (loadingOrders ? (
-                  <p className="py-12 text-center text-sm text-muted-foreground">
-                    Loading your orders…
-                  </p>
-                ) : orders.length === 0 ? (
-                  <div className="rounded-xl border border-dashed border-border py-12 text-center">
-                    <Package className="mx-auto h-7 w-7 text-muted-foreground" />
-                    <h3 className="mt-3 font-display text-2xl">No orders yet</h3>
-                    <p className="mx-auto mt-1 max-w-xs text-xs text-muted-foreground">
-                      Add products to your order basket and submit a bulk order request, or link
-                      previous guest orders using the tab above.
+              {activeTab === "orders" && (
+                <div className="space-y-3">
+                  <h3 className="text-sm font-semibold text-foreground">Your Orders</h3>
+                  {loadingOrders ? (
+                    <p className="py-8 text-center text-sm text-muted-foreground">
+                      Loading your orders…
                     </p>
-                  </div>
-                ) : (
-                  <div className="space-y-4">
-                    {orders.map((order) => {
-                      const revs = order.revisions ?? [];
-                      const msgs = order.messages ?? [];
-                      const latestRev = revs[0] ?? null;
-                      const olderRevs = revs.slice(1);
-                      const awaitingQuotationAction =
-                        order.status === "Awaiting Customer Confirmation";
-                      const isHighlighted = Boolean(
-                        initialOrderRef &&
-                          order.orderNumber.toLowerCase() === initialOrderRef.toLowerCase(),
-                      );
-                      const isExpanded =
-                        expandedOrderId === order.id || isHighlighted || awaitingQuotationAction;
-                      const primaryItem = order.items[0];
-                      const extraItemsCount = Math.max(0, order.items.length - 1);
+                  ) : orders.length === 0 ? (
+                    <div className="rounded-xl border border-dashed border-border py-8 px-4 text-center">
+                      <p className="text-sm font-medium text-foreground">No orders yet</p>
+                      <p className="mx-auto mt-1 max-w-xs text-xs text-muted-foreground">
+                        Add products to your cart to place a bulk order, or expand Link Guest Orders
+                        above.
+                      </p>
+                    </div>
+                  ) : (
+                    <div className="space-y-3">
+                      {orders.map((order) => {
+                        const revs = order.revisions ?? [];
+                        const msgs = order.messages ?? [];
+                        const latestRev = revs[0] ?? null;
+                        const olderRevs = revs.slice(1);
+                        const awaitingQuotationAction =
+                          order.status === "Awaiting Customer Confirmation";
+                        const isHighlighted = Boolean(
+                          initialOrderRef &&
+                            order.orderNumber.toLowerCase() === initialOrderRef.toLowerCase(),
+                        );
+                        const isExpanded =
+                          expandedOrderId === order.id || isHighlighted || awaitingQuotationAction;
+                        const primaryItem = order.items[0];
+                        const extraItemsCount = Math.max(0, order.items.length - 1);
 
-                      return (
-                        <article
-                          key={order.id}
-                          className={`rounded-xl border bg-background/60 p-4 space-y-3 ${
-                            isHighlighted
-                              ? "border-primary ring-2 ring-primary/50"
-                              : "border-border"
-                          }`}
-                        >
-                          <div className="flex flex-wrap items-start justify-between gap-2">
-                            <div className="min-w-0">
-                              <div className="flex flex-wrap items-center gap-2">
-                                <p className="font-mono text-sm font-semibold text-primary">
-                                  {order.orderNumber}
+                        return (
+                          <article
+                            key={order.id}
+                            className={`rounded-xl border bg-background/60 p-3 sm:p-3.5 space-y-2.5 ${
+                              isHighlighted
+                                ? "border-primary ring-2 ring-primary/50"
+                                : "border-border"
+                            }`}
+                          >
+                            <div className="flex flex-wrap items-start justify-between gap-2">
+                              <div className="min-w-0">
+                                <div className="flex flex-wrap items-center gap-2">
+                                  <p className="font-mono text-sm font-semibold text-primary">
+                                    {order.orderNumber}
+                                  </p>
+                                  <span
+                                    className={`rounded-full border px-2 py-0.5 text-[11px] font-medium ${
+                                      STATUS_BADGE_MAP[order.status] ??
+                                      "border-border bg-card text-foreground"
+                                    }`}
+                                  >
+                                    {order.status}
+                                  </span>
+                                </div>
+                                {primaryItem && (
+                                  <p className="mt-1 text-sm sm:text-[15px] font-medium text-foreground leading-snug">
+                                    {primaryItem.productName}{" "}
+                                    <span className="font-normal text-foreground/90">
+                                      ({formatQty(primaryItem.quantity)} {primaryItem.unit})
+                                    </span>
+                                    {extraItemsCount > 0 ? (
+                                      <span className="text-xs text-muted-foreground">
+                                        {" "}
+                                        + {extraItemsCount} more
+                                      </span>
+                                    ) : null}
+                                  </p>
+                                )}
+                                <p className="mt-0.5 text-[11px] text-muted-foreground/80">
+                                  {formatDateIN(order.createdAt)}
+                                  {order.pricingConfirmed && order.totalPaise > 0 ? (
+                                    <>
+                                      {" · "}
+                                      <span className="text-xs font-semibold text-foreground tabular-nums">
+                                        {formatINR(order.totalPaise)}
+                                      </span>
+                                    </>
+                                  ) : (
+                                    " · Quote pending"
+                                  )}
                                 </p>
-                                <span
-                                  className={`rounded-full border px-2.5 py-0.5 text-[11px] font-medium ${
-                                    STATUS_BADGE_MAP[order.status] ??
-                                    "border-border bg-card text-foreground"
-                                  }`}
-                                >
-                                  {order.status}
-                                </span>
                               </div>
-                              {primaryItem && (
-                                <p className="mt-1 text-sm font-medium text-foreground">
-                                  {primaryItem.productName} ({formatQty(primaryItem.quantity)} {primaryItem.unit})
-                                  {extraItemsCount > 0 ? ` + ${extraItemsCount} more` : ""}
-                                </p>
-                              )}
-                              <p className="mt-0.5 text-xs text-muted-foreground">
-                                {formatDateIN(order.createdAt)}
-                                {order.pricingConfirmed && order.totalPaise > 0
-                                  ? ` · ${formatINR(order.totalPaise)}`
-                                  : " · Quote pending"}
-                              </p>
-                            </div>
-                            <div className="flex flex-wrap items-center gap-1.5">
-                              <a
-                                href={`/track?ref=${encodeURIComponent(order.orderNumber)}`}
-                                className={btnGhost}
-                              >
-                                Track
-                              </a>
                               <button
                                 type="button"
                                 onClick={() =>
@@ -1468,354 +1579,356 @@ export function MyOrdersDrawer({
                                 }
                                 className={btnGhost}
                               >
-                                {isExpanded ? "Hide" : "Details"}
+                                {isExpanded ? "Hide Order" : "View Order"}
                               </button>
                             </div>
-                          </div>
 
-                          {isExpanded && (
-                          <div className="space-y-3 border-t border-border/70 pt-3">
-                          {onReorder && order.items.length > 0 && (
-                            <div className="flex justify-end">
-                              <button
-                                type="button"
-                                onClick={() => onReorder(order)}
-                                className={btnGhost}
-                                title="Load these products into your Order Basket"
-                              >
-                                <RotateCcw className="h-3.5 w-3.5 text-primary" />
-                                Reorder
-                              </button>
-                            </div>
-                          )}
+                            {isExpanded && (
+                              <div className="space-y-3 border-t border-border/70 pt-3">
+                                <OrderProgressTracker status={order.status} />
 
-                          {/* Requested Products */}
-                          <div className="divide-y divide-border rounded-lg border border-border bg-card/70">
-                            {order.items.map((item) => (
-                              <div
-                                key={item.id}
-                                className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 text-xs"
-                              >
-                                <div>
-                                  <p className="font-medium text-foreground">{item.productName}</p>
-                                  {item.packaging && (
-                                    <p className="text-muted-foreground">{item.packaging}</p>
-                                  )}
-                                </div>
-                                <div className="text-right tabular-nums">
-                                  <p className="font-medium text-foreground">
-                                    {formatQty(item.quantity)} {item.unit}
-                                  </p>
-                                  {order.pricingConfirmed && item.unitPricePaise > 0 && (
-                                    <p className="text-muted-foreground">
-                                      {formatINR(item.unitPricePaise)}/{item.unit} ={" "}
-                                      <strong className="text-foreground">
-                                        {formatINR(item.lineTotalPaise)}
-                                      </strong>
-                                    </p>
-                                  )}
-                                </div>
-                              </div>
-                            ))}
-                          </div>
-
-                          {/* Versioned Quotation Panel */}
-                          {latestRev ? (
-                            <div className="rounded-lg border border-primary/30 bg-primary/5 p-3.5 text-xs space-y-2">
-                              <div className="flex flex-wrap items-center justify-between gap-2">
-                                <span className="font-semibold text-primary">
-                                  Formal Quotation v{latestRev.versionNumber}
-                                </span>
-                                <span
-                                  className={`rounded-full border px-2 py-0.5 text-[10px] font-medium ${
-                                    REV_BADGE[latestRev.status] ??
-                                    "border-border text-muted-foreground"
-                                  }`}
-                                >
-                                  {latestRev.status}
-                                </span>
-                              </div>
-                              <div className="space-y-1 text-muted-foreground">
-                                <div className="flex justify-between">
-                                  <span>Goods Subtotal</span>
-                                  <span className="tabular-nums">
-                                    {formatINR(latestRev.subtotalPaise)}
-                                  </span>
-                                </div>
-                                {latestRev.packagingPaise > 0 && (
-                                  <div className="flex justify-between">
-                                    <span>Packaging Charges</span>
-                                    <span className="tabular-nums">
-                                      {formatINR(latestRev.packagingPaise)}
-                                    </span>
-                                  </div>
-                                )}
-                                {latestRev.otherChargesPaise > 0 && (
-                                  <div className="flex justify-between">
-                                    <span>Other Charges</span>
-                                    <span className="tabular-nums">
-                                      {formatINR(latestRev.otherChargesPaise)}
-                                    </span>
-                                  </div>
-                                )}
-                                {latestRev.discountPaise > 0 && (
-                                  <div className="flex justify-between text-emerald-400">
-                                    <span>Discount</span>
-                                    <span className="tabular-nums">
-                                      −{formatINR(latestRev.discountPaise)}
-                                    </span>
-                                  </div>
-                                )}
-                                <div className="flex justify-between">
-                                  <span>GST</span>
-                                  <span className="tabular-nums">
-                                    {formatINR(latestRev.taxPaise)}
-                                  </span>
-                                </div>
-                                <div className="flex justify-between">
-                                  <span>Transportation / Freight</span>
-                                  <span className="tabular-nums">
-                                    {formatINR(latestRev.freightPaise)}
-                                  </span>
-                                </div>
-                                <div className="flex justify-between border-t border-border pt-1.5 font-semibold text-foreground">
-                                  <span>Quotation Total (v{latestRev.versionNumber})</span>
-                                  <span className="tabular-nums text-primary">
-                                    {formatINR(latestRev.totalPaise)}
-                                  </span>
-                                </div>
-                              </div>
-
-                              {latestRev.notes && (
-                                <p className="text-[11px] text-muted-foreground">
-                                  <strong className="text-foreground">Mill Notes:</strong>{" "}
-                                  {latestRev.notes}
-                                </p>
-                              )}
-
-                              {awaitingQuotationAction && latestRev.status === "Sent" && (
-                                <div className="space-y-2.5 border-t border-primary/20 pt-2.5">
-                                  <div className="flex flex-wrap gap-2">
+                                {onReorder && order.items.length > 0 && (
+                                  <div className="flex justify-end">
                                     <button
                                       type="button"
-                                      disabled={busy}
-                                      onClick={() =>
-                                        void handleQuotationDecision(
-                                          order,
-                                          latestRev.versionNumber,
-                                          "accept",
-                                        )
-                                      }
-                                      className={btnGold}
+                                      onClick={() => onReorder(order)}
+                                      className={btnGhost}
+                                      title="Load these products into your Order Basket"
                                     >
-                                      <CheckCircle2 className="h-3.5 w-3.5" />
-                                      Accept Quotation (v{latestRev.versionNumber})
-                                    </button>
-                                    <button
-                                      type="button"
-                                      disabled={busy}
-                                      onClick={() => {
-                                        setChangeOrderId(order.id);
-                                        setChangeMode("request_changes");
-                                        setChangeNote("");
-                                      }}
-                                      className="rounded-lg border border-amber-500/50 bg-amber-500/10 px-3 py-1.5 text-xs font-medium text-amber-300 cursor-pointer"
-                                    >
-                                      Request Changes
-                                    </button>
-                                    <button
-                                      type="button"
-                                      disabled={busy}
-                                      onClick={() => {
-                                        setChangeOrderId(order.id);
-                                        setChangeMode("reject");
-                                        setChangeNote("");
-                                      }}
-                                      className="inline-flex items-center gap-1 rounded-lg border border-rose-500/40 bg-rose-500/10 px-3 py-1.5 text-xs font-medium text-rose-300 cursor-pointer"
-                                    >
-                                      <XCircle className="h-3.5 w-3.5" />
-                                      Reject
+                                      <RotateCcw className="h-3.5 w-3.5 text-primary" />
+                                      Reorder
                                     </button>
                                   </div>
+                                )}
 
-                                  {changeOrderId === order.id && (
-                                    <div className="rounded-lg border border-border bg-card p-3 space-y-2">
-                                      <textarea
-                                        rows={2}
-                                        value={changeNote}
-                                        onChange={(e) => setChangeNote(e.target.value)}
-                                        placeholder={
-                                          changeMode === "request_changes"
-                                            ? "Describe the changes requested…"
-                                            : "Reason for rejecting (optional)…"
-                                        }
-                                        className="w-full rounded-lg border border-input bg-background px-2.5 py-1.5 text-xs text-foreground outline-none focus:border-primary"
-                                      />
-                                      <div className="flex gap-2">
-                                        <button
-                                          type="button"
-                                          disabled={
-                                            busy ||
-                                            (changeMode === "request_changes" &&
-                                              changeNote.trim().length < 3)
-                                          }
-                                          onClick={() =>
-                                            void handleQuotationDecision(
-                                              order,
-                                              latestRev.versionNumber,
-                                              changeMode,
-                                              changeNote,
-                                            )
-                                          }
-                                          className={btnGold}
-                                        >
-                                          Submit
-                                        </button>
-                                        <button
-                                          type="button"
-                                          onClick={() => setChangeOrderId(null)}
-                                          className={btnGhost}
-                                        >
-                                          Cancel
-                                        </button>
-                                      </div>
-                                    </div>
-                                  )}
-                                </div>
-                              )}
-
-                              {olderRevs.length > 0 && (
-                                <div className="border-t border-border/60 pt-2 space-y-1">
-                                  <p className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
-                                    Revision History ({olderRevs.length} earlier)
-                                  </p>
-                                  {olderRevs.map((rev) => (
+                                {/* Requested Products */}
+                                <div className="divide-y divide-border rounded-lg border border-border bg-card/70">
+                                  {order.items.map((item) => (
                                     <div
-                                      key={rev.id}
-                                      className="flex items-center justify-between text-[11px] text-muted-foreground"
+                                      key={item.id}
+                                      className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 text-xs"
                                     >
-                                      <span>
-                                        v{rev.versionNumber} · {formatDateIN(rev.createdAt)} ·{" "}
-                                        {formatINR(rev.totalPaise)}
-                                      </span>
-                                      <span>{rev.status}</span>
+                                      <div>
+                                        <p className="font-medium text-foreground">
+                                          {item.productName}
+                                        </p>
+                                        {item.packaging && (
+                                          <p className="text-muted-foreground">{item.packaging}</p>
+                                        )}
+                                      </div>
+                                      <div className="text-right tabular-nums">
+                                        <p className="font-medium text-foreground">
+                                          {formatQty(item.quantity)} {item.unit}
+                                        </p>
+                                        {order.pricingConfirmed && item.unitPricePaise > 0 && (
+                                          <p className="text-muted-foreground">
+                                            {formatINR(item.unitPricePaise)}/{item.unit} ={" "}
+                                            <strong className="text-foreground">
+                                              {formatINR(item.lineTotalPaise)}
+                                            </strong>
+                                          </p>
+                                        )}
+                                      </div>
                                     </div>
                                   ))}
                                 </div>
-                              )}
-                            </div>
-                          ) : order.pricingConfirmed ? (
-                            <div className="rounded-lg border border-primary/25 bg-primary/5 px-3.5 py-2.5 text-xs space-y-1">
-                              <div className="flex justify-between font-semibold text-foreground">
-                                <span>Confirmed Total</span>
-                                <span className="tabular-nums text-primary">
-                                  {formatINR(order.totalPaise)}
-                                </span>
+
+                                {/* Versioned Quotation Panel */}
+                                {latestRev ? (
+                                  <div className="rounded-lg border border-primary/30 bg-primary/5 p-3 text-xs space-y-2">
+                                    <div className="flex flex-wrap items-center justify-between gap-2">
+                                      <span className="font-semibold text-primary">
+                                        Formal Quotation v{latestRev.versionNumber}
+                                      </span>
+                                      <span
+                                        className={`rounded-full border px-2 py-0.5 text-[10px] font-medium ${
+                                          REV_BADGE[latestRev.status] ??
+                                          "border-border text-muted-foreground"
+                                        }`}
+                                      >
+                                        {latestRev.status}
+                                      </span>
+                                    </div>
+                                    <div className="space-y-1 text-muted-foreground">
+                                      <div className="flex justify-between">
+                                        <span>Goods Subtotal</span>
+                                        <span className="tabular-nums">
+                                          {formatINR(latestRev.subtotalPaise)}
+                                        </span>
+                                      </div>
+                                      {latestRev.packagingPaise > 0 && (
+                                        <div className="flex justify-between">
+                                          <span>Packaging Charges</span>
+                                          <span className="tabular-nums">
+                                            {formatINR(latestRev.packagingPaise)}
+                                          </span>
+                                        </div>
+                                      )}
+                                      {latestRev.otherChargesPaise > 0 && (
+                                        <div className="flex justify-between">
+                                          <span>Other Charges</span>
+                                          <span className="tabular-nums">
+                                            {formatINR(latestRev.otherChargesPaise)}
+                                          </span>
+                                        </div>
+                                      )}
+                                      {latestRev.discountPaise > 0 && (
+                                        <div className="flex justify-between text-emerald-400">
+                                          <span>Discount</span>
+                                          <span className="tabular-nums">
+                                            −{formatINR(latestRev.discountPaise)}
+                                          </span>
+                                        </div>
+                                      )}
+                                      <div className="flex justify-between">
+                                        <span>GST</span>
+                                        <span className="tabular-nums">
+                                          {formatINR(latestRev.taxPaise)}
+                                        </span>
+                                      </div>
+                                      <div className="flex justify-between">
+                                        <span>Transportation / Freight</span>
+                                        <span className="tabular-nums">
+                                          {formatINR(latestRev.freightPaise)}
+                                        </span>
+                                      </div>
+                                      <div className="flex justify-between border-t border-border pt-1.5 text-sm font-semibold text-foreground">
+                                        <span>Quotation Total (v{latestRev.versionNumber})</span>
+                                        <span className="tabular-nums text-primary">
+                                          {formatINR(latestRev.totalPaise)}
+                                        </span>
+                                      </div>
+                                    </div>
+
+                                    {latestRev.notes && (
+                                      <p className="text-[11px] text-muted-foreground">
+                                        <strong className="text-foreground">Mill Notes:</strong>{" "}
+                                        {latestRev.notes}
+                                      </p>
+                                    )}
+
+                                    {awaitingQuotationAction && latestRev.status === "Sent" && (
+                                      <div className="space-y-2.5 border-t border-primary/20 pt-2.5">
+                                        <div className="flex flex-wrap gap-2">
+                                          <button
+                                            type="button"
+                                            disabled={busy}
+                                            onClick={() =>
+                                              void handleQuotationDecision(
+                                                order,
+                                                latestRev.versionNumber,
+                                                "accept",
+                                              )
+                                            }
+                                            className={btnGold}
+                                          >
+                                            <CheckCircle2 className="h-3.5 w-3.5" />
+                                            Accept Quotation (v{latestRev.versionNumber})
+                                          </button>
+                                          <button
+                                            type="button"
+                                            disabled={busy}
+                                            onClick={() => {
+                                              setChangeOrderId(order.id);
+                                              setChangeMode("request_changes");
+                                              setChangeNote("");
+                                            }}
+                                            className="rounded-lg border border-amber-500/50 bg-amber-500/10 px-3 py-1.5 text-xs font-medium text-amber-300 cursor-pointer"
+                                          >
+                                            Request Changes
+                                          </button>
+                                          <button
+                                            type="button"
+                                            disabled={busy}
+                                            onClick={() => {
+                                              setChangeOrderId(order.id);
+                                              setChangeMode("reject");
+                                              setChangeNote("");
+                                            }}
+                                            className="inline-flex items-center gap-1 rounded-lg border border-rose-500/40 bg-rose-500/10 px-3 py-1.5 text-xs font-medium text-rose-300 cursor-pointer"
+                                          >
+                                            <XCircle className="h-3.5 w-3.5" />
+                                            Reject
+                                          </button>
+                                        </div>
+
+                                        {changeOrderId === order.id && (
+                                          <div className="rounded-lg border border-border bg-card p-3 space-y-2">
+                                            <textarea
+                                              rows={2}
+                                              value={changeNote}
+                                              onChange={(e) => setChangeNote(e.target.value)}
+                                              placeholder={
+                                                changeMode === "request_changes"
+                                                  ? "Describe the changes requested…"
+                                                  : "Reason for rejecting (optional)…"
+                                              }
+                                              className="w-full rounded-lg border border-input bg-background px-2.5 py-1.5 text-xs text-foreground outline-none focus:border-primary"
+                                            />
+                                            <div className="flex gap-2">
+                                              <button
+                                                type="button"
+                                                disabled={
+                                                  busy ||
+                                                  (changeMode === "request_changes" &&
+                                                    changeNote.trim().length < 3)
+                                                }
+                                                onClick={() =>
+                                                  void handleQuotationDecision(
+                                                    order,
+                                                    latestRev.versionNumber,
+                                                    changeMode,
+                                                    changeNote,
+                                                  )
+                                                }
+                                                className={btnGold}
+                                              >
+                                                Submit
+                                              </button>
+                                              <button
+                                                type="button"
+                                                onClick={() => setChangeOrderId(null)}
+                                                className={btnGhost}
+                                              >
+                                                Cancel
+                                              </button>
+                                            </div>
+                                          </div>
+                                        )}
+                                      </div>
+                                    )}
+
+                                    {olderRevs.length > 0 && (
+                                      <div className="border-t border-border/60 pt-2 space-y-1">
+                                        <p className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
+                                          Revision History ({olderRevs.length} earlier)
+                                        </p>
+                                        {olderRevs.map((rev) => (
+                                          <div
+                                            key={rev.id}
+                                            className="flex items-center justify-between text-[11px] text-muted-foreground"
+                                          >
+                                            <span>
+                                              v{rev.versionNumber} · {formatDateIN(rev.createdAt)} ·{" "}
+                                              {formatINR(rev.totalPaise)}
+                                            </span>
+                                            <span>{rev.status}</span>
+                                          </div>
+                                        ))}
+                                      </div>
+                                    )}
+                                  </div>
+                                ) : order.pricingConfirmed ? (
+                                  <div className="rounded-lg border border-primary/25 bg-primary/5 px-3 py-2 text-xs space-y-1">
+                                    <div className="flex justify-between font-semibold text-foreground">
+                                      <span>Confirmed Total</span>
+                                      <span className="tabular-nums text-primary">
+                                        {formatINR(order.totalPaise)}
+                                      </span>
+                                    </div>
+                                    {awaitingQuotationAction && (
+                                      <button
+                                        type="button"
+                                        disabled={busy}
+                                        onClick={() => void handleLegacyConfirm(order.id)}
+                                        className={`${btnGold} mt-2 w-full`}
+                                      >
+                                        Confirm Order
+                                      </button>
+                                    )}
+                                  </div>
+                                ) : (
+                                  <p className="rounded-lg border border-border bg-card/60 px-2.5 py-1.5 text-[11px] text-muted-foreground/80">
+                                    Quotation pending — you will be notified by email once ready.
+                                  </p>
+                                )}
+
+                                {/* Delivery & Billing Addresses */}
+                                <div className="grid gap-1.5 text-[11px] text-muted-foreground sm:grid-cols-2">
+                                  <p>
+                                    <strong className="text-foreground">Delivery:</strong>{" "}
+                                    {order.deliveryAddress || "—"}
+                                  </p>
+                                  <p>
+                                    <strong className="text-foreground">Billing:</strong>{" "}
+                                    {order.billingAddress || order.deliveryAddress || "—"}
+                                  </p>
+                                </div>
+
+                                {/* Dispatch updates */}
+                                {order.dispatches.length > 0 && (
+                                  <div className="space-y-1 rounded-lg border border-border bg-card/70 px-3 py-2 text-xs">
+                                    <p className="flex items-center gap-1.5 font-medium text-foreground">
+                                      <Truck className="h-3.5 w-3.5 text-primary" /> Dispatch Details
+                                    </p>
+                                    {order.dispatches.map((d) => (
+                                      <p key={d.id} className="text-muted-foreground">
+                                        <span className="font-mono text-foreground">
+                                          {d.dispatchNumber}
+                                        </span>{" "}
+                                        · {d.status}
+                                        {d.transporterName ? ` · ${d.transporterName}` : ""}
+                                        {d.lrNumber ? ` · LR ${d.lrNumber}` : ""}
+                                      </p>
+                                    ))}
+                                  </div>
+                                )}
+
+                                {/* Messages */}
+                                <div className="space-y-2 rounded-lg border border-border bg-card/50 p-2.5">
+                                  <p className="flex items-center gap-1.5 text-[11px] font-medium text-muted-foreground">
+                                    <MessageSquare className="h-3.5 w-3.5 text-primary" /> Messages
+                                    ({msgs.length})
+                                  </p>
+                                  {msgs.slice(-4).map((m) => (
+                                    <div
+                                      key={m.id}
+                                      className="rounded border border-border/70 bg-background/70 px-2.5 py-1.5 text-[11px]"
+                                    >
+                                      <span className="font-semibold text-foreground">
+                                        {m.senderRole === "admin" ? "Prime Fresh" : "You"}:
+                                      </span>{" "}
+                                      <span className="text-muted-foreground">{m.body}</span>
+                                    </div>
+                                  ))}
+                                  <div className="flex gap-1.5">
+                                    <input
+                                      type="text"
+                                      value={messageDrafts[order.id] ?? ""}
+                                      onChange={(e) =>
+                                        setMessageDrafts((prev) => ({
+                                          ...prev,
+                                          [order.id]: e.target.value,
+                                        }))
+                                      }
+                                      placeholder="Send a note to Prime Fresh…"
+                                      className="flex-1 rounded-lg border border-input bg-background px-2.5 py-1.5 text-xs text-foreground outline-none focus:border-primary"
+                                    />
+                                    <button
+                                      type="button"
+                                      disabled={busy || !(messageDrafts[order.id] ?? "").trim()}
+                                      onClick={() => void handleSendOrderMessage(order.id)}
+                                      className={btnGhost}
+                                    >
+                                      <Send className="h-3.5 w-3.5" />
+                                    </button>
+                                  </div>
+                                </div>
                               </div>
-                              {awaitingQuotationAction && (
-                                <button
-                                  type="button"
-                                  disabled={busy}
-                                  onClick={() => void handleLegacyConfirm(order.id)}
-                                  className={`${btnGold} mt-2 w-full`}
-                                >
-                                  Confirm Order
-                                </button>
-                              )}
-                            </div>
-                          ) : (
-                            <p className="rounded-lg border border-border bg-card/60 px-3 py-2 text-xs text-muted-foreground">
-                              Pricing confirmation pending — Prime Fresh will send a formal
-                              quotation here for your review.
-                            </p>
-                          )}
-
-                          {/* Delivery & Billing Addresses */}
-                          <div className="grid gap-2 text-[11px] text-muted-foreground sm:grid-cols-2">
-                            <p>
-                              <strong className="text-foreground">Delivery:</strong>{" "}
-                              {order.deliveryAddress || "—"}
-                            </p>
-                            <p>
-                              <strong className="text-foreground">Billing:</strong>{" "}
-                              {order.billingAddress || order.deliveryAddress || "—"}
-                            </p>
-                          </div>
-
-                          {/* Dispatch updates */}
-                          {order.dispatches.length > 0 && (
-                            <div className="space-y-1.5 rounded-lg border border-border bg-card/70 px-3 py-2.5 text-xs">
-                              <p className="flex items-center gap-1.5 font-medium text-foreground">
-                                <Truck className="h-3.5 w-3.5 text-primary" /> Dispatch Details
-                              </p>
-                              {order.dispatches.map((d) => (
-                                <p key={d.id} className="text-muted-foreground">
-                                  <span className="font-mono text-foreground">
-                                    {d.dispatchNumber}
-                                  </span>{" "}
-                                  · {d.status}
-                                  {d.transporterName ? ` · ${d.transporterName}` : ""}
-                                  {d.lrNumber ? ` · LR ${d.lrNumber}` : ""}
-                                </p>
-                              ))}
-                            </div>
-                          )}
-
-                          {/* Messages */}
-                          <div className="space-y-2 rounded-lg border border-border bg-card/50 p-3">
-                            <p className="flex items-center gap-1.5 text-[11px] font-medium text-muted-foreground">
-                              <MessageSquare className="h-3.5 w-3.5 text-primary" /> Messages (
-                              {msgs.length})
-                            </p>
-                            {msgs.slice(-4).map((m) => (
-                              <div
-                                key={m.id}
-                                className="rounded border border-border/70 bg-background/70 px-2.5 py-1.5 text-[11px]"
-                              >
-                                <span className="font-semibold text-foreground">
-                                  {m.senderRole === "admin" ? "Prime Fresh" : "You"}:
-                                </span>{" "}
-                                <span className="text-muted-foreground">{m.body}</span>
-                              </div>
-                            ))}
-                            <div className="flex gap-1.5">
-                              <input
-                                type="text"
-                                value={messageDrafts[order.id] ?? ""}
-                                onChange={(e) =>
-                                  setMessageDrafts((prev) => ({
-                                    ...prev,
-                                    [order.id]: e.target.value,
-                                  }))
-                                }
-                                placeholder="Send a note to Prime Fresh…"
-                                className="flex-1 rounded-lg border border-input bg-background px-2.5 py-1.5 text-xs text-foreground outline-none focus:border-primary"
-                              />
-                              <button
-                                type="button"
-                                disabled={busy || !(messageDrafts[order.id] ?? "").trim()}
-                                onClick={() => void handleSendOrderMessage(order.id)}
-                                className={btnGhost}
-                              >
-                                <Send className="h-3.5 w-3.5" />
-                              </button>
-                            </div>
-                          </div>
-                          </div>
-                          )}
-                        </article>
-                      );
-                    })}
-                  </div>
-                ))}
+                            )}
+                          </article>
+                        );
+                      })}
+                    </div>
+                  )}
+                </div>
+              )}
 
               {/* TAB 2: SAVED BILLING & DELIVERY ADDRESSES */}
               {activeTab === "addresses" && (
-                <div className="space-y-4">
-                  <div className="flex items-center justify-between">
-                    <p className="text-xs text-muted-foreground">
-                      Saved billing and delivery addresses auto-fill during checkout.
-                    </p>
+                <div className="space-y-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <h3 className="text-sm font-semibold text-foreground">Saved Addresses</h3>
                     <button
                       type="button"
                       onClick={() => {
@@ -1841,9 +1954,9 @@ export function MyOrdersDrawer({
                   {showAddrForm && (
                     <form
                       onSubmit={handleSaveAddress}
-                      className="rounded-xl border border-primary/30 bg-background/70 p-4 space-y-3"
+                      className="rounded-xl border border-primary/30 bg-background/70 p-3.5 space-y-3"
                     >
-                      <div className="grid gap-3 sm:grid-cols-2">
+                      <div className="grid gap-2.5 sm:grid-cols-2">
                         <label className="text-xs text-muted-foreground">
                           Address Type
                           <select
@@ -1930,15 +2043,15 @@ export function MyOrdersDrawer({
                   )}
 
                   {addresses.length === 0 ? (
-                    <div className="rounded-xl border border-dashed border-border py-10 text-center text-xs text-muted-foreground">
-                      No saved addresses yet. Add a billing or delivery address above.
+                    <div className="rounded-xl border border-dashed border-border py-6 px-4 text-center text-[11px] text-muted-foreground/80">
+                      No saved addresses yet.
                     </div>
                   ) : (
                     <div className="space-y-2.5">
                       {addresses.map((addr) => (
                         <div
                           key={addr.id}
-                          className="flex items-start justify-between gap-3 rounded-xl border border-border bg-background/60 p-4 text-xs"
+                          className="flex items-start justify-between gap-3 rounded-xl border border-border bg-background/60 p-3.5 text-xs"
                         >
                           <div>
                             <div className="flex items-center gap-2">
@@ -1977,12 +2090,9 @@ export function MyOrdersDrawer({
               {activeTab === "profile" && (
                 <form
                   onSubmit={handleUpdateProfile}
-                  className="rounded-xl border border-border bg-background/60 p-5 space-y-4"
+                  className="rounded-xl border border-border bg-background/60 p-3.5 space-y-3"
                 >
-                  <p className="text-xs text-muted-foreground">
-                    Update your company details used for quotations, billing, and GST invoices.
-                  </p>
-                  <div className="grid gap-3.5 sm:grid-cols-2">
+                  <div className="grid gap-2.5 sm:grid-cols-2">
                     <label className="text-xs text-muted-foreground sm:col-span-2">
                       Business / Company Name *
                       <input
@@ -2041,147 +2151,28 @@ export function MyOrdersDrawer({
                 </form>
               )}
 
-              {/* TAB 4: EMAIL OTP-VERIFIED LINK PREVIOUS GUEST ORDERS */}
-              {activeTab === "link" && (
-                <div className="rounded-xl border border-border bg-background/60 p-4 sm:p-5 space-y-4">
-                  <div>
-                    <p className="text-sm font-semibold text-foreground">
-                      Link Previous Guest Orders
-                    </p>
-                    <p className="mt-1 text-xs text-muted-foreground">
-                      If you placed orders as a guest before signing in, verify the email address
-                      used on those orders via Email OTP to securely import them into your account
-                      history.
-                    </p>
+              {/* Compact Support Section */}
+              {(supportContact?.email || supportContact?.phone) && (
+                <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border/70 bg-background/40 px-3 py-2 text-[11px]">
+                  <span className="font-medium text-muted-foreground/80">Need Help?</span>
+                  <div className="flex flex-wrap items-center gap-3">
+                    {supportContact.email && (
+                      <a
+                        href={`mailto:${supportContact.email}`}
+                        className="text-primary hover:underline"
+                      >
+                        Contact Support
+                      </a>
+                    )}
+                    {supportContact.phone && (
+                      <a
+                        href={supportContact.phoneHref || `tel:${supportContact.phone}`}
+                        className="text-muted-foreground hover:text-foreground"
+                      >
+                        {supportContact.phone}
+                      </a>
+                    )}
                   </div>
-
-                  {linkStage === "contact" ? (
-                    <form onSubmit={handleRequestLinkOtp} className="space-y-3">
-                      <div className="grid grid-cols-2 gap-1 rounded-lg border border-border bg-card p-1 text-xs font-medium">
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setLinkBy("email");
-                            setError("");
-                          }}
-                          className={`rounded-md py-1.5 transition cursor-pointer ${
-                            linkBy === "email"
-                              ? "bg-primary text-primary-foreground"
-                              : "text-muted-foreground hover:text-foreground"
-                          }`}
-                        >
-                          By Email
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setLinkBy("phone");
-                            setError("");
-                          }}
-                          className={`rounded-md py-1.5 transition cursor-pointer ${
-                            linkBy === "phone"
-                              ? "bg-primary text-primary-foreground"
-                              : "text-muted-foreground hover:text-foreground"
-                          }`}
-                        >
-                          By Mobile (Legacy)
-                        </button>
-                      </div>
-
-                      {linkBy === "email" ? (
-                        <label className="block text-xs text-muted-foreground">
-                          Email Address Used on Guest Orders *
-                          <input
-                            required
-                            type="email"
-                            value={linkEmail}
-                            onChange={(e) => setLinkEmail(e.target.value)}
-                            placeholder="orders@company.com"
-                            className={fieldCls}
-                          />
-                        </label>
-                      ) : (
-                        <label className="block text-xs text-muted-foreground">
-                          Mobile Number Used on Older Guest Orders *
-                          <input
-                            required
-                            type="tel"
-                            value={linkPhone}
-                            onChange={(e) => setLinkPhone(e.target.value)}
-                            placeholder="+91 98XXXXXXXX"
-                            className={fieldCls}
-                          />
-                        </label>
-                      )}
-                      <button type="submit" disabled={busy} className={btnGold}>
-                        <KeyRound className="h-3.5 w-3.5" />
-                        {busy ? "Checking guest orders…" : "Send Email Verification OTP"}
-                      </button>
-                    </form>
-                  ) : (
-                    <form onSubmit={handleVerifyLinkOtp} className="space-y-3">
-                      <p className="text-xs text-muted-foreground">
-                        Found{" "}
-                        <strong className="text-foreground">
-                          {linkOtpMeta?.linkableCount} guest order(s)
-                        </strong>{" "}
-                        matching{" "}
-                        <strong className="text-foreground break-all">
-                          {linkOtpMeta?.maskedEmail || linkOtpMeta?.maskedPhone}
-                        </strong>
-                        .
-                      </p>
-
-                      {linkOtpMeta?.deliveredViaProvider ? (
-                        <div className="rounded-lg border border-emerald-500/40 bg-emerald-500/10 p-3 text-xs text-emerald-300">
-                          A 6-digit verification code has been emailed to {linkOtpMeta.maskedEmail}.
-                        </div>
-                      ) : (
-                        <div className="rounded-lg border border-amber-500/40 bg-amber-500/10 p-3 text-xs text-amber-300 space-y-1">
-                          <p>Live email delivery is not yet configured on this server.</p>
-                          {import.meta.env.DEV && linkOtpMeta?.devPreviewOtp && (
-                            <p>
-                              Local verification code:{" "}
-                              <strong className="font-mono text-primary">
-                                {linkOtpMeta.devPreviewOtp}
-                              </strong>
-                            </p>
-                          )}
-                        </div>
-                      )}
-
-                      <label className="block text-xs text-muted-foreground">
-                        6-Digit Verification OTP *
-                        <input
-                          required
-                          inputMode="numeric"
-                          maxLength={6}
-                          value={linkOtp}
-                          onChange={(e) =>
-                            setLinkOtp(e.target.value.replace(/\D/g, "").slice(0, 6))
-                          }
-                          placeholder="Enter 6-digit OTP"
-                          className={`${fieldCls} text-center font-mono tracking-[0.3em]`}
-                        />
-                      </label>
-                      <div className="flex flex-wrap gap-2">
-                        <button
-                          type="submit"
-                          disabled={busy || linkOtp.length !== 6}
-                          className={btnGold}
-                        >
-                          {busy ? "Linking…" : "Verify & Link Guest Orders"}
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => setLinkStage("contact")}
-                          className={btnGhost}
-                        >
-                          Back
-                        </button>
-                      </div>
-                    </form>
-                  )}
                 </div>
               )}
             </div>

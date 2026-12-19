@@ -18,6 +18,7 @@ import {
 } from "@backend/models/pricing";
 import {
   buildPackCartItem,
+  getProductPackagingChoices,
   loadCartFromStorage,
   loadDeliveryLocation,
   mapCategoryToFamily,
@@ -918,7 +919,20 @@ export function HomePage({
                 <select
                   required
                   value={form.product}
-                  onChange={(e) => setForm((prev) => ({ ...prev, product: e.target.value }))}
+                  onChange={(e) => {
+                    const nextProduct = e.target.value;
+                    const matched = products.find((p) => p.name === nextProduct);
+                    const nextChoices = getProductPackagingChoices(matched);
+                    setForm((prev) => ({
+                      ...prev,
+                      product: nextProduct,
+                      packagingPreference:
+                        nextChoices.length > 0 &&
+                        !nextChoices.some((c) => c.value === prev.packagingPreference)
+                          ? ""
+                          : prev.packagingPreference,
+                    }));
+                  }}
                   className="mt-1.5 w-full rounded-lg border border-input bg-background px-3 py-2.5 font-normal text-foreground invalid:text-muted-foreground/80 outline-none focus:border-primary"
                 >
                   <option disabled value="">e.g. Mustard Oil</option>
@@ -934,20 +948,63 @@ export function HomePage({
                 )}
               </label>
 
-              <Field
-                label="Quantity"
-                placeholder="e.g. 500 litres or 2 tonnes"
-                value={form.quantity}
-                {...(errors["quantity"] ? { error: errors["quantity"] } : {})}
-                onChange={(value) => setForm((prev) => ({ ...prev, quantity: value }))}
-              />
+              {(() => {
+                const selectedBulkProduct = products.find((p) => p.name === form.product) ?? null;
+                const bulkPackChoices = getProductPackagingChoices(selectedBulkProduct);
+                const qtyPlaceholder =
+                  selectedBulkProduct?.cat === "Oils"
+                    ? "e.g. 500 litres or 20 tins"
+                    : selectedBulkProduct?.cat === "Cakes" || selectedBulkProduct?.cat === "Seeds"
+                      ? "e.g. 2 tonnes or 50 bags"
+                      : "e.g. 500 litres or 2 tonnes";
+                return (
+                  <>
+                    <Field
+                      label="Quantity"
+                      placeholder={qtyPlaceholder}
+                      value={form.quantity}
+                      {...(errors["quantity"] ? { error: errors["quantity"] } : {})}
+                      onChange={(value) => setForm((prev) => ({ ...prev, quantity: value }))}
+                    />
 
-              <Field
-                label="Packaging preference"
-                placeholder="e.g. 15L tins, 200L drums, 50kg bags"
-                value={form.packagingPreference}
-                onChange={(value) => setForm((prev) => ({ ...prev, packagingPreference: value }))}
-              />
+                    {bulkPackChoices.length > 0 ? (
+                      <label className="text-sm text-muted-foreground">
+                        Packaging preference
+                        <select
+                          value={form.packagingPreference}
+                          onChange={(e) =>
+                            setForm((prev) => ({ ...prev, packagingPreference: e.target.value }))
+                          }
+                          className="mt-1.5 w-full rounded-lg border border-input bg-background px-3 py-2.5 font-normal text-foreground outline-none focus:border-primary"
+                        >
+                          <option value="">
+                            Select packaging for {selectedBulkProduct?.name}
+                          </option>
+                          {bulkPackChoices.map((choice) => (
+                            <option key={choice.value} value={choice.value}>
+                              {choice.label}
+                            </option>
+                          ))}
+                          <option value="Custom packaging">Custom packaging</option>
+                        </select>
+                      </label>
+                    ) : (
+                      <Field
+                        label="Packaging preference"
+                        placeholder={
+                          form.product === "Multiple / Custom Products"
+                            ? "Specify packaging preferences"
+                            : "Select a product first for packaging options"
+                        }
+                        value={form.packagingPreference}
+                        onChange={(value) =>
+                          setForm((prev) => ({ ...prev, packagingPreference: value }))
+                        }
+                      />
+                    )}
+                  </>
+                );
+              })()}
 
               <Field
                 label="Delivery location"
@@ -1432,6 +1489,11 @@ export function HomePage({
         }}
         customer={customer}
         initialOrderRef={focusedOrderRef}
+        supportContact={{
+          email: business.email,
+          phone: business.phone,
+          phoneHref: business.phoneHref,
+        }}
         onNotificationsChanged={() => setNotifRefreshKey((k) => k + 1)}
         onReorder={handleReorder}
         onAuthChange={(nextCustomer) => {

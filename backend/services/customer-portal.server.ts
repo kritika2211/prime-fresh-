@@ -1380,8 +1380,11 @@ export async function submitPublicBulkOrder(
 
   const normalizedEmail = (input.email ?? "").trim().toLowerCase();
   const normalizedPhone = normalizePhoneDigits(input.phone ?? "");
-  if (normalizedPhone.length !== 10) {
+  if (normalizedPhone.length > 0 && normalizedPhone.length !== 10) {
     throw new Error("Enter a valid 10-digit mobile number.");
+  }
+  if (!normalizedEmail && normalizedPhone.length !== 10) {
+    throw new Error("Enter a valid email address to receive order updates.");
   }
   const signedInCustomer = await getCurrentCustomer(options?.explicitToken);
 

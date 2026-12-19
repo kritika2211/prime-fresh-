@@ -32,6 +32,7 @@ import {
   FAMILY_PACK_OPTIONS,
   buildPackCartItem,
   formatQty,
+  getStandardOptionsForProduct,
   parseConfiguredVariant,
   summarizeCartByUnit,
   toBulkOrderPayloadItems,
@@ -326,8 +327,12 @@ export function OrderBasketDrawer({
       return;
     }
     const phoneDigits = phone.replace(/\D/g, "");
-    if (phoneDigits.length !== 10) {
+    if (phoneDigits.length > 0 && phoneDigits.length !== 10) {
       setError("Enter a valid 10-digit mobile number.");
+      return;
+    }
+    if (!email.trim() && phoneDigits.length !== 10) {
+      setError("Enter your email address to receive order updates.");
       return;
     }
     if (email.trim() && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())) {
@@ -655,7 +660,15 @@ export function OrderBasketDrawer({
                 const activeVariants = (matchedProd?.packaging ?? []).filter(
                   (v) => v.is_active !== 0,
                 );
-                const stdOptions = FAMILY_PACK_OPTIONS[item.categoryFamily];
+                const stdOptions = getStandardOptionsForProduct(
+                  item.categoryFamily,
+                  activeVariants.length,
+                );
+                const currentPackKey = getCurrentPackSelectKey(item);
+                const visibleStdOptions =
+                  item.packagingMode === "pack" && !stdOptions.some((o) => o.key === currentPackKey)
+                    ? FAMILY_PACK_OPTIONS[item.categoryFamily]
+                    : stdOptions;
 
                 return (
                   <div
@@ -724,7 +737,7 @@ export function OrderBasketDrawer({
                             </optgroup>
                           )}
                           <optgroup label="Standard Options">
-                            {stdOptions.map((opt) => (
+                            {visibleStdOptions.map((opt) => (
                               <option key={opt.key} value={opt.key}>
                                 {opt.label}
                               </option>
@@ -1170,13 +1183,11 @@ export function OrderBasketDrawer({
                 </label>
 
                 <label className="text-xs text-muted-foreground">
-                  Phone Number (10 Digits) *
+                  Phone Number (Optional)
                   <input
-                    required
                     type="tel"
                     inputMode="numeric"
                     maxLength={10}
-                    pattern="[0-9]{10}"
                     value={phone}
                     onKeyDown={(e) => {
                       if (
@@ -1219,37 +1230,6 @@ export function OrderBasketDrawer({
                   />
                 </label>
 
-                <label className="text-xs text-muted-foreground">
-                  Delivery State
-                  <select
-                    value={deliveryState}
-                    onChange={(e) => updateLocation({ state: e.target.value })}
-                    className={fieldCls}
-                  >
-                    <option value="">Select state…</option>
-                    {INDIAN_STATES.map((st) => (
-                      <option key={st} value={st}>
-                        {st}
-                      </option>
-                    ))}
-                  </select>
-                </label>
-
-                <label className="text-xs text-muted-foreground">
-                  PIN Code
-                  <input
-                    type="text"
-                    inputMode="numeric"
-                    maxLength={6}
-                    value={deliveryPincode}
-                    onChange={(e) =>
-                      updateLocation({ pincode: e.target.value.replace(/\D/g, "").slice(0, 6) })
-                    }
-                    placeholder="e.g. 302013"
-                    className={`${fieldCls} tabular-nums`}
-                  />
-                </label>
-
                 <label className="text-xs text-muted-foreground sm:col-span-2">
                   Delivery Location / Complete Address *
                   <input
@@ -1263,10 +1243,41 @@ export function OrderBasketDrawer({
 
                 <details className="sm:col-span-2 rounded-xl border border-border bg-background/40 p-3 text-xs">
                   <summary className="cursor-pointer font-medium text-muted-foreground hover:text-foreground">
-                    Optional: GSTIN, Billing Address &amp; Delivery Notes
+                    Optional: State, PIN, GSTIN, Billing Address &amp; Notes
                   </summary>
-                  <div className="mt-3 space-y-3">
-                    <label className="block text-xs text-muted-foreground">
+                  <div className="mt-3 grid gap-3 sm:grid-cols-2">
+                    <label className="text-xs text-muted-foreground">
+                      Delivery State
+                      <select
+                        value={deliveryState}
+                        onChange={(e) => updateLocation({ state: e.target.value })}
+                        className={fieldCls}
+                      >
+                        <option value="">Select state…</option>
+                        {INDIAN_STATES.map((st) => (
+                          <option key={st} value={st}>
+                            {st}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+
+                    <label className="text-xs text-muted-foreground">
+                      PIN Code
+                      <input
+                        type="text"
+                        inputMode="numeric"
+                        maxLength={6}
+                        value={deliveryPincode}
+                        onChange={(e) =>
+                          updateLocation({ pincode: e.target.value.replace(/\D/g, "").slice(0, 6) })
+                        }
+                        placeholder="e.g. 302013"
+                        className={`${fieldCls} tabular-nums`}
+                      />
+                    </label>
+
+                    <label className="block text-xs text-muted-foreground sm:col-span-2">
                       GSTIN (Optional)
                       <input
                         value={gstin}
@@ -1276,7 +1287,7 @@ export function OrderBasketDrawer({
                         className={`${fieldCls} font-mono uppercase`}
                       />
                     </label>
-                    <label className="flex items-center gap-2 text-xs text-foreground cursor-pointer">
+                    <label className="flex items-center gap-2 text-xs text-foreground cursor-pointer sm:col-span-2">
                       <input
                         type="checkbox"
                         checked={billingSameAsDelivery}
@@ -1286,7 +1297,7 @@ export function OrderBasketDrawer({
                       <span>Billing address is the same as delivery address</span>
                     </label>
                     {!billingSameAsDelivery && (
-                      <label className="block text-xs text-muted-foreground">
+                      <label className="block text-xs text-muted-foreground sm:col-span-2">
                         Billing Address *
                         <input
                           required
@@ -1297,7 +1308,7 @@ export function OrderBasketDrawer({
                         />
                       </label>
                     )}
-                    <label className="block text-xs text-muted-foreground">
+                    <label className="block text-xs text-muted-foreground sm:col-span-2">
                       Special Delivery Instructions / Notes (Optional)
                       <textarea
                         rows={2}
@@ -1310,37 +1321,6 @@ export function OrderBasketDrawer({
                   </div>
                 </details>
               </div>
-
-              {!customer && (
-                <div className="rounded-xl border border-border bg-background/50 p-3.5 space-y-2.5">
-                  <label className="flex items-start gap-2.5 text-xs text-foreground cursor-pointer">
-                    <input
-                      type="checkbox"
-                      checked={createAccount}
-                      onChange={(e) => setCreateAccount(e.target.checked)}
-                      className="mt-0.5 accent-[var(--primary)]"
-                    />
-                    <span>
-                      <strong>Optional: Create a Buyer Account</strong> (not required to place or
-                      track orders — gives you saved addresses and 1-click reorders).
-                    </span>
-                  </label>
-                  {createAccount && (
-                    <label className="block text-xs text-muted-foreground">
-                      Set Password (minimum 8 characters) *
-                      <input
-                        type="password"
-                        required
-                        minLength={8}
-                        value={password}
-                        onChange={(e) => setPassword(e.target.value)}
-                        placeholder="Choose a secure password"
-                        className={fieldCls}
-                      />
-                    </label>
-                  )}
-                </div>
-              )}
 
               <div className="rounded-xl border border-border bg-background/40 p-3.5 space-y-2.5 text-xs">
                 <p className="text-muted-foreground leading-relaxed">

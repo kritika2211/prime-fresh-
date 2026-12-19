@@ -33,6 +33,7 @@ import {
   FAMILY_PACK_OPTIONS,
   buildPackCartItem,
   formatQty,
+  getStandardOptionsForProduct,
   parseConfiguredVariant,
   type CartItem,
 } from "@frontend/services/cart";
@@ -88,7 +89,9 @@ export function ProductDetailModal({
 }) {
   const business = useBusiness();
   const activeVariants = (product?.packaging ?? []).filter((v) => v.is_active !== 0);
-  const standardOptions = product ? FAMILY_PACK_OPTIONS[product.cat] : [];
+  const standardOptions = product
+    ? getStandardOptionsForProduct(product.cat, activeVariants.length)
+    : [];
 
   const [selectedKey, setSelectedKey] = useState("");
   const [packCountStr, setPackCountStr] = useState("10");
