@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { ClipboardList, MessageCircle, ShoppingBag, User } from "lucide-react";
+import { ClipboardList, Menu, MessageCircle, ShoppingBag, User, X } from "lucide-react";
 import { useBusiness } from "@frontend/services/business-context";
 import { validateEnquiry } from "@frontend/services/workflow";
 import { submitPublicRfq } from "@backend/routes/public.routes";
@@ -373,6 +373,7 @@ export function HomePage({
   const [basketInitialStep, setBasketInitialStep] = useState<"basket" | "checkout">("basket");
   const [ordersOpen, setOrdersOpen] = useState(false);
   const [drawerMode, setDrawerMode] = useState<"orders" | "account">("orders");
+  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [focusedOrderRef, setFocusedOrderRef] = useState<string | null>(null);
   const [notifRefreshKey, setNotifRefreshKey] = useState(0);
   const [cartItems, setCartItems] = useState<CartItem[]>([]);
@@ -519,55 +520,73 @@ export function HomePage({
       <a href="#main" className="sr-only focus:not-sr-only">
         Skip to content
       </a>
-      <header className="fixed inset-x-0 top-0 z-50 bg-background/70 backdrop-blur-md">
+      <header className="fixed inset-x-0 top-0 z-50 border-b border-primary/20 bg-background/85 backdrop-blur-md">
         <div className="storefront-header-inner">
-          <div className="flex shrink-0 items-center gap-2">
+          {/* 1. My Account (extreme left) + separator + 2. Brand Logo & Name */}
+          <div className="flex min-w-0 items-center gap-2 sm:gap-2.5">
             <button
               type="button"
               onClick={() => {
+                setMobileMenuOpen(false);
                 setFocusedOrderRef(null);
                 setDrawerMode("account");
                 setOrdersOpen(true);
               }}
               aria-label="Account"
-              title="Account"
-              className="inline-flex h-9 w-9 items-center justify-center rounded-full border border-border bg-background/80 text-xs font-semibold text-primary transition hover:border-primary hover:bg-primary/10 cursor-pointer"
+              title="My Account"
+              className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-lg text-primary transition hover:bg-primary/10 hover:text-foreground cursor-pointer"
             >
-              {customer ? (
-                <span>
-                  {(customer.contactPerson || customer.businessName).trim().slice(0, 1).toUpperCase()}
-                </span>
-              ) : (
-                <User className="h-4 w-4" />
-              )}
+              <User className="h-[18px] w-[18px]" strokeWidth={1.75} />
             </button>
-            <a href="#" aria-label={business.tradeName + " home"} className="shrink-0">
-              <img src="/images/emblem.png" alt="" className="size-10" />
+
+            <span aria-hidden="true" className="h-5 w-px shrink-0 bg-primary/25" />
+
+            <a
+              href="#"
+              aria-label={business.tradeName + " home"}
+              className="flex min-w-0 items-center gap-2"
+            >
+              <img src="/images/emblem.png" alt="" className="h-7 w-7 sm:h-8 sm:w-8 shrink-0" />
+              <span className="truncate font-display text-sm sm:text-base font-medium tracking-tight text-foreground">
+                {business.tradeName}
+              </span>
             </a>
           </div>
-          <nav aria-label="Main navigation" className="storefront-navigation text-muted-foreground">
+
+          {/* Desktop Center Navigation */}
+          <nav
+            aria-label="Main navigation"
+            className="storefront-navigation hidden md:flex items-center justify-center gap-5 text-sm text-muted-foreground"
+          >
             {NAV.filter(([, href]) => href !== "#catalog").map(([label, href]) => (
               <a
                 key={href}
                 href={href}
-                className="hover:text-foreground"
+                className="whitespace-nowrap transition hover:text-foreground"
               >
                 {label}
               </a>
             ))}
           </nav>
-          <div className="storefront-tools flex shrink-0 items-center gap-2">
+
+          {/* Right Action Group: separator + 3. Notifications + (Desktop My Orders) + 4. Cart + 5. Hamburger */}
+          <div className="storefront-tools flex shrink-0 items-center gap-1 sm:gap-1.5">
+            <span aria-hidden="true" className="mr-0.5 h-5 w-px shrink-0 bg-primary/25" />
+
             <NotificationBell
               refreshTrigger={notifRefreshKey}
               onOpenOrder={(orderRef) => {
                 setFocusedOrderRef(orderRef);
+                setDrawerMode("orders");
                 setOrdersOpen(true);
               }}
               onOpenMyOrders={() => {
                 setFocusedOrderRef(null);
+                setDrawerMode("orders");
                 setOrdersOpen(true);
               }}
             />
+
             <button
               type="button"
               onClick={() => {
@@ -577,29 +596,79 @@ export function HomePage({
               }}
               aria-label="My Orders"
               title="My Orders"
-              className="inline-flex items-center gap-1.5 rounded-lg border border-border px-3 py-2 text-xs sm:text-sm font-medium text-foreground transition hover:border-primary hover:text-primary cursor-pointer"
+              className="hidden md:inline-flex h-9 w-9 items-center justify-center rounded-lg text-primary transition hover:bg-primary/10 hover:text-foreground cursor-pointer"
             >
-              <ClipboardList className="h-4 w-4 text-primary" />
+              <ClipboardList className="h-[18px] w-[18px]" strokeWidth={1.75} />
             </button>
+
             <button
               type="button"
               onClick={() => {
+                setMobileMenuOpen(false);
                 setBasketInitialStep("basket");
                 setBasketOpen(true);
               }}
               aria-label={`Order Basket (${cartItems.length} items)`}
               title="Basket"
-              className="relative inline-flex items-center gap-1.5 rounded-lg border border-border px-3 py-2 text-xs sm:text-sm font-medium text-foreground transition hover:border-primary hover:text-primary cursor-pointer"
+              className="relative inline-flex h-9 w-9 items-center justify-center rounded-lg text-primary transition hover:bg-primary/10 hover:text-foreground cursor-pointer"
             >
-              <ShoppingBag className="h-4 w-4 text-primary" />
+              <ShoppingBag className="h-[18px] w-[18px]" strokeWidth={1.75} />
               {cartItems.length > 0 && (
-                <span className="inline-flex min-w-[20px] items-center justify-center rounded-full bg-gold px-1.5 py-0.5 text-[11px] font-semibold leading-none text-primary-foreground tabular-nums">
+                <span className="absolute right-0.5 top-0.5 inline-flex min-w-[16px] items-center justify-center rounded-full bg-gold px-1 py-0.5 text-[10px] font-semibold leading-none text-primary-foreground tabular-nums">
                   {cartItems.length}
                 </span>
               )}
             </button>
+
+            <button
+              type="button"
+              onClick={() => setMobileMenuOpen((v) => !v)}
+              aria-label={mobileMenuOpen ? "Close menu" : "Open menu"}
+              aria-expanded={mobileMenuOpen}
+              className="inline-flex md:hidden h-9 w-9 items-center justify-center rounded-lg text-primary transition hover:bg-primary/10 hover:text-foreground cursor-pointer"
+            >
+              {mobileMenuOpen ? (
+                <X className="h-[18px] w-[18px]" strokeWidth={1.75} />
+              ) : (
+                <Menu className="h-[18px] w-[18px]" strokeWidth={1.75} />
+              )}
+            </button>
           </div>
         </div>
+
+        {/* Mobile Hamburger Menu Panel */}
+        {mobileMenuOpen && (
+          <nav
+            aria-label="Mobile navigation"
+            className="md:hidden border-t border-primary/20 bg-background/95 px-4 py-2.5 backdrop-blur-md"
+          >
+            <div className="flex flex-col divide-y divide-border/60 text-sm">
+              {NAV.filter(([, href]) => href !== "#catalog").map(([label, href]) => (
+                <a
+                  key={href}
+                  href={href}
+                  onClick={() => setMobileMenuOpen(false)}
+                  className="py-2.5 text-foreground/90 transition hover:text-primary"
+                >
+                  {label}
+                </a>
+              ))}
+              <button
+                type="button"
+                onClick={() => {
+                  setMobileMenuOpen(false);
+                  setFocusedOrderRef(null);
+                  setDrawerMode("orders");
+                  setOrdersOpen(true);
+                }}
+                className="flex items-center gap-2 py-2.5 text-left font-medium text-primary cursor-pointer"
+              >
+                <ClipboardList className="h-4 w-4" strokeWidth={1.75} />
+                My Orders
+              </button>
+            </div>
+          </nav>
+        )}
       </header>
 
       <main id="main">

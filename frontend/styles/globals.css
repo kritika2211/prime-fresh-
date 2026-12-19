@@ -370,33 +370,32 @@
   --section-glow: color-mix(in oklch, var(--primary) 5%, transparent);
 }
 .storefront-header-inner {
-  display: grid;
-  grid-template-columns: 2.5rem minmax(0, 1fr) auto;
-  align-items: center;
-  gap: clamp(1rem, 3vw, 3rem);
-  padding: 1rem var(--page-gutter);
-}
-.storefront-navigation {
   display: flex;
   align-items: center;
-  justify-content: space-evenly;
-  gap: .75rem;
-  font-size: .875rem;
+  justify-content: space-between;
+  gap: .5rem;
+  padding: .625rem .75rem;
+  max-width: 100%;
+}
+@media (min-width: 48rem) {
+  .storefront-header-inner {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+    align-items: center;
+    gap: 1.5rem;
+    padding: .75rem var(--page-gutter);
+  }
+  .storefront-tools {
+    justify-self: end;
+  }
 }
 .storefront-navigation a {
   display: flex;
   align-items: center;
   justify-content: center;
-  min-height: 2.5rem;
+  min-height: 2.25rem;
   text-align: center;
 }
-.storefront-tools > button, .storefront-tools > div > button {
-  width: 2.5rem;
-  height: 2.5rem;
-  justify-content: center;
-  padding: 0;
-}
-.storefront-tools button > .bg-gold { position: absolute; top: -.375rem; right: -.25rem; }
 .storefront-section {
   padding-block: var(--section-space);
   scroll-margin-top: var(--header-offset);
@@ -670,21 +669,7 @@
   .storefront-dialog :is(input, select, textarea) { min-width: 0; }
 }
 @media (max-width: 39.99rem) {
-  .storefront { --header-offset: 7rem; }
-  .storefront-header-inner { padding: .75rem 1rem 0; gap: .25rem 1rem; }
-  .storefront-tools { grid-column: 3; grid-row: 1; }
-  .storefront-navigation {
-    grid-column: 1 / -1;
-    grid-row: 2;
-    display: grid;
-    grid-template-columns: repeat(4, minmax(0, 1fr));
-    gap: .25rem;
-    width: 100%;
-    font-size: .75rem;
-    line-height: 1.2;
-    border-top: 1px solid var(--color-border);
-  }
-  .storefront-navigation a { min-height: 3rem; padding: .25rem; }
+  .storefront { --header-offset: 3.75rem; }
 }
 @media (min-width: 30rem) and (max-width: 47.99rem) {
   .catalog-categories { grid-template-columns: repeat(4, minmax(0, 1fr)); }
