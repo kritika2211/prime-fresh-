@@ -189,6 +189,7 @@ export function AdminPage() {
         authenticated: false,
         principal: null,
         needsBootstrap: false,
+        needsSetupKey: false,
         ownerKeyEnabled: false,
         configError: "",
       });
@@ -238,8 +239,7 @@ export function AdminPage() {
                   o.status === "Ready for Dispatch"),
             ).length
           : 0;
-      const notifications =
-        dashRes && dashRes.ok ? dashRes.data.unreadNotifications ?? 0 : 0;
+      const notifications = dashRes && dashRes.ok ? (dashRes.data.unreadNotifications ?? 0) : 0;
       setBadgeCounts({ enquiries, orders, notifications });
     }
     void loadCounts();
@@ -366,6 +366,7 @@ export function AdminPage() {
     return (
       <AdminAuthScreen
         needsBootstrap={auth.needsBootstrap}
+        needsSetupKey={auth.needsSetupKey}
         ownerKeyEnabled={auth.ownerKeyEnabled}
         configError={auth.configError}
         onSuccess={() => void refreshAuth()}
@@ -407,7 +408,9 @@ export function AdminPage() {
           { key: "order_history" as const, label: "Order History", icon: History },
         ]
       : []),
-    ...(canAccess("enquiries") ? [{ key: "enquiries" as const, label: "Enquiries", icon: Inbox }] : []),
+    ...(canAccess("enquiries")
+      ? [{ key: "enquiries" as const, label: "Enquiries", icon: Inbox }]
+      : []),
     ...(canAccess("quotations")
       ? [{ key: "quotations" as const, label: "Quotations", icon: FileText }]
       : []),
@@ -476,8 +479,7 @@ export function AdminPage() {
             const active =
               view === item.key ||
               (item.key === "catalog" && (view === "stock" || view === "pricing")) ||
-              (item.key === "production" &&
-                (view === "purchases" || view === "suppliers")) ||
+              (item.key === "production" && (view === "purchases" || view === "suppliers")) ||
               (item.key === "settings" &&
                 (view === "documents" || view === "website" || view === "staff"));
             return (
@@ -703,7 +705,9 @@ export function AdminPage() {
                       </span>
                       <div className="min-w-0">
                         <p className="text-[15px] font-semibold text-foreground">{item.label}</p>
-                        <p className="truncate text-[13px] text-muted-foreground">{item.subtitle}</p>
+                        <p className="truncate text-[13px] text-muted-foreground">
+                          {item.subtitle}
+                        </p>
                       </div>
                     </div>
                     <div className="flex shrink-0 items-center gap-2">
@@ -915,19 +919,13 @@ export function AdminPage() {
       icon: LayoutGrid,
       active:
         view === "more" ||
-        (view !== "home" &&
-          view !== "orders" &&
-          view !== "enquiries" &&
-          view !== "catalog"),
+        (view !== "home" && view !== "orders" && view !== "enquiries" && view !== "catalog"),
       onClick: () => openView("more"),
     },
   ];
 
   const isFactorySection =
-    view === "stock" ||
-    view === "production" ||
-    view === "purchases" ||
-    view === "suppliers";
+    view === "stock" || view === "production" || view === "purchases" || view === "suppliers";
 
   return (
     <div className="admin-shell flex min-h-screen flex-col">

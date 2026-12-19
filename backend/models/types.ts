@@ -12,13 +12,7 @@ export const ENQUIRY_STATUSES = [
 ] as const;
 export type EnquiryStatus = (typeof ENQUIRY_STATUSES)[number];
 
-export const QUOTATION_STATUSES = [
-  "Draft",
-  "Sent",
-  "Accepted",
-  "Rejected",
-  "Expired",
-] as const;
+export const QUOTATION_STATUSES = ["Draft", "Sent", "Accepted", "Rejected", "Expired"] as const;
 export type QuotationStatus = (typeof QUOTATION_STATUSES)[number];
 
 export const ORDER_STATUSES = [
@@ -117,13 +111,13 @@ export const publicBulkOrderSchema = z
       .trim()
       .max(12)
       .optional()
-      .refine(
-        (v) => !v || /^\d{6}$/.test(v),
-        "PIN code must be 6 digits if provided.",
-      ),
+      .refine((v) => !v || /^\d{6}$/.test(v), "PIN code must be 6 digits if provided."),
     specialInstructions: z.string().trim().max(1500).optional(),
     notes: z.string().trim().max(3000).optional().default(""),
-    items: z.array(bulkOrderItemSchema).min(1, "Add at least one product to your order basket.").max(50),
+    items: z
+      .array(bulkOrderItemSchema)
+      .min(1, "Add at least one product to your order basket.")
+      .max(50),
     createAccountPassword: z
       .string()
       .max(128)
@@ -671,7 +665,11 @@ export const publicEnquirySchema = z.object({
   quantity: z.number().finite().positive("Enter a quantity greater than zero.").max(10_000_000),
   unit: z.enum(QUANTITY_UNITS),
   packagingPreference: z.string().trim().max(160),
-  deliveryLocation: z.string().trim().min(2, "Enter the delivery city, state, or pincode.").max(200),
+  deliveryLocation: z
+    .string()
+    .trim()
+    .min(2, "Enter the delivery city, state, or pincode.")
+    .max(200),
   requirements: z.string().trim().max(3000),
   websiteHoneypot: z.string().max(200).optional().default(""),
 });
@@ -801,28 +799,76 @@ export type StaffPrincipal = {
 
 const settingText = z.string().trim().max(500);
 const contactEmail = z.string().trim().email().max(254);
-const contactPhone = z.string().trim().regex(/^\+?[\d\s().-]+$/, "Enter a valid phone number.")
-  .refine(value => /^\d{7,15}$/.test(value.replace(/\D/g, "")), "Use 7 to 15 digits.");
-const optionalUrl = z.union([z.literal(""), z.string().trim().url().max(2048).regex(/^https?:\/\//i, "Use an HTTP or HTTPS URL.")]);
+const contactPhone = z
+  .string()
+  .trim()
+  .regex(/^\+?[\d\s().-]+$/, "Enter a valid phone number.")
+  .refine((value) => /^\d{7,15}$/.test(value.replace(/\D/g, "")), "Use 7 to 15 digits.");
+const optionalUrl = z.union([
+  z.literal(""),
+  z
+    .string()
+    .trim()
+    .url()
+    .max(2048)
+    .regex(/^https?:\/\//i, "Use an HTTP or HTTPS URL."),
+]);
 
 export const businessSettingsSchema = z.object({
   business: z.object({
-    legalName: settingText.min(1), tradeName: settingText.min(1),
-    addressLine1: settingText.min(1), addressLine2: settingText,
-    city: settingText.min(1), state: settingText.min(1), country: settingText.min(1),
-    gstin: settingText, fssai: settingText, phone: contactPhone, email: contactEmail,
+    legalName: settingText.min(1),
+    tradeName: settingText.min(1),
+    addressLine1: settingText.min(1),
+    addressLine2: settingText,
+    city: settingText.min(1),
+    state: settingText.min(1),
+    country: settingText.min(1),
+    gstin: settingText,
+    fssai: settingText,
+    phone: contactPhone,
+    email: contactEmail,
     whatsappNumber: z.union([z.literal(""), contactPhone]),
-    quotationPrefix: settingText, orderPrefix: settingText, enquiryPrefix: settingText, dispatchPrefix: settingText,
-    defaultGstRatePercent: z.number().min(0).max(100), defaultPaymentTerms: settingText,
-    inventoryWorkflowNote: z.string().max(3000), businessHours: settingText.optional(),
-    bankAccountName: settingText.optional(), bankName: settingText.optional(), bankAccountNumber: settingText.optional(),
-    bankIfsc: settingText.optional(), bankBranch: settingText.optional(), upiId: settingText.optional(),
+    quotationPrefix: settingText,
+    orderPrefix: settingText,
+    enquiryPrefix: settingText,
+    dispatchPrefix: settingText,
+    defaultGstRatePercent: z.number().min(0).max(100),
+    defaultPaymentTerms: settingText,
+    inventoryWorkflowNote: z.string().max(3000),
+    businessHours: settingText.optional(),
+    bankAccountName: settingText.optional(),
+    bankName: settingText.optional(),
+    bankAccountNumber: settingText.optional(),
+    bankIfsc: settingText.optional(),
+    bankBranch: settingText.optional(),
+    upiId: settingText.optional(),
   }),
   integrations: z.object({
-    email: z.object({ enabled: z.boolean(), provider: settingText, fromAddress: contactEmail.or(z.literal("")), notifyAdminEmail: contactEmail.or(z.literal("")), statusNote: settingText }),
-    whatsapp: z.object({ enabled: z.boolean(), phoneNumber: contactPhone.or(z.literal("")), apiProvider: settingText, statusNote: settingText }),
-    maps: z.object({ enabled: z.boolean(), embedUrl: optionalUrl, searchUrl: optionalUrl, statusNote: settingText }),
-    analytics: z.object({ enabled: z.boolean(), provider: settingText, measurementId: settingText, statusNote: settingText }),
+    email: z.object({
+      enabled: z.boolean(),
+      provider: settingText,
+      fromAddress: contactEmail.or(z.literal("")),
+      notifyAdminEmail: contactEmail.or(z.literal("")),
+      statusNote: settingText,
+    }),
+    whatsapp: z.object({
+      enabled: z.boolean(),
+      phoneNumber: contactPhone.or(z.literal("")),
+      apiProvider: settingText,
+      statusNote: settingText,
+    }),
+    maps: z.object({
+      enabled: z.boolean(),
+      embedUrl: optionalUrl,
+      searchUrl: optionalUrl,
+      statusNote: settingText,
+    }),
+    analytics: z.object({
+      enabled: z.boolean(),
+      provider: settingText,
+      measurementId: settingText,
+      statusNote: settingText,
+    }),
   }),
 });
 
@@ -1044,3 +1090,31 @@ export function toCsv(headers: string[], rows: (string | number | null | undefin
     "\r\n",
   );
 }
+
+const cmsText = z.string().max(3000);
+const cmsItems = z.array(z.object({ title: cmsText, description: cmsText })).max(30);
+
+export const homepageCmsSchema: z.ZodType<HomepageCms> = z.object({
+  heroEyebrow: cmsText,
+  heroHeadline: cmsText,
+  heroAccent: cmsText,
+  heroDescription: cmsText,
+  heroImage: cmsText,
+  introEyebrow: cmsText,
+  introHeading: cmsText,
+  introBody: cmsText,
+  manufacturingEyebrow: cmsText,
+  manufacturingHeading: cmsText,
+  manufacturingBody: cmsText,
+  qualityEyebrow: cmsText,
+  qualityHeading: cmsText,
+  qualityBody: cmsText,
+  industriesEyebrow: cmsText,
+  industriesHeading: cmsText,
+  industriesItems: cmsItems,
+  whyChooseEyebrow: cmsText,
+  whyChooseHeading: cmsText,
+  whyChooseItems: cmsItems,
+  ctaHeading: cmsText,
+  ctaDescription: cmsText,
+});

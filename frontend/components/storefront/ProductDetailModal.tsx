@@ -109,7 +109,7 @@ export function ProductDetailModal({
       // For edible oils, prefer 15L tin as initial selection if available so default meets 100L MOQ cleanly
       const preferred =
         product.cat === "Oils"
-          ? variants.find((v) => v.pack_size === "15" || /15\s*l/i.test(v.name)) ?? variants[0]!
+          ? (variants.find((v) => v.pack_size === "15" || /15\s*l/i.test(v.name)) ?? variants[0]!)
           : variants[0]!;
       const parsed = parseConfiguredVariant(preferred, product.cat);
       const minOilPacks =
@@ -123,9 +123,7 @@ export function ProductDetailModal({
       const opts = FAMILY_PACK_OPTIONS[product.cat];
       // Default Oils to 15L Tin if available for instant practical pack math, else first option
       const first =
-        product.cat === "Oils"
-          ? opts.find((o) => o.key === "pack:tins") ?? opts[0]!
-          : opts[0]!;
+        product.cat === "Oils" ? (opts.find((o) => o.key === "pack:tins") ?? opts[0]!) : opts[0]!;
       setSelectedKey(first.key);
       setPackCountStr("10");
       setPackSizeStr(first.suggestedPackSize ? String(first.suggestedPackSize) : "");
@@ -151,18 +149,19 @@ export function ProductDetailModal({
     ? activeVariants.find((v) => `variant:${v.id}` === selectedKey)
     : undefined;
   const selectedStd = !selectedVariant
-    ? standardOptions.find((o) => o.key === selectedKey) ?? standardOptions[0]!
+    ? (standardOptions.find((o) => o.key === selectedKey) ?? standardOptions[0]!)
     : undefined;
 
   // Build live PricingLineInput for instant dynamic price calculator
   let activeLineInput: PricingLineInput | null = null;
   let selectedPackLabelShort = "";
-  let currentPackCountNum = Number(packCountStr);
-  let currentBulkQtyNum = Number(bulkQtyStr);
+  const currentPackCountNum = Number(packCountStr);
+  const currentBulkQtyNum = Number(bulkQtyStr);
 
   if (selectedVariant) {
     const parsed = parseConfiguredVariant(selectedVariant, product.cat);
-    const cnt = Number.isFinite(currentPackCountNum) && currentPackCountNum > 0 ? currentPackCountNum : 0;
+    const cnt =
+      Number.isFinite(currentPackCountNum) && currentPackCountNum > 0 ? currentPackCountNum : 0;
     selectedPackLabelShort = parsed.displayName;
     if (cnt > 0) {
       const totalQty = parsed.packSize ? Math.round(cnt * parsed.packSize * 1000) / 1000 : cnt;
@@ -184,7 +183,8 @@ export function ProductDetailModal({
     }
   } else if (selectedStd) {
     if (selectedStd.mode === "pack") {
-      const cnt = Number.isFinite(currentPackCountNum) && currentPackCountNum > 0 ? currentPackCountNum : 0;
+      const cnt =
+        Number.isFinite(currentPackCountNum) && currentPackCountNum > 0 ? currentPackCountNum : 0;
       const sz = Number(packSizeStr);
       selectedPackLabelShort =
         Number.isFinite(sz) && sz > 0
@@ -235,7 +235,9 @@ export function ProductDetailModal({
 
   const displayedMoq =
     product.moq ||
-    (productRule.minOrderQty ? `${formatQty(productRule.minOrderQty)} ${productRule.rateUnit}` : "");
+    (productRule.minOrderQty
+      ? `${formatQty(productRule.minOrderQty)} ${productRule.rateUnit}`
+      : "");
 
   function handleOptionChange(nextKey: string) {
     setSelectedKey(nextKey);
@@ -415,11 +417,20 @@ export function ProductDetailModal({
               )}
             </div>
 
-            {!!product.images?.length && <div className="grid grid-cols-3 gap-2 p-3">
-              {product.images.map(img => <a key={img.id} href={img.image_url} target="_blank" rel="noreferrer">
-                <img loading="lazy" className="aspect-square w-full rounded object-cover" src={img.image_url} alt={img.alt_text || product.name} />
-              </a>)}
-            </div>}
+            {!!product.images?.length && (
+              <div className="grid grid-cols-3 gap-2 p-3">
+                {product.images.map((img) => (
+                  <a key={img.id} href={img.image_url} target="_blank" rel="noreferrer">
+                    <img
+                      loading="lazy"
+                      className="aspect-square w-full rounded object-cover"
+                      src={img.image_url}
+                      alt={img.alt_text || product.name}
+                    />
+                  </a>
+                ))}
+              </div>
+            )}
             <div className="flex flex-1 flex-col space-y-4 p-5 sm:p-6">
               <div>
                 <div className="flex flex-wrap items-center gap-2">
@@ -663,10 +674,7 @@ export function ProductDetailModal({
             ) : selectedStd?.mode === "pack" ? (
               <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                 <div>
-                  <label
-                    htmlFor="modal-pack-count"
-                    className="block text-xs text-muted-foreground"
-                  >
+                  <label htmlFor="modal-pack-count" className="block text-xs text-muted-foreground">
                     Number of {selectedStd.packUnitLabel}
                   </label>
                   <div className="mt-1.5 flex items-center gap-1.5">
@@ -760,7 +768,8 @@ export function ProductDetailModal({
             {onDeliveryLocationChange && (
               <div className="rounded-xl border border-border bg-background/50 p-3.5 space-y-2.5">
                 <p className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-widest text-muted-foreground">
-                  <MapPin className="h-3.5 w-3.5 text-primary" /> Delivery Location (for Transport &amp; Timeline Estimate)
+                  <MapPin className="h-3.5 w-3.5 text-primary" /> Delivery Location (for Transport
+                  &amp; Timeline Estimate)
                 </p>
                 <div className="grid gap-2.5 sm:grid-cols-2">
                   <label className="text-xs text-muted-foreground">
@@ -835,9 +844,7 @@ export function ProductDetailModal({
                     </div>
                   )}
                   <div className="flex justify-between gap-2">
-                    <dt>
-                      Total {product.cat === "Oils" ? "Oil" : "Product"} Quantity
-                    </dt>
+                    <dt>Total {product.cat === "Oils" ? "Oil" : "Product"} Quantity</dt>
                     <dd className="font-semibold text-foreground tabular-nums">
                       {formatQty(liveLine.totalQuantity)} {liveLine.baseUnit}
                     </dd>
@@ -892,9 +899,7 @@ export function ProductDetailModal({
                   <div className="flex justify-between gap-2">
                     <dt>
                       Transportation
-                      {liveEstimate.transportZoneName
-                        ? ` (${liveEstimate.transportZoneName})`
-                        : ""}
+                      {liveEstimate.transportZoneName ? ` (${liveEstimate.transportZoneName})` : ""}
                     </dt>
                     <dd className="text-right font-medium text-foreground tabular-nums">
                       {liveEstimate.transportStatus === "free" ? (
@@ -953,7 +958,10 @@ export function ProductDetailModal({
 
             {/* MOQ / Stock / Restriction Warning */}
             {liveLine && !liveLine.moqMet && liveLine.moqMessage && (
-              <p className="flex items-center gap-1.5 text-xs font-medium text-amber-300" role="alert">
+              <p
+                className="flex items-center gap-1.5 text-xs font-medium text-amber-300"
+                role="alert"
+              >
                 <AlertTriangle className="h-3.5 w-3.5 shrink-0" />
                 {liveLine.moqMessage}
               </p>

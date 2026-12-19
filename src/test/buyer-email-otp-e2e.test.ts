@@ -52,7 +52,7 @@ beforeAll(() => {
           text?: string;
           html?: string;
         };
-        const toAddr = Array.isArray(payload.to) ? payload.to[0] ?? "" : payload.to ?? "";
+        const toAddr = Array.isArray(payload.to) ? (payload.to[0] ?? "") : (payload.to ?? "");
         sentEmails.push({
           to: toAddr,
           subject: payload.subject ?? "",
@@ -137,9 +137,7 @@ describe("Email-First Customer Communication & Complete Buyer Email OTP Auth E2E
     });
     expect(guestOrder.orderNumber).toMatch(/^PF-ORD-/);
     expect(
-      sentEmails.some(
-        (m) => m.to === buyerAEmail && m.subject.toLowerCase().includes("order"),
-      ),
+      sentEmails.some((m) => m.to === buyerAEmail && m.subject.toLowerCase().includes("order")),
     ).toBe(true);
 
     // 3. New buyer requests signup Email OTP
@@ -383,8 +381,8 @@ describe("Email-First Customer Communication & Complete Buyer Email OTP Auth E2E
     ).rejects.toThrow();
 
     const buyerBNotifs = await getMyCustomerNotifications(buyerB.token);
-    expect(
-      buyerBNotifs.notifications.some((n) => n.orderNumber === buyerOrder.orderNumber),
-    ).toBe(false);
+    expect(buyerBNotifs.notifications.some((n) => n.orderNumber === buyerOrder.orderNumber)).toBe(
+      false,
+    );
   });
 });

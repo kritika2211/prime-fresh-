@@ -9,8 +9,6 @@ import type {
   BuyerSignUpOtpVerifyInput,
   CustomerAddressInput,
   CustomerProfileUpdateInput,
-  CustomerSignInInput,
-  CustomerSignUpInput,
   GuestLinkOtpRequestInput,
   GuestLinkOtpVerifyInput,
   GuestOtpRequestInput,
@@ -38,14 +36,6 @@ export const customerController = {
       linkedGuestOrdersCount: res.linkedGuestOrdersCount,
       linkedOrderNumbers: res.linkedOrderNumbers,
     };
-  },
-  signUp: async (input: CustomerSignUpInput) => {
-    const res = await portal.customerSignUp(input);
-    return res.customer;
-  },
-  signIn: async (input: CustomerSignInInput) => {
-    const res = await portal.customerSignIn(input);
-    return res.customer;
   },
   signOut: async () => {
     await portal.customerSignOut();

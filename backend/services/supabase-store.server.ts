@@ -1,3 +1,4 @@
+import { escapeLikePattern, toSafeSearchTerm } from "@backend/utils/query";
 import { publicBusiness } from "@backend/utils/business";
 import {
   DEFAULT_BUSINESS_PROFILE,
@@ -116,9 +117,7 @@ async function hydrateProducts(onlyActive: boolean, slugFilter?: string): Promis
 
   return rows.map((row) => {
     const catRel = row["product_categories"] as
-      | { name?: string; slug?: string }
-      | { name?: string; slug?: string }[]
-      | null;
+      { name?: string; slug?: string } | { name?: string; slug?: string }[] | null;
     const cat = Array.isArray(catRel) ? catRel[0] : catRel;
     const apps = Array.isArray(row["applications"])
       ? (row["applications"] as unknown[]).map(String).filter(Boolean)
@@ -194,7 +193,10 @@ async function readStorefrontFaqs() {
   // Keep the original copy only until the first import. A draft or an empty
   // post-import table means the admin deliberately has no published FAQs.
   const [marker, existing] = await Promise.all([
-    sb.from("business_settings").select("setting_key").eq("setting_key", "storefront_faq_import_v1"),
+    sb
+      .from("business_settings")
+      .select("setting_key")
+      .eq("setting_key", "storefront_faq_import_v1"),
     sb.from("faqs").select("id").limit(1),
   ]);
   return marker.data?.length === 0 && existing.data?.length === 0 ? STOREFRONT_FAQS : [];
@@ -343,7 +345,7 @@ export async function sbSubmitPublicEnquiry(input: PublicEnquiryInput) {
     const { data: prod } = await sb
       .from("products")
       .select("id")
-      .ilike("name", input.productName)
+      .ilike("name", escapeLikePattern(input.productName))
       .limit(1)
       .maybeSingle();
     productId = (prod?.id as string | undefined) ?? null;
@@ -351,7 +353,10 @@ export async function sbSubmitPublicEnquiry(input: PublicEnquiryInput) {
 
   const reqType: EnquiryRequestType = input.requestType ?? "rfq";
   const prefix = reqType === "direct_order" ? "PF-WOR" : business.enquiryPrefix || "PF-ENQ";
-  const enquiryCode = await nextSequence(reqType === "direct_order" ? "direct_order" : "enquiry", prefix);
+  const enquiryCode = await nextSequence(
+    reqType === "direct_order" ? "direct_order" : "enquiry",
+    prefix,
+  );
 
   const { data: inserted, error } = await sb
     .from("enquiries")
@@ -441,14 +446,18 @@ export async function sbGetAdminDashboard() {
   const [enqRes, quoteRes, orderRes, custRes, fuRes, auditRes, notifRes] = await Promise.all([
     sb
       .from("enquiries")
-      .select("id, enquiry_code, company_name, full_name, product_name, quantity, unit, status, request_type, created_at")
+      .select(
+        "id, enquiry_code, company_name, full_name, product_name, quantity, unit, status, request_type, created_at",
+      )
       .order("created_at", { ascending: false }),
     sb.from("quotations").select("id, status"),
     sb.from("orders").select("id, status, total_paise, created_at"),
     sb.from("customers").select("id", { count: "exact", head: true }).is("archived_at", null),
     sb
       .from("follow_ups")
-      .select("id, enquiry_id, scheduled_at, summary, enquiries(enquiry_code, company_name), profiles(full_name)")
+      .select(
+        "id, enquiry_id, scheduled_at, summary, enquiries(enquiry_code, company_name), profiles(full_name)",
+      )
       .eq("status", "Pending")
       .order("scheduled_at", { ascending: true })
       .limit(8),
@@ -468,7 +477,12 @@ export async function sbGetAdminDashboard() {
     created_at: string;
   }[];
   const quotes = (quoteRes.data ?? []) as { id: string; status: string }[];
-  const orders = (orderRes.data ?? []) as { id: string; status: string; total_paise: number; created_at: string }[];
+  const orders = (orderRes.data ?? []) as {
+    id: string;
+    status: string;
+    total_paise: number;
+    created_at: string;
+  }[];
 
   const totalEnquiries = enquiries.length;
   const wonEnquiries = enquiries.filter((e) => e.status === "Won").length;
@@ -526,7 +540,11 @@ export async function sbGetAdminDashboard() {
       monthlyOrders: [...monthOrdMap.entries()]
         .sort(([a], [b]) => a.localeCompare(b))
         .slice(-12)
-        .map(([month, v]) => ({ month, orders: v.orders, salesRupees: Math.round(v.salesPaise / 100) })),
+        .map(([month, v]) => ({
+          month,
+          orders: v.orders,
+          salesRupees: Math.round(v.salesPaise / 100),
+        })),
       topProducts: [...prodMap.entries()]
         .sort((a, b) => b[1] - a[1])
         .slice(0, 6)
@@ -576,9 +594,7 @@ export async function sbListAdminEnquiries(filters: {
   const pageSize = Math.min(Math.max(filters.pageSize ?? 20, 5), 100);
   const page = Math.max(filters.page ?? 1, 1);
 
-  let q = sb
-    .from("enquiries")
-    .select("*, profiles(full_name)", { count: "exact" });
+  let q = sb.from("enquiries").select("*, profiles(full_name)", { count: "exact" });
 
   if (filters.status && filters.status !== "All") q = q.eq("status", filters.status);
   if (filters.assignedTo && filters.assignedTo !== "All") {
@@ -586,7 +602,7 @@ export async function sbListAdminEnquiries(filters: {
     else q = q.eq("assigned_to", filters.assignedTo);
   }
   if (filters.search?.trim()) {
-    const s = filters.search.trim();
+    const s = toSafeSearchTerm(filters.search);
     q = q.or(
       `enquiry_code.ilike.%${s}%,company_name.ilike.%${s}%,full_name.ilike.%${s}%,product_name.ilike.%${s}%,delivery_location.ilike.%${s}%,phone.ilike.%${s}%,email.ilike.%${s}%`,
     );
@@ -609,7 +625,7 @@ export async function sbListAdminEnquiries(filters: {
     return {
       id: String(r["id"]),
       enquiry_code: String(r["enquiry_code"]),
-      request_type: (String(r["request_type"] ?? "rfq") as EnquiryRequestType),
+      request_type: String(r["request_type"] ?? "rfq") as EnquiryRequestType,
       full_name: String(r["full_name"]),
       company_name: String(r["company_name"] ?? ""),
       email: String(r["email"] ?? ""),
@@ -674,7 +690,7 @@ export async function sbGetAdminEnquiryDetail(id: string) {
     enquiry: {
       id: String(r["id"]),
       enquiry_code: String(r["enquiry_code"]),
-      request_type: (String(r["request_type"] ?? "rfq") as EnquiryRequestType),
+      request_type: String(r["request_type"] ?? "rfq") as EnquiryRequestType,
       full_name: String(r["full_name"]),
       company_name: String(r["company_name"] ?? ""),
       email: String(r["email"] ?? ""),
@@ -698,7 +714,12 @@ export async function sbGetAdminEnquiryDetail(id: string) {
       created_at: String(r["created_at"]),
       updated_at: String(r["updated_at"]),
     },
-    notes: (notesRes.data ?? []) as { id: string; author_name: string; note: string; created_at: string }[],
+    notes: (notesRes.data ?? []) as {
+      id: string;
+      author_name: string;
+      note: string;
+      created_at: string;
+    }[],
     followUps: ((fuRes.data ?? []) as Record<string, unknown>[]).map((f) => ({
       id: String(f["id"]),
       scheduled_at: String(f["scheduled_at"]),
@@ -753,7 +774,8 @@ export async function sbUpdateAdminEnquiry(
   if (input.productName !== undefined) patch["product_name"] = input.productName;
   if (input.quantity !== undefined) patch["quantity"] = input.quantity;
   if (input.unit !== undefined) patch["unit"] = input.unit;
-  if (input.packagingPreference !== undefined) patch["packaging_preference"] = input.packagingPreference;
+  if (input.packagingPreference !== undefined)
+    patch["packaging_preference"] = input.packagingPreference;
   if (input.deliveryLocation !== undefined) patch["delivery_location"] = input.deliveryLocation;
   if (input.requirements !== undefined) patch["requirements"] = input.requirements;
   if (input.status !== undefined) patch["status"] = input.status;
@@ -788,7 +810,12 @@ export async function sbAddEnquiryNote(actor: StaffPrincipal, enquiryId: string,
 
 export async function sbScheduleFollowUp(
   actor: StaffPrincipal,
-  input: { enquiryId: string; scheduledAt: string; summary: string; assignedTo?: string | null | undefined },
+  input: {
+    enquiryId: string;
+    scheduledAt: string;
+    summary: string;
+    assignedTo?: string | null | undefined;
+  },
 ) {
   const sb = getSupabaseAdmin();
   const { data, error } = await sb
@@ -857,8 +884,18 @@ export async function sbConvertEnquiryToCustomer(actor: StaffPrincipal, enquiryI
 
   if (enq.delivery_location) {
     await sb.from("customer_addresses").insert([
-      { customer_id: cust.id, address_type: "shipping", line1: enq.delivery_location, is_default: true },
-      { customer_id: cust.id, address_type: "billing", line1: enq.delivery_location, is_default: true },
+      {
+        customer_id: cust.id,
+        address_type: "shipping",
+        line1: enq.delivery_location,
+        is_default: true,
+      },
+      {
+        customer_id: cust.id,
+        address_type: "billing",
+        line1: enq.delivery_location,
+        is_default: true,
+      },
     ]);
   }
   await sb
@@ -890,7 +927,11 @@ export async function sbConfirmDirectWholesaleOrder(
   },
 ) {
   const sb = getSupabaseAdmin();
-  const { data: enq, error } = await sb.from("enquiries").select("*").eq("id", input.enquiryId).single();
+  const { data: enq, error } = await sb
+    .from("enquiries")
+    .select("*")
+    .eq("id", input.enquiryId)
+    .single();
   if (error || !enq) throw new Error("Wholesale order request not found.");
 
   const { customerId } = await sbConvertEnquiryToCustomer(actor, input.enquiryId);
@@ -970,9 +1011,13 @@ export async function sbConfirmDirectWholesaleOrder(
 
 export async function sbListAdminCustomers(search?: string) {
   const sb = getSupabaseAdmin();
-  let q = sb.from("customers").select("*").is("archived_at", null).order("created_at", { ascending: false });
+  let q = sb
+    .from("customers")
+    .select("*")
+    .is("archived_at", null)
+    .order("created_at", { ascending: false });
   if (search?.trim()) {
-    const s = search.trim();
+    const s = toSafeSearchTerm(search);
     q = q.or(
       `business_name.ilike.%${s}%,contact_person.ilike.%${s}%,email.ilike.%${s}%,phone.ilike.%${s}%,gstin.ilike.%${s}%,customer_code.ilike.%${s}%`,
     );
@@ -1137,7 +1182,9 @@ export async function sbSaveAdminCustomer(
       .single();
     if (error || !data) throw new Error(error?.message || "Failed to create customer.");
     customerId = data.id as string;
-    await sbRecordAuditLog(actor, "create_customer", "customer", customerId, { customerCode: code });
+    await sbRecordAuditLog(actor, "create_customer", "customer", customerId, {
+      customerCode: code,
+    });
   }
 
   for (const [type, val] of [
@@ -1193,7 +1240,8 @@ export async function sbListAdminQuotations(filters?: {
   return ((quotes ?? []) as Record<string, unknown>[])
     .map((r) => {
       const cust = r["customers"] as { business_name?: string; gstin?: string } | null;
-      const ordRel = r["orders"] as { id?: string; order_number?: string } | { id?: string; order_number?: string }[] | null;
+      const ordRel = r["orders"] as
+        { id?: string; order_number?: string } | { id?: string; order_number?: string }[] | null;
       const ord = Array.isArray(ordRel) ? ordRel[0] : ordRel;
       const id = String(r["id"]);
       return {
@@ -1300,7 +1348,11 @@ export async function sbCreateAdminQuotation(
   if (input.enquiryId && input.status === "Sent") {
     await sb
       .from("enquiries")
-      .update({ status: "Quotation Sent", customer_id: input.customerId, updated_at: new Date().toISOString() })
+      .update({
+        status: "Quotation Sent",
+        customer_id: input.customerId,
+        updated_at: new Date().toISOString(),
+      })
       .eq("id", input.enquiryId);
   }
 
@@ -1518,10 +1570,9 @@ export async function sbReviewAdminOrder(
 
       const prevDecision =
         existingLogs && existingLogs[0]
-          ? ((existingLogs[0].details_json as Record<string, unknown> | null)?.["intake_decision"] as
-              | "Accepted"
-              | "Ignored"
-              | undefined)
+          ? ((existingLogs[0].details_json as Record<string, unknown> | null)?.[
+              "intake_decision"
+            ] as "Accepted" | "Ignored" | undefined)
           : undefined;
       if (prevDecision) {
         if (prevDecision !== decision) {
@@ -1609,15 +1660,32 @@ export async function sbListAdminOrders(filters?: {
       : Promise.resolve({ data: [] as Record<string, unknown>[] }),
     getBulkOrderWorkflowMap(orderIds),
   ]);
-  const audit = orderIds.length ? await sb.from("audit_logs").select("entity_id, action, created_at, details_json").eq("entity_type","order").in("entity_id",orderIds).order("created_at") : {data:[],error:null};
+  const audit = orderIds.length
+    ? await sb
+        .from("audit_logs")
+        .select("entity_id, action, created_at, details_json")
+        .eq("entity_type", "order")
+        .in("entity_id", orderIds)
+        .order("created_at")
+    : { data: [], error: null };
   if (audit.error) throw new Error(audit.error.message);
-  const history = (audit.data ?? []).map(entry => ({entity_id:String(entry.entity_id), action:String(entry.action), created_at:String(entry.created_at), status:typeof entry.details_json?.status === "string" ? entry.details_json.status as string : null}));
+  const history = (audit.data ?? []).map((entry) => ({
+    entity_id: String(entry.entity_id),
+    action: String(entry.action),
+    created_at: String(entry.created_at),
+    status:
+      typeof entry.details_json?.status === "string" ? (entry.details_json.status as string) : null,
+  }));
   const reviewFallbackMap = new Map<
     string,
     { intake_decision: "Accepted" | "Ignored"; reviewed_at: string; reviewed_by: string }
   >();
   for (const entry of audit.data ?? []) {
-    if (entry.action === "order_reviewed" || entry.action === "order_accepted" || entry.action === "order_ignored") {
+    if (
+      entry.action === "order_reviewed" ||
+      entry.action === "order_accepted" ||
+      entry.action === "order_ignored"
+    ) {
       const details = (entry.details_json ?? {}) as Record<string, unknown>;
       const rawDecision = details["intake_decision"];
       const dec =
@@ -1660,7 +1728,7 @@ export async function sbListAdminOrders(filters?: {
         reviewFallback?.intake_decision ||
         null;
       return {
-        history: history.filter(event => event.entity_id === id),
+        history: history.filter((event) => event.entity_id === id),
         id,
         order_number: String(r["order_number"]),
         customer_id: String(r["customer_id"]),
@@ -1715,14 +1783,16 @@ export async function sbListAdminOrders(filters?: {
             gst_rate_bps: Number(i["gst_rate_bps"]),
             line_total_paise: Number(i["line_total_paise"]),
           })),
-        dispatches: ((dispatches ?? []) as {
-          id: string;
-          order_id: string;
-          dispatch_number: string;
-          transporter_name: string;
-          lr_number: string;
-          status: string;
-        }[]).filter((d) => d.order_id === id),
+        dispatches: (
+          (dispatches ?? []) as {
+            id: string;
+            order_id: string;
+            dispatch_number: string;
+            transporter_name: string;
+            lr_number: string;
+            status: string;
+          }[]
+        ).filter((d) => d.order_id === id),
         revisions: wf?.revisions ?? [],
         messages: wf?.messages ?? [],
         notifications: wf?.notifications ?? [],
@@ -1757,7 +1827,11 @@ export async function sbConvertQuotationToOrder(
     .eq("quotation_id", q.id)
     .maybeSingle();
   if (existing) {
-    return { id: existing.id as string, orderNumber: existing.order_number as string, alreadyExisted: true };
+    return {
+      id: existing.id as string,
+      orderNumber: existing.order_number as string,
+      alreadyExisted: true,
+    };
   }
 
   const business = await readSetting<BusinessProfile>("business_profile", DEFAULT_BUSINESS_PROFILE);
@@ -1799,10 +1873,7 @@ export async function sbConvertQuotationToOrder(
     .single();
   if (error || !order) throw new Error(error?.message || "Failed to create order.");
 
-  const { data: qItems } = await sb
-    .from("quotation_items")
-    .select("*")
-    .eq("quotation_id", q.id);
+  const { data: qItems } = await sb.from("quotation_items").select("*").eq("quotation_id", q.id);
 
   if (qItems?.length) {
     const { error: itemsErr } = await sb.from("order_items").insert(
@@ -1953,7 +2024,8 @@ export async function sbUpdateAdminOrder(
     }
   }
   if (input.deliveryAddress !== undefined) patch["delivery_address"] = input.deliveryAddress.trim();
-  if (input.expectedDeliveryDate !== undefined) patch["expected_delivery_date"] = input.expectedDeliveryDate || null;
+  if (input.expectedDeliveryDate !== undefined)
+    patch["expected_delivery_date"] = input.expectedDeliveryDate || null;
   if (input.notes !== undefined) patch["notes"] = input.notes.trim();
   if (input.customerConfirmed) {
     patch["customer_confirmed_at"] = now;
@@ -2006,7 +2078,11 @@ export async function sbUpdateAdminOrderPricing(
 ) {
   const sb = getSupabaseAdmin();
   const [{ data: order }, { data: existingItems }] = await Promise.all([
-    sb.from("orders").select("id, order_number, paid_paise, status").eq("id", input.orderId).single(),
+    sb
+      .from("orders")
+      .select("id, order_number, paid_paise, status")
+      .eq("id", input.orderId)
+      .single(),
     sb.from("order_items").select("*").eq("order_id", input.orderId),
   ]);
   if (!order) throw new Error("Order not found.");
@@ -2021,7 +2097,8 @@ export async function sbUpdateAdminOrderPricing(
     return {
       productId: (existing["product_id"] as string | null) ?? "",
       productName: String(existing["product_name"]),
-      packaging: line.packaging !== undefined ? line.packaging.trim() : String(existing["packaging"] ?? ""),
+      packaging:
+        line.packaging !== undefined ? line.packaging.trim() : String(existing["packaging"] ?? ""),
       quantity: line.quantity !== undefined ? line.quantity : Number(existing["quantity"]),
       unit: String(existing["unit"]),
       unitPricePaise: line.unitPricePaise,
@@ -2075,7 +2152,8 @@ export async function sbUpdateAdminOrderPricing(
     updated_at: now,
   };
   if (input.status !== undefined) patch["status"] = input.status;
-  if (input.expectedDeliveryDate !== undefined) patch["expected_delivery_date"] = input.expectedDeliveryDate || null;
+  if (input.expectedDeliveryDate !== undefined)
+    patch["expected_delivery_date"] = input.expectedDeliveryDate || null;
   if (input.notes !== undefined) patch["notes"] = input.notes.trim();
 
   const { error: updErr } = await sb.from("orders").update(patch).eq("id", input.orderId);
@@ -2150,18 +2228,36 @@ export async function sbSaveAdminProduct(
     isFeatured: boolean;
     additionalImages: { imageUrl: string; altText: string }[];
     specifications: { specKey: string; specValue: string; unit: string }[];
-    packagingVariants: { id?: string | undefined; isActive?: boolean | undefined; name: string; packSize: string; unit: string; material: string; notes: string }[];
+    packagingVariants: {
+      id?: string | undefined;
+      isActive?: boolean | undefined;
+      name: string;
+      packSize: string;
+      unit: string;
+      material: string;
+      notes: string;
+    }[];
   },
 ) {
   const sb = getSupabaseAdmin();
   const baseSlug = slugify(input.name);
   if (!baseSlug) throw new Error("Enter a valid product name.");
-  const { data: productId, error } = await sb.rpc("save_catalog_product", { payload: input, product_slug: baseSlug });
-  if (error || typeof productId !== "string") throw new Error(error?.message ?? "Could not save product.");
-
-  await sbRecordAuditLog(actor, input.id ? "update_product" : "create_product", "product", productId, {
-    name: input.name.trim(),
+  const { data: productId, error } = await sb.rpc("save_catalog_product", {
+    payload: input,
+    product_slug: baseSlug,
   });
+  if (error || typeof productId !== "string")
+    throw new Error(error?.message ?? "Could not save product.");
+
+  await sbRecordAuditLog(
+    actor,
+    input.id ? "update_product" : "create_product",
+    "product",
+    productId,
+    {
+      name: input.name.trim(),
+    },
+  );
   return { id: productId, slug: baseSlug };
 }
 
@@ -2174,7 +2270,12 @@ export async function sbDeleteAdminProduct(actor: StaffPrincipal, id: string) {
 
 export async function sbToggleAdminProduct(
   actor: StaffPrincipal,
-  input: { id: string; isActive?: boolean | undefined; isFeatured?: boolean | undefined; archived?: boolean | undefined },
+  input: {
+    id: string;
+    isActive?: boolean | undefined;
+    isFeatured?: boolean | undefined;
+    archived?: boolean | undefined;
+  },
 ) {
   const sb = getSupabaseAdmin();
   const patch: Record<string, unknown> = { updated_at: new Date().toISOString() };
@@ -2191,7 +2292,14 @@ export async function sbToggleAdminProduct(
 
 export async function sbSaveAdminCategory(
   actor: StaffPrincipal,
-  input: { id?: string | undefined; name: string; description: string; imageUrl: string; sortOrder: number; isActive: boolean },
+  input: {
+    id?: string | undefined;
+    name: string;
+    description: string;
+    imageUrl: string;
+    sortOrder: number;
+    isActive: boolean;
+  },
 ) {
   const sb = getSupabaseAdmin();
   const slug = slugify(input.name);
@@ -2209,7 +2317,11 @@ export async function sbSaveAdminCategory(
   if (id) {
     await sb.from("product_categories").update(payload).eq("id", id);
   } else {
-    const { data, error } = await sb.from("product_categories").insert(payload).select("id").single();
+    const { data, error } = await sb
+      .from("product_categories")
+      .insert(payload)
+      .select("id")
+      .single();
     if (error || !data) throw new Error(error?.message || "Failed to save category.");
     id = data.id as string;
   }
@@ -2224,9 +2336,15 @@ export async function sbDeleteAdminCategory(actor: StaffPrincipal, id: string) {
     .select("id", { count: "exact", head: true })
     .eq("category_id", id);
   if (countError) throw new Error(countError.message);
-  if ((count ?? 0) > 0) throw new Error("Reassign all products, including archived products, before removing this category.");
+  if ((count ?? 0) > 0)
+    throw new Error(
+      "Reassign all products, including archived products, before removing this category.",
+    );
   const { error } = await sb.from("product_categories").delete().eq("id", id);
-  if (error?.code === "23503") throw new Error("A product was assigned to this category. Refresh and reassign it before removing the category.");
+  if (error?.code === "23503")
+    throw new Error(
+      "A product was assigned to this category. Refresh and reassign it before removing the category.",
+    );
   if (error) throw new Error(error.message);
   await sbRecordAuditLog(actor, "delete_category", "category", id);
 }
@@ -2259,7 +2377,11 @@ export async function sbSaveAdminPackagingVariant(
   if (id) {
     await sb.from("packaging_variants").update(payload).eq("id", id);
   } else {
-    const { data, error } = await sb.from("packaging_variants").insert(payload).select("id").single();
+    const { data, error } = await sb
+      .from("packaging_variants")
+      .insert(payload)
+      .select("id")
+      .single();
     if (error || !data) throw new Error(error?.message || "Failed to save packaging variant.");
     id = data.id as string;
   }
@@ -2300,7 +2422,10 @@ export async function sbGetAdminInventory() {
         reservedQuantity = Math.max(0, Math.round((totalReserved - already) * 1000) / 1000);
         appliedReservedByKey.set(key, already + reservedQuantity);
       }
-      const netAvailableQuantity = Math.max(0, Math.round((quantity - reservedQuantity) * 1000) / 1000);
+      const netAvailableQuantity = Math.max(
+        0,
+        Math.round((quantity - reservedQuantity) * 1000) / 1000,
+      );
       return {
         id: String(i["id"]),
         warehouse: String(i["warehouse"]),
@@ -2352,7 +2477,8 @@ export async function sbRecordStockMovement(
 ) {
   const sb = getSupabaseAdmin();
   const deltaMilli = Math.round(input.quantityDelta * 1000);
-  const reorderMilli = input.reorderLevel !== undefined ? Math.round(input.reorderLevel * 1000) : undefined;
+  const reorderMilli =
+    input.reorderLevel !== undefined ? Math.round(input.reorderLevel * 1000) : undefined;
 
   const { data: existing } = await sb
     .from("inventory")
@@ -2396,7 +2522,8 @@ export async function sbRecordStockMovement(
       updated_at: new Date().toISOString(),
     };
     if (reorderMilli !== undefined) patch["reorder_level_milliunits"] = reorderMilli;
-    await sb.from("inventory").update(patch).eq("id", existing.id);
+    const { error: updateErr } = await sb.from("inventory").update(patch).eq("id", existing.id);
+    if (updateErr) throw new Error(updateErr.message);
     invId = existing.id as string;
   }
 
@@ -2426,7 +2553,10 @@ export async function sbListAdminDispatches() {
     .order("created_at", { ascending: false });
 
   return ((data ?? []) as Record<string, unknown>[]).map((d) => {
-    const ord = d["orders"] as { order_number?: string; customers?: { business_name?: string } | null } | null;
+    const ord = d["orders"] as {
+      order_number?: string;
+      customers?: { business_name?: string } | null;
+    } | null;
     return {
       id: String(d["id"]),
       dispatch_number: String(d["dispatch_number"]),
@@ -2481,12 +2611,17 @@ export async function sbSaveAdminDispatch(
         delivery_notes: input.deliveryNotes.trim(),
         document_url: input.documentUrl.trim(),
         status: input.status,
-        ...(input.status === "Delivered" ? { delivery_confirmed_at: new Date().toISOString() } : {}),
+        ...(input.status === "Delivered"
+          ? { delivery_confirmed_at: new Date().toISOString() }
+          : {}),
         updated_at: new Date().toISOString(),
       })
       .eq("id", dispatchId);
   } else {
-    const business = await readSetting<BusinessProfile>("business_profile", DEFAULT_BUSINESS_PROFILE);
+    const business = await readSetting<BusinessProfile>(
+      "business_profile",
+      DEFAULT_BUSINESS_PROFILE,
+    );
     const num = await nextSequence("dispatch", business.dispatchPrefix || "PF-DSP");
     const { data, error } = await sb
       .from("dispatches")
@@ -2684,7 +2819,15 @@ export async function sbDeleteMediaAsset(actor: StaffPrincipal, id: string) {
 
 export async function sbSaveTestimonial(
   actor: StaffPrincipal,
-  input: { id?: string | undefined; authorName: string; companyName: string; roleTitle: string; quote: string; isPublished: boolean; sortOrder: number },
+  input: {
+    id?: string | undefined;
+    authorName: string;
+    companyName: string;
+    roleTitle: string;
+    quote: string;
+    isPublished: boolean;
+    sortOrder: number;
+  },
 ) {
   const sb = getSupabaseAdmin();
   const payload = {
@@ -2716,7 +2859,14 @@ export async function sbDeleteTestimonial(actor: StaffPrincipal, id: string) {
 
 export async function sbSaveFaq(
   actor: StaffPrincipal,
-  input: { id?: string | undefined; question: string; answer: string; category: string; isPublished: boolean; sortOrder: number },
+  input: {
+    id?: string | undefined;
+    question: string;
+    answer: string;
+    category: string;
+    isPublished: boolean;
+    sortOrder: number;
+  },
 ) {
   const sb = getSupabaseAdmin();
   const payload = {
@@ -2762,7 +2912,11 @@ export async function sbListAdminDocuments() {
 
 export async function sbDeleteAdminDocument(actor: StaffPrincipal, id: string) {
   const sb = getSupabaseAdmin();
-  const { data: doc } = await sb.from("documents").select("file_url, file_name").eq("id", id).single();
+  const { data: doc } = await sb
+    .from("documents")
+    .select("file_url, file_name")
+    .eq("id", id)
+    .single();
   if (!doc) throw new Error("Document not found.");
   await sb.from("documents").delete().eq("id", id);
   await sbRemoveStorageObject(doc.file_url, doc.file_name);
@@ -2773,7 +2927,9 @@ export async function sbGetAdminReports() {
   const sb = getSupabaseAdmin();
   const [enqRes, ordRes, itemRes, custRes, profRes, quoteRes] = await Promise.all([
     sb.from("enquiries").select("status, lost_reason, assigned_to, created_at"),
-    sb.from("orders").select("id, order_number, customer_id, total_paise, paid_paise, payment_status, created_at"),
+    sb
+      .from("orders")
+      .select("id, order_number, customer_id, total_paise, paid_paise, payment_status, created_at"),
     sb.from("order_items").select("order_id, product_name, quantity, line_total_paise"),
     sb.from("customers").select("id, business_name"),
     sb.from("profiles").select("id, full_name, email"),
@@ -2802,7 +2958,10 @@ export async function sbGetAdminReports() {
     line_total_paise: number;
   }[];
   const custMap = new Map(
-    ((custRes.data ?? []) as { id: string; business_name: string }[]).map((c) => [c.id, c.business_name]),
+    ((custRes.data ?? []) as { id: string; business_name: string }[]).map((c) => [
+      c.id,
+      c.business_name,
+    ]),
   );
 
   const monthMap = new Map<string, { total: number; won: number; lost: number }>();
@@ -2884,24 +3043,29 @@ export async function sbGetAdminReports() {
         payment_status: o.payment_status,
         created_at: o.created_at,
       })),
-    staffPerformance: ((profRes.data ?? []) as { id: string; full_name: string; email: string }[]).map(
-      (p) => ({
-        full_name: p.full_name,
-        email: p.email,
-        assigned_enquiries: enquiries.filter((e) => e.assigned_to === p.id).length,
-        won_enquiries: enquiries.filter((e) => e.assigned_to === p.id && e.status === "Won").length,
-        quotations_created: ((quoteRes.data ?? []) as { created_by: string | null }[]).filter(
-          (q) => q.created_by === p.id,
-        ).length,
-      }),
-    ),
+    staffPerformance: (
+      (profRes.data ?? []) as { id: string; full_name: string; email: string }[]
+    ).map((p) => ({
+      full_name: p.full_name,
+      email: p.email,
+      assigned_enquiries: enquiries.filter((e) => e.assigned_to === p.id).length,
+      won_enquiries: enquiries.filter((e) => e.assigned_to === p.id && e.status === "Won").length,
+      quotations_created: ((quoteRes.data ?? []) as { created_by: string | null }[]).filter(
+        (q) => q.created_by === p.id,
+      ).length,
+    })),
   };
 }
 
 export async function sbGetAdminStaffAndRoles() {
   const sb = getSupabaseAdmin();
   const [profRes, roleRes, permRes, rpRes] = await Promise.all([
-    sb.from("profiles").select("id, email, full_name, phone, role_id, is_active, last_login_at, created_at, roles(name)").order("created_at"),
+    sb
+      .from("profiles")
+      .select(
+        "id, email, full_name, phone, role_id, is_active, last_login_at, created_at, roles(name)",
+      )
+      .order("created_at"),
     sb.from("roles").select("*").order("name"),
     sb.from("permissions").select("*").order("module").order("code"),
     sb.from("role_permissions").select("*"),
@@ -2925,7 +3089,12 @@ export async function sbGetAdminStaffAndRoles() {
       description: String(r["description"] ?? ""),
       is_system: boolNum(r["is_system"]),
     })),
-    permissions: (permRes.data ?? []) as { id: string; code: string; module: string; description: string }[],
+    permissions: (permRes.data ?? []) as {
+      id: string;
+      code: string;
+      module: string;
+      description: string;
+    }[],
     rolePerms: (rpRes.data ?? []) as { role_id: string; permission_id: string }[],
   };
 }
@@ -2982,7 +3151,7 @@ export async function sbUpdateStaffMember(
     throw new Error("Use another Super Admin account to change your own role.");
   }
   const sb = getSupabaseAdmin();
-  await sb
+  const { error } = await sb
     .from("profiles")
     .update({
       full_name: input.fullName.trim(),
@@ -2992,13 +3161,18 @@ export async function sbUpdateStaffMember(
       updated_at: new Date().toISOString(),
     })
     .eq("id", input.id);
+  if (error) throw new Error(error.message);
   if (!input.isActive) {
     await sb.from("staff_sessions").delete().eq("profile_id", input.id);
   }
   await sbRecordAuditLog(actor, "update_staff", "profile", input.id, { isActive: input.isActive });
 }
 
-export async function sbResetStaffPassword(actor: StaffPrincipal, staffId: string, newPassword: string) {
+export async function sbResetStaffPassword(
+  actor: StaffPrincipal,
+  staffId: string,
+  newPassword: string,
+) {
   const sb = getSupabaseAdmin();
   const { data: prof } = await sb
     .from("profiles")
@@ -3024,11 +3198,13 @@ export async function sbUpdateRolePermissions(
   const { data: role } = await sb.from("roles").select("name").eq("id", roleId).single();
   if (!role) throw new Error("Role not found.");
   if (role.name === "Super Admin") throw new Error("Super Admin permissions cannot be restricted.");
-  await sb.from("role_permissions").delete().eq("role_id", roleId);
+  const { error: delErr } = await sb.from("role_permissions").delete().eq("role_id", roleId);
+  if (delErr) throw new Error(delErr.message);
   if (permissionIds.length) {
-    await sb
+    const { error: insErr } = await sb
       .from("role_permissions")
       .insert(permissionIds.map((pid) => ({ role_id: roleId, permission_id: pid })));
+    if (insErr) throw new Error(insErr.message);
   }
   await sbRecordAuditLog(actor, "update_role_permissions", "role", roleId, {
     roleName: role.name,
@@ -3172,7 +3348,8 @@ function mapPublicQuoteStatus(
 
 export async function sbGetPublicQuoteByRef(ref: string): Promise<PublicQuoteSummary | null> {
   const clean = ref.trim();
-  if (!clean) return null;
+  // Public links carry the record's random UUID; sequential reference codes are guessable.
+  if (!UUID_RE.test(clean)) return null;
   const sb = getSupabaseAdmin();
 
   let enquiry: Record<string, unknown> | null = null;
@@ -3185,9 +3362,7 @@ export async function sbGetPublicQuoteByRef(ref: string): Promise<PublicQuoteSum
     .select(
       "id, enquiry_code, full_name, company_name, product_name, quantity, unit, packaging_preference, delivery_location, requirements, status",
     );
-  const { data: enqData } = UUID_RE.test(clean)
-    ? await enqQuery.eq("id", clean).maybeSingle()
-    : await enqQuery.ilike("enquiry_code", clean).maybeSingle();
+  const { data: enqData } = await enqQuery.eq("id", clean).maybeSingle();
 
   if (enqData) {
     enquiry = enqData as Record<string, unknown>;
@@ -3202,9 +3377,7 @@ export async function sbGetPublicQuoteByRef(ref: string): Promise<PublicQuoteSum
   } else {
     // 2. Lookup in quotations by quotation_number (or UUID)
     const qtQuery = sb.from("quotations").select("*");
-    const { data: qtData } = UUID_RE.test(clean)
-      ? await qtQuery.eq("id", clean).maybeSingle()
-      : await qtQuery.ilike("quotation_number", clean).maybeSingle();
+    const { data: qtData } = await qtQuery.eq("id", clean).maybeSingle();
     if (!qtData) return null;
     quotation = qtData as Record<string, unknown>;
     allQuotes = [quotation];
@@ -3260,7 +3433,10 @@ export async function sbGetPublicQuoteByRef(ref: string): Promise<PublicQuoteSum
       String(n["note"] ?? "").startsWith("[Customer Change Request]"),
     );
     if (changeNote) {
-      customerChangeNote = String(changeNote["note"]).replace(/^\[Customer Change Request\]\s*/, "");
+      customerChangeNote = String(changeNote["note"]).replace(
+        /^\[Customer Change Request\]\s*/,
+        "",
+      );
     }
   }
 
@@ -3354,6 +3530,9 @@ export async function sbRespondToPublicQuote(
   if (decision === "changes_requested" && cleanNote.length < 3) {
     throw new Error("Please describe the pricing or packaging changes you are requesting.");
   }
+  if (!UUID_RE.test(clean)) {
+    throw new Error("No active sent quotation was found for this reference.");
+  }
   const sb = getSupabaseAdmin();
 
   let quotationId: string | null = null;
@@ -3363,9 +3542,7 @@ export async function sbRespondToPublicQuote(
   let refLabel = clean;
 
   const enqQuery = sb.from("enquiries").select("id, enquiry_code, company_name");
-  const { data: enqData } = UUID_RE.test(clean)
-    ? await enqQuery.eq("id", clean).maybeSingle()
-    : await enqQuery.ilike("enquiry_code", clean).maybeSingle();
+  const { data: enqData } = await enqQuery.eq("id", clean).maybeSingle();
 
   if (enqData) {
     const e = enqData as Record<string, unknown>;
@@ -3386,9 +3563,7 @@ export async function sbRespondToPublicQuote(
     }
   } else {
     const qtQuery = sb.from("quotations").select("id, quotation_number, enquiry_id, status");
-    const { data: qtData } = UUID_RE.test(clean)
-      ? await qtQuery.eq("id", clean).maybeSingle()
-      : await qtQuery.ilike("quotation_number", clean).maybeSingle();
+    const { data: qtData } = await qtQuery.eq("id", clean).maybeSingle();
     if (qtData) {
       const q = qtData as Record<string, unknown>;
       if (String(q["status"]) !== "Sent") {

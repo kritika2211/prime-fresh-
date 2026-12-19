@@ -34,7 +34,9 @@ async function loadRolePermissions(roleId: string): Promise<PermissionCode[]> {
     .select("permissions(code)")
     .eq("role_id", roleId);
   const codes: PermissionCode[] = [];
-  for (const row of (data ?? []) as unknown as { permissions?: { code?: string } | { code?: string }[] }[]) {
+  for (const row of (data ?? []) as unknown as {
+    permissions?: { code?: string } | { code?: string }[];
+  }[]) {
     const p = Array.isArray(row.permissions) ? row.permissions[0] : row.permissions;
     if (p?.code) codes.push(p.code as PermissionCode);
   }
@@ -43,9 +45,7 @@ async function loadRolePermissions(roleId: string): Promise<PermissionCode[]> {
 
 export async function sbGetProfileCount(): Promise<number> {
   const sb = getSupabaseAdmin();
-  const { count, error } = await sb
-    .from("profiles")
-    .select("id", { count: "exact", head: true });
+  const { count, error } = await sb.from("profiles").select("id", { count: "exact", head: true });
   if (error) throw new Error(`Supabase profiles check failed: ${error.message}`);
   return count ?? 0;
 }
@@ -119,9 +119,15 @@ export async function sbBootstrapSuperAdmin(input: {
     reason: "Initial Super Admin setup (Supabase Auth)",
   });
 
-  await sbRecordAuditLog({ id: profile.id, email }, "bootstrap_super_admin", "profile", profile.id, {
-    fullName: input.fullName.trim(),
-  });
+  await sbRecordAuditLog(
+    { id: profile.id, email },
+    "bootstrap_super_admin",
+    "profile",
+    profile.id,
+    {
+      fullName: input.fullName.trim(),
+    },
+  );
 
   return { profileId: profile.id as string, token: rawToken };
 }
@@ -211,7 +217,12 @@ export async function sbSignInStaff(input: { email: string; password: string }) 
     reason: "Supabase Auth sign-in",
   });
 
-  await sbRecordAuditLog({ id: profile.id, email: profile.email }, "staff_login", "session", profile.id);
+  await sbRecordAuditLog(
+    { id: profile.id, email: profile.email },
+    "staff_login",
+    "session",
+    profile.id,
+  );
 
   const permissions = await loadRolePermissions(profile.role_id);
   const roleRel = profile.roles as unknown as { name?: string } | { name?: string }[] | null;

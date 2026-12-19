@@ -21,12 +21,7 @@ import { formatINR, type StaffPrincipal } from "@backend/models/types";
 import { AdminAlert, AdminLoading } from "./admin-ui";
 
 export type DashboardNavDestination =
-  | AdminModuleKey
-  | "money"
-  | "order_history"
-  | "purchases"
-  | "production"
-  | "suppliers";
+  AdminModuleKey | "money" | "order_history" | "purchases" | "production" | "suppliers";
 
 export type DashboardFocusTarget = {
   enquiryId?: string;
@@ -43,15 +38,9 @@ type EnquiryRow = Extract<
   { ok: true }
 >["data"]["rows"][number];
 
-type OrderRow = Extract<
-  Awaited<ReturnType<typeof fetchAdminOrders>>,
-  { ok: true }
->["data"][number];
+type OrderRow = Extract<Awaited<ReturnType<typeof fetchAdminOrders>>, { ok: true }>["data"][number];
 
-type InventoryData = Extract<
-  Awaited<ReturnType<typeof fetchAdminInventory>>,
-  { ok: true }
->["data"];
+type InventoryData = Extract<Awaited<ReturnType<typeof fetchAdminInventory>>, { ok: true }>["data"];
 
 function formatDashboardINR(paise: number): string {
   const rupees = (paise || 0) / 100;
@@ -70,7 +59,10 @@ function currencySizeClass(formatted: string): string {
   return "text-lg sm:text-xl lg:text-2xl";
 }
 
-function formatTotalStockSummary(items: InventoryData["items"]): { value: string; unitLabel: string } {
+function formatTotalStockSummary(items: InventoryData["items"]): {
+  value: string;
+  unitLabel: string;
+} {
   if (items.length === 0) return { value: "0", unitLabel: "items" };
   let totalLitres = 0;
   let totalKg = 0;

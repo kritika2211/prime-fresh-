@@ -35,6 +35,8 @@ Below that:
    - Click **Create Quotation** to send a formal price offer, or
    - Click **Export** to download Enquiries to Excel/CSV.
 
+**Sharing a quote page:** open the enquiry and press **Copy quote link**. Customers can only open their quote with this link; the enquiry reference number alone no longer works, because reference numbers are easy to guess.
+
 ---
 
 ## 4. Managing Orders & Sending Quotations

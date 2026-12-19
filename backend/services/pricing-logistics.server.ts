@@ -166,7 +166,8 @@ function summarizeConfigChanges(
   if (rateChanges > 0) parts.push(`Updated base rate for ${rateChanges} product(s)`);
   if (unitChanges > 0) parts.push(`Updated unit settings for ${unitChanges} product(s)`);
   if (packChanges > 0) parts.push(`Updated packaging prices for ${packChanges} product(s)`);
-  if (moqOrAvailChanges > 0) parts.push(`Updated MOQ / GST / availability for ${moqOrAvailChanges} product(s)`);
+  if (moqOrAvailChanges > 0)
+    parts.push(`Updated MOQ / GST / availability for ${moqOrAvailChanges} product(s)`);
   if (JSON.stringify(prev.deliveryZones) !== JSON.stringify(next.deliveryZones)) {
     parts.push(`Updated transportation zones (${next.deliveryZones.length} configured)`);
   }
@@ -314,7 +315,11 @@ export async function getPublicStockAvailability(): Promise<PublicStockSnapshot[
     return rawRows.map((row) => {
       const key = `${row.productName.trim().toLowerCase()}::${row.unit.trim().toLowerCase()}`;
       const alreadyApplied = deductedByProductUnit.get(key) ?? 0;
-      const totalReserved = computeReservedQuantityForUnit(reservedLines, row.productName, row.unit);
+      const totalReserved = computeReservedQuantityForUnit(
+        reservedLines,
+        row.productName,
+        row.unit,
+      );
       const remainingToReserve = Math.max(0, totalReserved - alreadyApplied);
       const takenHere = Math.min(row.quantity, remainingToReserve);
       deductedByProductUnit.set(key, alreadyApplied + takenHere);
@@ -383,9 +388,7 @@ export async function estimatePublicOrderPricing(input: {
     ]);
     dbProducts = ((prods ?? []) as Record<string, unknown>[]).map((p) => {
       const catRel = p["product_categories"] as
-        | { slug?: string; name?: string }
-        | { slug?: string; name?: string }[]
-        | null;
+        { slug?: string; name?: string } | { slug?: string; name?: string }[] | null;
       const cat = Array.isArray(catRel) ? catRel[0] : catRel;
       return {
         id: String(p["id"]),
@@ -420,7 +423,9 @@ export async function estimatePublicOrderPricing(input: {
     const matched =
       (item.productId ? byId.get(item.productId) : undefined) ??
       byName.get(item.productName.trim().toLowerCase());
-    const hasVariant = Boolean(item.packagingVariantId && activeVariantIds.has(item.packagingVariantId));
+    const hasVariant = Boolean(
+      item.packagingVariantId && activeVariantIds.has(item.packagingVariantId),
+    );
     const packagingMode: "configured" | "pack" | "bulk" = hasVariant
       ? "configured"
       : item.packCount && item.packCount > 0

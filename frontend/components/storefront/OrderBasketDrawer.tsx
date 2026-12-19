@@ -68,9 +68,7 @@ function getCurrentPackSelectKey(item: CartItem): string {
     return `bulk:${item.baseUnit}`;
   }
   const opts = FAMILY_PACK_OPTIONS[item.categoryFamily];
-  const matched = opts.find(
-    (o) => o.mode === "pack" && o.packUnitLabel === item.packUnitLabel,
-  );
+  const matched = opts.find((o) => o.mode === "pack" && o.packUnitLabel === item.packUnitLabel);
   return matched?.key ?? opts[0]?.key ?? `bulk:${item.baseUnit}`;
 }
 
@@ -123,8 +121,6 @@ export function OrderBasketDrawer({
   const [deliveryState, setDeliveryState] = useState(deliveryLocation.state ?? "");
   const [deliveryPincode, setDeliveryPincode] = useState(deliveryLocation.pincode ?? "");
   const [specialInstructions, setSpecialInstructions] = useState("");
-  const [createAccount, setCreateAccount] = useState(false);
-  const [password, setPassword] = useState("");
   const [acceptedPolicies, setAcceptedPolicies] = useState(false);
   const [savedAddresses, setSavedAddresses] = useState<CustomerAddressRecord[]>([]);
 
@@ -159,13 +155,12 @@ export function OrderBasketDrawer({
       setPhone((prev) => prev || customer.phone.replace(/\D/g, "").slice(-10));
       setEmail((prev) => prev || customer.email);
       setGstin((prev) => prev || customer.gstin);
-      setCreateAccount(false);
-      setPassword("");
       fetchMyAddressesFn()
         .then((res) => {
           if (!res.ok) return;
           setSavedAddresses(res.data);
-          const defShip = res.data.find((a) => a.addressType === "shipping" && a.isDefault) ??
+          const defShip =
+            res.data.find((a) => a.addressType === "shipping" && a.isDefault) ??
             res.data.find((a) => a.addressType === "shipping");
           if (defShip && !deliveryAddress) {
             const line = [defShip.line1, defShip.line2, defShip.city].filter(Boolean).join(", ");
@@ -173,7 +168,8 @@ export function OrderBasketDrawer({
             if (defShip.state) setDeliveryState(defShip.state);
             if (defShip.postalCode) setDeliveryPincode(defShip.postalCode);
           }
-          const defBill = res.data.find((a) => a.addressType === "billing" && a.isDefault) ??
+          const defBill =
+            res.data.find((a) => a.addressType === "billing" && a.isDefault) ??
             res.data.find((a) => a.addressType === "billing");
           if (defBill && !billingAddress) {
             const billLine = [
@@ -342,10 +338,6 @@ export function OrderBasketDrawer({
       setError("Enter a valid email address if provided.");
       return;
     }
-    if (!customer && createAccount && !email.trim()) {
-      setError("Email address is required if you choose to create an optional buyer account.");
-      return;
-    }
     if (gstin.trim() && !/^[A-Z0-9]{15}$/i.test(gstin.trim())) {
       setError("GSTIN must be 15 alphanumeric characters if provided.");
       return;
@@ -360,10 +352,6 @@ export function OrderBasketDrawer({
     }
     if (deliveryPincode.trim() && !/^\d{6}$/.test(deliveryPincode.trim())) {
       setError("PIN code must be 6 digits.");
-      return;
-    }
-    if (!customer && createAccount && password.length < 8) {
-      setError("Buyer account password must be at least 8 characters.");
       return;
     }
     if (!acceptedPolicies) {
@@ -397,14 +385,11 @@ export function OrderBasketDrawer({
           deliveryState: deliveryState.trim(),
           deliveryPincode: deliveryPincode.trim(),
           specialInstructions: specialInstructions.trim(),
-          notes: [
-            `Payment Method: ${paymentMethod}`,
-            specialInstructions.trim(),
-          ]
+          notes: [`Payment Method: ${paymentMethod}`, specialInstructions.trim()]
             .filter(Boolean)
             .join(" | "),
           items: toBulkOrderPayloadItems(items),
-          createAccountPassword: !customer && createAccount ? password : "",
+          createAccountPassword: "",
           websiteHoneypot: "",
         },
       });
@@ -423,8 +408,6 @@ export function OrderBasketDrawer({
       });
       setRequestId(createRequestId());
       setSpecialInstructions("");
-      setPassword("");
-      setCreateAccount(false);
       setAcceptedPolicies(false);
       setStep("success");
       onOrderSubmitted(res.data.signedIn);
@@ -620,7 +603,8 @@ export function OrderBasketDrawer({
               </div>
               {!submittedRef.signedIn && (
                 <p className="text-[11px] text-muted-foreground">
-                  Save reference <strong className="font-mono text-foreground">{submittedRef.orderNumber}</strong>.
+                  Save reference{" "}
+                  <strong className="font-mono text-foreground">{submittedRef.orderNumber}</strong>.
                   Order confirmation, quotations, and delivery updates will be sent to your email.
                   View your order in <strong>My Orders</strong>, the{" "}
                   <strong>Notification Bell</strong>, or anytime at{" "}
@@ -676,7 +660,8 @@ export function OrderBasketDrawer({
                   );
                   const currentPackKey = getCurrentPackSelectKey(item);
                   const visibleStdOptions =
-                    item.packagingMode === "pack" && !stdOptions.some((o) => o.key === currentPackKey)
+                    item.packagingMode === "pack" &&
+                    !stdOptions.some((o) => o.key === currentPackKey)
                       ? FAMILY_PACK_OPTIONS[item.categoryFamily]
                       : stdOptions;
 
@@ -954,7 +939,10 @@ export function OrderBasketDrawer({
                   <p className="flex items-center gap-1.5 border-t border-border/60 pt-2 text-[11px] text-muted-foreground">
                     <Truck className="h-3.5 w-3.5 shrink-0 text-primary" />
                     <span className="truncate">
-                      Estimated delivery: <strong className="text-foreground/90">{estimate.deliveryTimeline.label}</strong>
+                      Estimated delivery:{" "}
+                      <strong className="text-foreground/90">
+                        {estimate.deliveryTimeline.label}
+                      </strong>
                     </span>
                   </p>
 
@@ -968,7 +956,11 @@ export function OrderBasketDrawer({
               )}
             </div>
           ) : (
-            <form id="bulk-order-checkout-form" onSubmit={handleCheckoutSubmit} className="space-y-4">
+            <form
+              id="bulk-order-checkout-form"
+              onSubmit={handleCheckoutSubmit}
+              className="space-y-4"
+            >
               {/* Guest-first notice */}
               {!customer ? (
                 <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-primary/30 bg-primary/5 px-4 py-2.5 text-xs">
@@ -1036,7 +1028,8 @@ export function OrderBasketDrawer({
               <div className="rounded-xl border border-border bg-background/60 p-4 space-y-2.5">
                 <div className="flex items-center justify-between">
                   <p className="text-xs font-semibold uppercase tracking-widest text-primary">
-                    Final Order Summary ({items.length} {items.length === 1 ? "product" : "products"})
+                    Final Order Summary ({items.length}{" "}
+                    {items.length === 1 ? "product" : "products"})
                   </p>
                   <button
                     type="button"
@@ -1048,7 +1041,10 @@ export function OrderBasketDrawer({
                 </div>
                 <ul className="divide-y divide-border text-xs">
                   {items.map((item) => (
-                    <li key={item.lineKey} className="flex items-center justify-between gap-2 py-1.5">
+                    <li
+                      key={item.lineKey}
+                      className="flex items-center justify-between gap-2 py-1.5"
+                    >
                       <div>
                         <p className="font-medium text-foreground">{item.productName}</p>
                         <p className="text-muted-foreground">{item.packagingLabel}</p>
@@ -1311,7 +1307,11 @@ export function OrderBasketDrawer({
               <div className="rounded-xl border border-border bg-background/40 p-3.5 space-y-2.5 text-xs">
                 <div className="space-y-1.5">
                   <p className="font-medium text-foreground">Payment Method</p>
-                  <div className="grid grid-cols-2 gap-2" role="radiogroup" aria-label="Payment method">
+                  <div
+                    className="grid grid-cols-2 gap-2"
+                    role="radiogroup"
+                    aria-label="Payment method"
+                  >
                     {(["NEFT", "RTGS"] as const).map((method) => (
                       <button
                         key={method}

@@ -41,11 +41,7 @@ import type {
   CustomerPrincipal,
 } from "@backend/services/customer-portal.server";
 import type { TrackedOrderRecord } from "@backend/services/order-workflow.server";
-import {
-  formatDateIN,
-  formatINR,
-  type CustomerAddressRecord,
-} from "@backend/models/types";
+import { formatDateIN, formatINR, type CustomerAddressRecord } from "@backend/models/types";
 import { INDIAN_STATES } from "@backend/models/pricing";
 import { formatQty } from "@frontend/services/cart";
 import { OrderProgressTracker } from "./OrderProgressTracker";
@@ -219,9 +215,7 @@ export function MyOrdersDrawer({
   });
 
   // Guest order link OTP state (Email primary, mobile fallback for older orders)
-  const [linkBy, setLinkBy] = useState<"email" | "phone">("email");
   const [linkEmail, setLinkEmail] = useState("");
-  const [linkPhone, setLinkPhone] = useState("");
   const [linkOtp, setLinkOtp] = useState("");
   const [linkStage, setLinkStage] = useState<"contact" | "otp">("contact");
   const [linkOtpMeta, setLinkOtpMeta] = useState<{
@@ -235,10 +229,7 @@ export function MyOrdersDrawer({
   async function loadDashboardData() {
     setLoadingOrders(true);
     setError("");
-    const [ordRes, addrRes] = await Promise.all([
-      fetchMyOrdersFn(),
-      fetchMyAddressesFn(),
-    ]);
+    const [ordRes, addrRes] = await Promise.all([fetchMyOrdersFn(), fetchMyAddressesFn()]);
     if (ordRes.ok) {
       setOrders(ordRes.data);
     } else {
@@ -280,7 +271,6 @@ export function MyOrdersDrawer({
         gstin: customer.gstin,
       });
       setLinkEmail((prev) => prev || customer.email);
-      setLinkPhone((prev) => prev || customer.phone);
       void loadDashboardData();
     } else if (open && !customer) {
       setOrders([]);
@@ -626,10 +616,7 @@ export function MyOrdersDrawer({
     setError("");
     setNotice("");
     try {
-      const payload =
-        linkBy === "email"
-          ? { email: linkEmail.trim() }
-          : { phone: linkPhone.trim() };
+      const payload = { email: linkEmail.trim() };
       const res = await requestLinkGuestOrdersOtpFn({ data: payload });
       if (!res.ok) {
         setError(res.message);
@@ -661,10 +648,7 @@ export function MyOrdersDrawer({
     setError("");
     setNotice("");
     try {
-      const payload =
-        linkBy === "email"
-          ? { email: linkEmail.trim(), otp: linkOtp.trim() }
-          : { phone: linkPhone.trim(), otp: linkOtp.trim() };
+      const payload = { email: linkEmail.trim(), otp: linkOtp.trim() };
       const res = await verifyAndLinkGuestOrdersFn({
         data: payload,
       });
@@ -749,8 +733,8 @@ export function MyOrdersDrawer({
                         Guest Session ({guestContactLabel})
                       </p>
                       <p className="text-muted-foreground">
-                        Showing {guestOrders.length}{" "}
-                        {guestOrders.length === 1 ? "order" : "orders"} — no account required.
+                        Showing {guestOrders.length} {guestOrders.length === 1 ? "order" : "orders"}{" "}
+                        — no account required.
                       </p>
                     </div>
                     <div className="flex items-center gap-2">
@@ -795,7 +779,7 @@ export function MyOrdersDrawer({
                       ord.status === "Awaiting Customer Confirmation" && latestRev !== null;
                     const isHighlighted = Boolean(
                       initialOrderRef &&
-                        ord.orderNumber.toLowerCase() === initialOrderRef.toLowerCase(),
+                      ord.orderNumber.toLowerCase() === initialOrderRef.toLowerCase(),
                     );
                     const statusCls =
                       STATUS_BADGE_MAP[ord.status] ??
@@ -805,9 +789,7 @@ export function MyOrdersDrawer({
                       <article
                         key={ord.id}
                         className={`rounded-xl border bg-background/60 p-4 space-y-3 ${
-                          isHighlighted
-                            ? "border-primary ring-2 ring-primary/50"
-                            : "border-border"
+                          isHighlighted ? "border-primary ring-2 ring-primary/50" : "border-border"
                         }`}
                       >
                         <div className="flex flex-wrap items-start justify-between gap-2">
@@ -1242,7 +1224,10 @@ export function MyOrdersDrawer({
                               maxLength={15}
                               value={signUpDetails.gstin}
                               onChange={(e) =>
-                                setSignUpDetails((d) => ({ ...d, gstin: e.target.value.toUpperCase() }))
+                                setSignUpDetails((d) => ({
+                                  ...d,
+                                  gstin: e.target.value.toUpperCase(),
+                                }))
                               }
                               placeholder="15-character GSTIN"
                               className={`${fieldCls} font-mono uppercase`}
@@ -1418,7 +1403,7 @@ export function MyOrdersDrawer({
                           order.status === "Awaiting Customer Confirmation";
                         const isHighlighted = Boolean(
                           initialOrderRef &&
-                            order.orderNumber.toLowerCase() === initialOrderRef.toLowerCase(),
+                          order.orderNumber.toLowerCase() === initialOrderRef.toLowerCase(),
                         );
                         const isManuallyCollapsed = collapsedOrderIds.includes(order.id);
                         const isExpanded =
@@ -1451,8 +1436,8 @@ export function MyOrdersDrawer({
                         const canCancel = CANCELLABLE_ORDER_STATUSES.has(order.status);
                         const canReorder = Boolean(
                           onReorder &&
-                            order.items.length > 0 &&
-                            REORDERABLE_ORDER_STATUSES.has(order.status),
+                          order.items.length > 0 &&
+                          REORDERABLE_ORDER_STATUSES.has(order.status),
                         );
                         const messagesOpen = openMessagesOrderId === order.id;
 
@@ -1961,9 +1946,7 @@ export function MyOrdersDrawer({
                       <p className="truncate text-sm font-semibold text-foreground">
                         {customer.contactPerson || customer.businessName}
                       </p>
-                      <p className="truncate text-xs text-muted-foreground">
-                        {customer.email}
-                      </p>
+                      <p className="truncate text-xs text-muted-foreground">{customer.email}</p>
                     </div>
                   </div>
 
@@ -2105,61 +2088,17 @@ export function MyOrdersDrawer({
                             </p>
                             {linkStage === "contact" ? (
                               <form onSubmit={handleRequestLinkOtp} className="space-y-2.5">
-                                <div className="grid grid-cols-2 gap-1 rounded-lg border border-border bg-card p-1 text-xs font-medium">
-                                  <button
-                                    type="button"
-                                    onClick={() => {
-                                      setLinkBy("email");
-                                      setError("");
-                                    }}
-                                    className={`rounded-md py-1.5 transition cursor-pointer ${
-                                      linkBy === "email"
-                                        ? "bg-primary text-primary-foreground"
-                                        : "text-muted-foreground hover:text-foreground"
-                                    }`}
-                                  >
-                                    By Email
-                                  </button>
-                                  <button
-                                    type="button"
-                                    onClick={() => {
-                                      setLinkBy("phone");
-                                      setError("");
-                                    }}
-                                    className={`rounded-md py-1.5 transition cursor-pointer ${
-                                      linkBy === "phone"
-                                        ? "bg-primary text-primary-foreground"
-                                        : "text-muted-foreground hover:text-foreground"
-                                    }`}
-                                  >
-                                    By Mobile (Legacy)
-                                  </button>
-                                </div>
-                                {linkBy === "email" ? (
-                                  <label className="block text-xs text-muted-foreground">
-                                    Email Address *
-                                    <input
-                                      required
-                                      type="email"
-                                      value={linkEmail}
-                                      onChange={(e) => setLinkEmail(e.target.value)}
-                                      placeholder="orders@company.com"
-                                      className={fieldCls}
-                                    />
-                                  </label>
-                                ) : (
-                                  <label className="block text-xs text-muted-foreground">
-                                    Mobile Number *
-                                    <input
-                                      required
-                                      type="tel"
-                                      value={linkPhone}
-                                      onChange={(e) => setLinkPhone(e.target.value)}
-                                      placeholder="+91 98XXXXXXXX"
-                                      className={fieldCls}
-                                    />
-                                  </label>
-                                )}
+                                <label className="block text-xs text-muted-foreground">
+                                  Email Address *
+                                  <input
+                                    required
+                                    type="email"
+                                    value={linkEmail}
+                                    onChange={(e) => setLinkEmail(e.target.value)}
+                                    placeholder="orders@company.com"
+                                    className={fieldCls}
+                                  />
+                                </label>
                                 <button type="submit" disabled={busy} className={btnGold}>
                                   {busy ? "Checking…" : "Send Verification OTP"}
                                 </button>

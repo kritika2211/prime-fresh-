@@ -37,7 +37,11 @@ export const Route = createFileRoute("/")({
   headers: () => ({
     "Cache-Control": "no-cache",
   }),
-  head: ({ match: { context: { business } } }) => {
+  head: ({
+    match: {
+      context: { business },
+    },
+  }) => {
     const locationLabel =
       [business.city, business.state].filter(Boolean).join(", ") || "Jaipur, Rajasthan";
     const title = `${SITE_NAME} | Bulk Edible Oil Mill & Supplier, ${business.city || "Jaipur"}`;

@@ -8,7 +8,13 @@ import {
 
 export const authController = {
   getState: () => authStatus(),
-  bootstrap: async (data: { fullName: string; email: string; phone: string; password: string }) => {
+  bootstrap: async (data: {
+    fullName: string;
+    email: string;
+    phone: string;
+    password: string;
+    setupKey?: string;
+  }) => {
     await bootstrapSuperAdmin(data);
     return true;
   },

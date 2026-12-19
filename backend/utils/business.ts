@@ -22,17 +22,30 @@ export const MAPS_URL = `https://www.google.com/maps/search/?api=1&query=${encod
 
 export function publicBusiness(profile?: BusinessProfile, mapsLink?: string) {
   const addressLines = profile
-    ? [profile.addressLine1, profile.addressLine2, [profile.city, profile.state, profile.country].filter(Boolean).join(", ")].filter(Boolean)
+    ? [
+        profile.addressLine1,
+        profile.addressLine2,
+        [profile.city, profile.state, profile.country].filter(Boolean).join(", "),
+      ].filter(Boolean)
     : [...BUSINESS.addressLines];
   const phone = profile?.phone ?? BUSINESS.phone;
   const whatsapp = (profile?.whatsappNumber || phone).replace(/\D/g, "");
   return {
     legalName: profile?.legalName ?? BUSINESS.legalName,
     tradeName: profile?.tradeName ?? BUSINESS.tradeName,
-    addressLines, city: profile?.city ?? "Jaipur", state: profile?.state ?? "Rajasthan", country: profile?.country ?? "India",
-    phone, phoneHref: "tel:" + phone.replace(/[^+\d]/g, ""),
-    email: profile?.email ?? BUSINESS.email, fssai: profile?.fssai ?? BUSINESS.fssai, gstin: profile?.gstin ?? BUSINESS.gstin,
+    addressLines,
+    city: profile?.city ?? "Jaipur",
+    state: profile?.state ?? "Rajasthan",
+    country: profile?.country ?? "India",
+    phone,
+    phoneHref: "tel:" + phone.replace(/[^+\d]/g, ""),
+    email: profile?.email ?? BUSINESS.email,
+    fssai: profile?.fssai ?? BUSINESS.fssai,
+    gstin: profile?.gstin ?? BUSINESS.gstin,
     whatsappUrl: "https://wa.me/" + whatsapp,
-    mapsUrl: mapsLink || "https://www.google.com/maps/search/?api=1&query=" + encodeURIComponent(addressLines.join(" ")),
+    mapsUrl:
+      mapsLink ||
+      "https://www.google.com/maps/search/?api=1&query=" +
+        encodeURIComponent(addressLines.join(" ")),
   };
 }

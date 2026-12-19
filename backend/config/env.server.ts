@@ -22,7 +22,10 @@ function readDevEnvFile(): Record<string, string> {
         const eq = line.indexOf("=");
         if (eq === -1) continue;
         const key = line.slice(0, eq).trim();
-        const val = line.slice(eq + 1).trim().replace(/^["']|["']$/g, "");
+        const val = line
+          .slice(eq + 1)
+          .trim()
+          .replace(/^["']|["']$/g, "");
         if (key && val) devEnvCache[key] = val;
       }
     } catch {
@@ -42,8 +45,7 @@ function asString(val: unknown): string {
  * Cloudflare Pages Functions, Cloudflare Workers, Node.js, and Vitest.
  */
 export function runWithServerEnv<T>(env: unknown, fn: () => Promise<T> | T): Promise<T> {
-  const map: RuntimeEnvMap =
-    env && typeof env === "object" ? (env as RuntimeEnvMap) : {};
+  const map: RuntimeEnvMap = env && typeof env === "object" ? (env as RuntimeEnvMap) : {};
   return Promise.resolve(runtimeEnvStorage.run(map, fn));
 }
 
@@ -99,7 +101,7 @@ export function isProductionRuntime(): boolean {
 }
 
 /**
- * Returns the configured production public site origin (e.g. `https://primefreshoilmills.com`),
+ * Returns the configured production public site origin (e.g. `https://primefreshoilmill.com`),
  * or empty string when not yet configured. Never invents or hardcodes a localhost URL in production.
  */
 export function getPublicSiteUrl(): string {

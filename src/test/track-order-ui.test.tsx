@@ -382,7 +382,9 @@ describe("TrackOrderPage — Email OTP Verification & Quotation Approval UI", ()
     expect(screen.getByLabelText("Order progress: Received")).toBeInTheDocument();
     expect(screen.getByText("Warehouse 4, VKI, Jaipur")).toBeInTheDocument();
     expect(screen.getByText("HO, MI Road, Jaipur")).toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: /Order Confirmation PDF/i })).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: /Order Confirmation PDF/i }),
+    ).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /Quotation PDF/i })).not.toBeInTheDocument();
     expect(screen.queryByText("Vehicle left Alwar mill.")).not.toBeInTheDocument();
 

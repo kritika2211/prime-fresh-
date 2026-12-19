@@ -146,7 +146,6 @@ const DEFAULT_BY_NAME = new Map(DEFAULT_PRODUCTS.map((p) => [p.name.toLowerCase(
 const CAT_ORDER: Record<Cat, number> = { Oils: 0, Seeds: 1, Cakes: 2 };
 
 function mapSupabaseProducts(remote: ProductDetail[]): CatalogItem[] {
-
   const mapped: CatalogItem[] = remote
     .filter((p) => p.is_active)
     .map((p) => {
@@ -311,7 +310,10 @@ export function HomePage({
   initialPricingLogistics?: PricingLogisticsConfig;
   initialStockAvailability?: PublicStockSnapshot[];
 }) {
-  const products = useMemo(() => initialProducts ? mapSupabaseProducts(initialProducts) : DEFAULT_PRODUCTS, [initialProducts]);
+  const products = useMemo(
+    () => (initialProducts ? mapSupabaseProducts(initialProducts) : DEFAULT_PRODUCTS),
+    [initialProducts],
+  );
   const business = useBusiness();
   const heroAnimationRef = useRef<SVGSVGElement>(null);
   useEffect(() => {
@@ -330,10 +332,13 @@ export function HomePage({
       else svg.pauseAnimations();
       svg.style.animationPlayState = run ? "running" : "paused";
     };
-    const observer = new IntersectionObserver(([entry]) => {
-      visible = Boolean(entry?.isIntersecting);
-      apply();
-    }, { rootMargin: "150px" });
+    const observer = new IntersectionObserver(
+      ([entry]) => {
+        visible = Boolean(entry?.isIntersecting);
+        apply();
+      },
+      { rootMargin: "150px" },
+    );
     const onScroll = () => {
       if (!mobile.matches) return;
       if (!scrolling) {
@@ -427,10 +432,12 @@ export function HomePage({
     if (!cartHydrated) return;
     saveCartToStorage(cartItems);
     if (customer) {
-      const serializable = cartItems.map((item) =>
-        Object.fromEntries(
-          Object.entries(item).filter(([, v]) => v !== undefined),
-        ) as Record<string, string | number | boolean | null>,
+      const serializable = cartItems.map(
+        (item) =>
+          Object.fromEntries(Object.entries(item).filter(([, v]) => v !== undefined)) as Record<
+            string,
+            string | number | boolean | null
+          >,
       );
       void syncCustomerCartFn({ data: { items: serializable } }).catch(() => null);
     }
@@ -467,9 +474,10 @@ export function HomePage({
       setCartItems((prev) => {
         let next = [...prev];
         for (const item of order.items) {
-          const matched = products.find(
-            (p) =>
-              item.productId ? p.id === item.productId : p.name.toLowerCase() === item.productName.toLowerCase(),
+          const matched = products.find((p) =>
+            item.productId
+              ? p.id === item.productId
+              : p.name.toLowerCase() === item.productName.toLowerCase(),
           );
           if (!matched) continue;
           const family = matched.cat;
@@ -862,8 +870,8 @@ export function HomePage({
             <div className="quote-copy space-y-4 text-muted-foreground">
               <p className="text-sm leading-relaxed text-foreground/90">
                 Submit your custom bulk requirement below without creating an account. Our{" "}
-                {business.city} mill desk will prepare a formal quotation that you can review, accept, reject, or
-                request revisions on directly online.
+                {business.city} mill desk will prepare a formal quotation that you can review,
+                accept, reject, or request revisions on directly online.
               </p>
               <ul className="space-y-2.5 text-sm">
                 <li>— Custom bulk rates for tanker loads, drums, tins &amp; bulk seed bags</li>
@@ -946,7 +954,7 @@ export function HomePage({
                   setErrors({});
                   setSubmitError("");
                   setQuoteRef(result.enquiryCode);
-                  setQuoteLink(`/quote/${result.enquiryCode}`);
+                  setQuoteLink(`/quote/${result.enquiryId}`);
                   setSent(true);
                   setRequestId(createRequestId());
                 } catch (err) {
@@ -1024,7 +1032,9 @@ export function HomePage({
                   }}
                   className="mt-1.5 w-full rounded-lg border border-input bg-background px-3 py-2.5 font-normal text-foreground invalid:text-muted-foreground/80 outline-none focus:border-primary"
                 >
-                  <option disabled value="">e.g. Mustard Oil</option>
+                  <option disabled value="">
+                    e.g. Mustard Oil
+                  </option>
                   {products.map((prod) => (
                     <option key={prod.name} value={prod.name}>
                       {prod.name}
@@ -1066,9 +1076,7 @@ export function HomePage({
                           }
                           className="mt-1.5 w-full rounded-lg border border-input bg-background px-3 py-2.5 font-normal text-foreground outline-none focus:border-primary"
                         >
-                          <option value="">
-                            Select packaging for {selectedBulkProduct?.name}
-                          </option>
+                          <option value="">Select packaging for {selectedBulkProduct?.name}</option>
                           {bulkPackChoices.map((choice) => (
                             <option key={choice.value} value={choice.value}>
                               {choice.label}
@@ -1169,7 +1177,10 @@ export function HomePage({
               Built for <em className="text-gold">brands</em> that need a partner.
             </>
           }
-          intro={business.tradeName + " supplies edible seeds, oils and de-oiled cakes to businesses that sell under their own name."}
+          intro={
+            business.tradeName +
+            " supplies edible seeds, oils and de-oiled cakes to businesses that sell under their own name."
+          }
         >
           <Steps
             items={[
@@ -1228,9 +1239,10 @@ export function HomePage({
             <div className="faq-grid mt-12">
               {faqs.map(({ question, answer }) => (
                 <details key={question} className="faq-item">
-                    <summary className="faq-question">
-                      <span>{question}</span><span className="faq-indicator" aria-hidden="true" />
-                    </summary>
+                  <summary className="faq-question">
+                    <span>{question}</span>
+                    <span className="faq-indicator" aria-hidden="true" />
+                  </summary>
                   <p className="faq-answer whitespace-pre-line text-sm leading-relaxed text-muted-foreground">
                     {answer}
                   </p>
@@ -1432,7 +1444,10 @@ export function HomePage({
         className="whatsapp-shortcut fixed z-40 inline-flex size-11 items-center justify-center rounded-full border border-primary/45 bg-card/95 text-primary shadow-lg backdrop-blur-md transition-colors hover:border-primary focus-visible:outline-2 focus-visible:outline-primary"
       >
         <svg aria-hidden="true" viewBox="0 0 24 24" className="size-6" fill="currentColor">
-          <path fillRule="evenodd" d="M12 1.5a10.4 10.4 0 1 1-5.13 19.45L1.4 22.4l1.46-5.32A10.4 10.4 0 0 1 12 1.5Zm0 1.8a8.6 8.6 0 0 0-7.45 12.9l.23.38-.85 3.25 3.24-.85.34.2A8.6 8.6 0 1 0 12 3.3Z" />
+          <path
+            fillRule="evenodd"
+            d="M12 1.5a10.4 10.4 0 1 1-5.13 19.45L1.4 22.4l1.46-5.32A10.4 10.4 0 0 1 12 1.5Zm0 1.8a8.6 8.6 0 0 0-7.45 12.9l.23.38-.85 3.25 3.24-.85.34.2A8.6 8.6 0 1 0 12 3.3Z"
+          />
           <path d="M8.4 7c-.4 0-1.7 1-1.7 2.6 0 2.6 4 7.4 8 7.4 1.4 0 2.7-1 2.7-2.4 0-.3-.1-.4-.4-.55l-2.25-1.08c-.35-.16-.53-.13-.75.15l-.93 1.13c-.16.19-.32.22-.61.08a8.1 8.1 0 0 1-3.12-2.77c-.15-.25-.12-.43.04-.62l.75-.95c.15-.2.16-.4.06-.66L9.35 7.3C9.22 7 9.03 7 8.4 7Z" />
         </svg>
       </a>
@@ -1473,7 +1488,10 @@ export function HomePage({
               address: {
                 "@type": "PostalAddress",
                 streetAddress: business.addressLines
-                  .filter((line) => !line.toLowerCase().includes((business.city || "jaipur").toLowerCase()))
+                  .filter(
+                    (line) =>
+                      !line.toLowerCase().includes((business.city || "jaipur").toLowerCase()),
+                  )
                   .map((line) => line.replace(/[.,]\s*$/, "").trim())
                   .filter(Boolean)
                   .join(", "),

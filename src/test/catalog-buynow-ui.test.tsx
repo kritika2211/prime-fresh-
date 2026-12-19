@@ -155,9 +155,7 @@ describe("Product Catalogue Cards — Clean First Sight, Product Images, Know Mo
   });
 
   it("shows product images and only Know More, Add to Cart, and Buy Now on first sight, revealing full details on click", async () => {
-    render(
-      <HomePage initialProducts={CATALOG_PRODUCTS} initialPricingLogistics={PRICING} />,
-    );
+    render(<HomePage initialProducts={CATALOG_PRODUCTS} initialPricingLogistics={PRICING} />);
 
     // Real product images rendered (including fallback image for Yellow Mustard Oil when DB URL is empty)
     const oilImg = screen.getByAltText("Yellow Mustard Oil") as HTMLImageElement;
@@ -172,9 +170,15 @@ describe("Product Catalogue Cards — Clean First Sight, Product Images, Know Mo
     expect(screen.queryByText(/MOQ: 100 litres/i)).not.toBeInTheDocument();
 
     // Only Know More, Add to Cart, and Buy Now buttons appear on each card
-    expect(screen.getByRole("button", { name: "Know More — Yellow Mustard Oil" })).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Add to Cart — Yellow Mustard Oil" })).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Buy Now — Yellow Mustard Oil" })).toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: "Know More — Yellow Mustard Oil" }),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: "Add to Cart — Yellow Mustard Oil" }),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: "Buy Now — Yellow Mustard Oil" }),
+    ).toBeInTheDocument();
 
     // Clicking Know More opens the full product details modal with confirmed rate, MOQ, packaging & quantity
     fireEvent.click(screen.getByRole("button", { name: "Know More — Yellow Mustard Oil" }));
@@ -213,9 +217,7 @@ describe("Product Catalogue Cards — Clean First Sight, Product Images, Know Mo
       },
     });
 
-    render(
-      <HomePage initialProducts={CATALOG_PRODUCTS} initialPricingLogistics={PRICING} />,
-    );
+    render(<HomePage initialProducts={CATALOG_PRODUCTS} initialPricingLogistics={PRICING} />);
 
     // Click Buy Now directly on Yellow Mustard Seeds card (1 × 25 kg bag)
     fireEvent.click(screen.getByRole("button", { name: "Buy Now — Yellow Mustard Seeds" }));
@@ -244,7 +246,9 @@ describe("Product Catalogue Cards — Clean First Sight, Product Images, Know Mo
       target: { value: "MI Road, Jaipur" },
     });
 
-    const agreement = within(drawer).getByRole("checkbox", { name: /I confirm these B2B order details/i });
+    const agreement = within(drawer).getByRole("checkbox", {
+      name: /I confirm these B2B order details/i,
+    });
     expect(agreement).not.toBeChecked();
     fireEvent.click(within(drawer).getByRole("button", { name: "Request Bulk Order" }));
     expect(submitBulkOrderMock).not.toHaveBeenCalled();

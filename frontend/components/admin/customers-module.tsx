@@ -164,11 +164,7 @@ export function CustomersModule({
   return (
     <div className="space-y-3.5 lg:space-y-5">
       {notice && (
-        <AdminAlert
-          type={notice.type}
-          message={notice.text}
-          onDismiss={() => setNotice(null)}
-        />
+        <AdminAlert type={notice.type} message={notice.text} onDismiss={() => setNotice(null)} />
       )}
 
       <div className="flex items-center gap-2">
@@ -250,7 +246,8 @@ export function CustomersModule({
           <div className="sm:col-span-2">
             <h3 className="text-base font-semibold text-foreground">Add a New Customer</h3>
             <p className="mt-0.5 text-xs text-muted-foreground">
-              Enter the buyer’s business name and contact details. Only starred (*) fields are required.
+              Enter the buyer’s business name and contact details. Only starred (*) fields are
+              required.
             </p>
           </div>
           <label className="text-xs font-medium">
@@ -313,7 +310,11 @@ export function CustomersModule({
             description="Tap “Add” above, or open an enquiry and save the buyer."
           />
         ) : (
-          <div className={selectedId ? "hidden xl:grid gap-3.5 sm:grid-cols-2" : "grid gap-3 sm:grid-cols-2"}>
+          <div
+            className={
+              selectedId ? "hidden xl:grid gap-3.5 sm:grid-cols-2" : "grid gap-3 sm:grid-cols-2"
+            }
+          >
             {rows.map((c) => (
               <div
                 key={c.id}
@@ -360,10 +361,7 @@ export function CustomersModule({
                   className="flex flex-wrap items-center gap-2 border-t border-border/70 pt-3"
                 >
                   {c.phone && (
-                    <a
-                      href={`tel:${c.phone.replace(/[^+\d]/g, "")}`}
-                      className={adminBtnCompact}
-                    >
+                    <a href={`tel:${c.phone.replace(/[^+\d]/g, "")}`} className={adminBtnCompact}>
                       <Phone className="h-3.5 w-3.5" /> Call
                     </a>
                   )}
@@ -397,375 +395,375 @@ export function CustomersModule({
               <ArrowLeft className="h-4 w-4" /> All Customers
             </button>
             <div className="admin-card rounded-2xl p-3.5 sm:p-5 space-y-4 lg:space-y-5">
-            <div className="flex items-start justify-between gap-2 border-b border-border pb-3">
-              <div className="min-w-0">
-                <p className="font-mono text-xs font-semibold text-primary">
-                  {String(detail.customer["customer_code"])}
-                </p>
-                <h3 className="text-lg font-semibold text-foreground">
-                  {String(detail.customer["business_name"])}
-                </h3>
-              </div>
-              <div className="flex shrink-0 items-center gap-1.5">
-                {canManage && (
+              <div className="flex items-start justify-between gap-2 border-b border-border pb-3">
+                <div className="min-w-0">
+                  <p className="font-mono text-xs font-semibold text-primary">
+                    {String(detail.customer["customer_code"])}
+                  </p>
+                  <h3 className="text-lg font-semibold text-foreground">
+                    {String(detail.customer["business_name"])}
+                  </h3>
+                </div>
+                <div className="flex shrink-0 items-center gap-1.5">
+                  {canManage && (
+                    <button
+                      type="button"
+                      onClick={() => setEditing((v) => !v)}
+                      className={`${adminBtnCompact} shrink-0 whitespace-nowrap`}
+                    >
+                      <Edit3 className="h-3.5 w-3.5" /> {editing ? "Cancel Edit" : "Edit"}
+                    </button>
+                  )}
                   <button
                     type="button"
-                    onClick={() => setEditing((v) => !v)}
-                    className={`${adminBtnCompact} shrink-0 whitespace-nowrap`}
+                    aria-label="Close customer history"
+                    onClick={() => {
+                      setSelectedId(null);
+                      setDetail(null);
+                      setEditing(false);
+                    }}
+                    className="shrink-0 rounded-lg border border-border p-1.5 text-muted-foreground hover:text-foreground cursor-pointer"
                   >
-                    <Edit3 className="h-3.5 w-3.5" /> {editing ? "Cancel Edit" : "Edit"}
-                  </button>
-                )}
-                <button
-                  type="button"
-                  aria-label="Close customer history"
-                  onClick={() => {
-                    setSelectedId(null);
-                    setDetail(null);
-                    setEditing(false);
-                  }}
-                  className="shrink-0 rounded-lg border border-border p-1.5 text-muted-foreground hover:text-foreground cursor-pointer"
-                >
-                  <X className="h-4 w-4" />
-                </button>
-              </div>
-            </div>
-
-            {editing && canManage ? (
-              <form
-                key={selectedId}
-                onSubmit={(e) => void handleSave(e, selectedId)}
-                className="grid gap-3 sm:grid-cols-2"
-              >
-                <label className="text-xs font-medium">
-                  Business Name *
-                  <input
-                    name="businessName"
-                    required
-                    defaultValue={String(detail.customer["business_name"] ?? "")}
-                    className={`${adminInput} mt-1`}
-                  />
-                </label>
-                <label className="text-xs font-medium">
-                  Contact Person *
-                  <input
-                    name="contactPerson"
-                    required
-                    defaultValue={String(detail.customer["contact_person"] ?? "")}
-                    className={`${adminInput} mt-1`}
-                  />
-                </label>
-                <label className="text-xs font-medium">
-                  Phone *
-                  <input
-                    name="phone"
-                    required
-                    defaultValue={String(detail.customer["phone"] ?? "")}
-                    className={`${adminInput} mt-1`}
-                  />
-                </label>
-                <label className="text-xs font-medium">
-                  Email
-                  <input
-                    name="email"
-                    type="email"
-                    defaultValue={String(detail.customer["email"] ?? "")}
-                    className={`${adminInput} mt-1`}
-                  />
-                </label>
-                <label className="text-xs font-medium">
-                  GSTIN
-                  <input
-                    name="gstin"
-                    maxLength={15}
-                    defaultValue={String(detail.customer["gstin"] ?? "")}
-                    className={`${adminInput} mt-1 uppercase`}
-                  />
-                </label>
-                <label className="text-xs font-medium">
-                  Buyer Type
-                  <select
-                    name="category"
-                    defaultValue={String(detail.customer["category"] ?? BUYER_CATEGORIES[0])}
-                    className={`${adminInput} mt-1`}
-                  >
-                    {BUYER_CATEGORIES.map((c) => (
-                      <option key={c}>{c}</option>
-                    ))}
-                  </select>
-                </label>
-                <label className="text-xs font-medium">
-                  Billing Address
-                  <input
-                    name="billingAddress"
-                    defaultValue={String(editBilling?.["line1"] ?? "")}
-                    className={`${adminInput} mt-1`}
-                  />
-                </label>
-                <label className="text-xs font-medium">
-                  Delivery Address
-                  <input
-                    name="shippingAddress"
-                    defaultValue={String(editShipping?.["line1"] ?? "")}
-                    className={`${adminInput} mt-1`}
-                  />
-                </label>
-                <label className="text-xs font-medium sm:col-span-2">
-                  Notes
-                  <input
-                    name="notes"
-                    defaultValue={String(detail.customer["notes"] ?? "")}
-                    className={`${adminInput} mt-1`}
-                  />
-                </label>
-                <div className="sm:col-span-2 flex gap-2">
-                  <button type="submit" disabled={busy} className={adminBtnPrimary}>
-                    {busy ? "Saving…" : "Save Changes"}
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setEditing(false)}
-                    className={adminBtnSecondary}
-                  >
-                    Cancel
+                    <X className="h-4 w-4" />
                   </button>
                 </div>
-              </form>
-            ) : (
-              <>
-                {/* Customer Payment & Business Summary (Non-Cramped) */}
-                <div className="border-t border-border/70 pt-3.5 space-y-3">
-                  <div className="flex flex-wrap items-center justify-between gap-2.5">
-                    <div>
-                      <p className="text-xs font-medium text-muted-foreground">Pending Payment</p>
-                      <p
-                        className={`mt-0.5 text-xl font-semibold tabular-nums whitespace-nowrap ${
-                          customerPendingPaise > 0 ? "text-primary" : "text-emerald-300"
-                        }`}
-                      >
-                        {customerPendingPaise > 0 ? formatINR(customerPendingPaise) : "All Paid"}
-                      </p>
+              </div>
+
+              {editing && canManage ? (
+                <form
+                  key={selectedId}
+                  onSubmit={(e) => void handleSave(e, selectedId)}
+                  className="grid gap-3 sm:grid-cols-2"
+                >
+                  <label className="text-xs font-medium">
+                    Business Name *
+                    <input
+                      name="businessName"
+                      required
+                      defaultValue={String(detail.customer["business_name"] ?? "")}
+                      className={`${adminInput} mt-1`}
+                    />
+                  </label>
+                  <label className="text-xs font-medium">
+                    Contact Person *
+                    <input
+                      name="contactPerson"
+                      required
+                      defaultValue={String(detail.customer["contact_person"] ?? "")}
+                      className={`${adminInput} mt-1`}
+                    />
+                  </label>
+                  <label className="text-xs font-medium">
+                    Phone *
+                    <input
+                      name="phone"
+                      required
+                      defaultValue={String(detail.customer["phone"] ?? "")}
+                      className={`${adminInput} mt-1`}
+                    />
+                  </label>
+                  <label className="text-xs font-medium">
+                    Email
+                    <input
+                      name="email"
+                      type="email"
+                      defaultValue={String(detail.customer["email"] ?? "")}
+                      className={`${adminInput} mt-1`}
+                    />
+                  </label>
+                  <label className="text-xs font-medium">
+                    GSTIN
+                    <input
+                      name="gstin"
+                      maxLength={15}
+                      defaultValue={String(detail.customer["gstin"] ?? "")}
+                      className={`${adminInput} mt-1 uppercase`}
+                    />
+                  </label>
+                  <label className="text-xs font-medium">
+                    Buyer Type
+                    <select
+                      name="category"
+                      defaultValue={String(detail.customer["category"] ?? BUYER_CATEGORIES[0])}
+                      className={`${adminInput} mt-1`}
+                    >
+                      {BUYER_CATEGORIES.map((c) => (
+                        <option key={c}>{c}</option>
+                      ))}
+                    </select>
+                  </label>
+                  <label className="text-xs font-medium">
+                    Billing Address
+                    <input
+                      name="billingAddress"
+                      defaultValue={String(editBilling?.["line1"] ?? "")}
+                      className={`${adminInput} mt-1`}
+                    />
+                  </label>
+                  <label className="text-xs font-medium">
+                    Delivery Address
+                    <input
+                      name="shippingAddress"
+                      defaultValue={String(editShipping?.["line1"] ?? "")}
+                      className={`${adminInput} mt-1`}
+                    />
+                  </label>
+                  <label className="text-xs font-medium sm:col-span-2">
+                    Notes
+                    <input
+                      name="notes"
+                      defaultValue={String(detail.customer["notes"] ?? "")}
+                      className={`${adminInput} mt-1`}
+                    />
+                  </label>
+                  <div className="sm:col-span-2 flex gap-2">
+                    <button type="submit" disabled={busy} className={adminBtnPrimary}>
+                      {busy ? "Saving…" : "Save Changes"}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setEditing(false)}
+                      className={adminBtnSecondary}
+                    >
+                      Cancel
+                    </button>
+                  </div>
+                </form>
+              ) : (
+                <>
+                  {/* Customer Payment & Business Summary (Non-Cramped) */}
+                  <div className="border-t border-border/70 pt-3.5 space-y-3">
+                    <div className="flex flex-wrap items-center justify-between gap-2.5">
+                      <div>
+                        <p className="text-xs font-medium text-muted-foreground">Pending Payment</p>
+                        <p
+                          className={`mt-0.5 text-xl font-semibold tabular-nums whitespace-nowrap ${
+                            customerPendingPaise > 0 ? "text-primary" : "text-emerald-300"
+                          }`}
+                        >
+                          {customerPendingPaise > 0 ? formatINR(customerPendingPaise) : "All Paid"}
+                        </p>
+                      </div>
+                      {customerPendingPaise > 0 && onCollectPayment && firstUnpaidOrder && (
+                        <button
+                          type="button"
+                          onClick={() => onCollectPayment(String(firstUnpaidOrder["id"]))}
+                          className={`${adminBtnCompact} shrink-0 whitespace-nowrap`}
+                        >
+                          <IndianRupee className="h-3.5 w-3.5 text-primary" /> Record Payment
+                        </button>
+                      )}
                     </div>
-                    {customerPendingPaise > 0 && onCollectPayment && firstUnpaidOrder && (
+                    <div className="grid grid-cols-2 gap-3 border-t border-border/50 pt-2.5 text-[13px] tabular-nums">
+                      <div>
+                        <span className="text-muted-foreground">Total Orders Value</span>
+                        <p className="font-semibold text-foreground whitespace-nowrap">
+                          {formatINR(customerTotalPaise)}
+                        </p>
+                      </div>
+                      <div className="text-right">
+                        <span className="text-muted-foreground">Amount Paid</span>
+                        <p className="font-semibold text-emerald-300 whitespace-nowrap">
+                          {formatINR(customerPaidPaise)}
+                        </p>
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* Quick Contact & Action Bar */}
+                  <div className="flex flex-wrap gap-2">
+                    {String(detail.customer["phone"] ?? "") && (
+                      <a
+                        href={`tel:${String(detail.customer["phone"]).replace(/[^+\d]/g, "")}`}
+                        className={adminBtnCompact}
+                      >
+                        <Phone className="h-3.5 w-3.5" /> Call
+                      </a>
+                    )}
+                    {canQuote && (
                       <button
                         type="button"
-                        onClick={() => onCollectPayment(String(firstUnpaidOrder["id"]))}
-                        className={`${adminBtnCompact} shrink-0 whitespace-nowrap`}
+                        onClick={() => onStartQuotation(selectedId)}
+                        className={`${adminBtnPrimary} flex-1 sm:flex-none`}
                       >
-                        <IndianRupee className="h-3.5 w-3.5 text-primary" /> Record Payment
+                        <FileText className="h-3.5 w-3.5" /> New Quote
                       </button>
                     )}
                   </div>
-                  <div className="grid grid-cols-2 gap-3 border-t border-border/50 pt-2.5 text-[13px] tabular-nums">
+
+                  <div className="grid grid-cols-1 min-[360px]:grid-cols-2 gap-2.5 sm:gap-3 text-xs border-t border-border pt-3">
                     <div>
-                      <span className="text-muted-foreground">Total Orders Value</span>
-                      <p className="font-semibold text-foreground whitespace-nowrap">
-                        {formatINR(customerTotalPaise)}
+                      <p className="text-muted-foreground">Contact Person</p>
+                      <p className="font-medium">{String(detail.customer["contact_person"])}</p>
+                    </div>
+                    <div>
+                      <p className="text-muted-foreground">Phone</p>
+                      <p className="font-medium">{String(detail.customer["phone"])}</p>
+                    </div>
+                    <div>
+                      <p className="text-muted-foreground">Email</p>
+                      <p className="font-medium break-all">
+                        {String(detail.customer["email"] || "—")}
                       </p>
                     </div>
-                    <div className="text-right">
-                      <span className="text-muted-foreground">Amount Paid</span>
-                      <p className="font-semibold text-emerald-300 whitespace-nowrap">
-                        {formatINR(customerPaidPaise)}
+                    <div>
+                      <p className="text-muted-foreground">GSTIN</p>
+                      <p className="font-mono font-medium break-all">
+                        {String(detail.customer["gstin"] || "—")}
                       </p>
                     </div>
                   </div>
-                </div>
 
-                {/* Quick Contact & Action Bar */}
-                <div className="flex flex-wrap gap-2">
-                  {String(detail.customer["phone"] ?? "") && (
-                    <a
-                      href={`tel:${String(detail.customer["phone"]).replace(/[^+\d]/g, "")}`}
-                      className={adminBtnCompact}
-                    >
-                      <Phone className="h-3.5 w-3.5" /> Call
-                    </a>
+                  {detail.addresses.length > 0 && (
+                    <div className="space-y-1.5 border-t border-border pt-3 text-xs">
+                      <p className="font-semibold text-muted-foreground">Saved Addresses</p>
+                      {detail.addresses.map((a) => (
+                        <p key={String(a["id"])}>
+                          <strong className="capitalize">{String(a["address_type"])}:</strong>{" "}
+                          {String(a["line1"])}
+                        </p>
+                      ))}
+                    </div>
                   )}
-                  {canQuote && (
-                    <button
-                      type="button"
-                      onClick={() => onStartQuotation(selectedId)}
-                      className={`${adminBtnPrimary} flex-1 sm:flex-none`}
+
+                  {/* Complete History: Orders, Quotations, Enquiries */}
+                  <div className="space-y-2.5 border-t border-border pt-3 text-xs">
+                    <AdminExpandable
+                      title="Orders"
+                      badge={detail.orders.length}
+                      defaultOpen={detail.orders.length > 0}
+                      className="!bg-background/40 !p-3"
                     >
-                      <FileText className="h-3.5 w-3.5" /> New Quote
-                    </button>
-                  )}
-                </div>
-
-                <div className="grid grid-cols-1 min-[360px]:grid-cols-2 gap-2.5 sm:gap-3 text-xs border-t border-border pt-3">
-                  <div>
-                    <p className="text-muted-foreground">Contact Person</p>
-                    <p className="font-medium">{String(detail.customer["contact_person"])}</p>
-                  </div>
-                  <div>
-                    <p className="text-muted-foreground">Phone</p>
-                    <p className="font-medium">{String(detail.customer["phone"])}</p>
-                  </div>
-                  <div>
-                    <p className="text-muted-foreground">Email</p>
-                    <p className="font-medium break-all">
-                      {String(detail.customer["email"] || "—")}
-                    </p>
-                  </div>
-                  <div>
-                    <p className="text-muted-foreground">GSTIN</p>
-                    <p className="font-mono font-medium break-all">
-                      {String(detail.customer["gstin"] || "—")}
-                    </p>
-                  </div>
-                </div>
-
-                {detail.addresses.length > 0 && (
-                  <div className="space-y-1.5 border-t border-border pt-3 text-xs">
-                    <p className="font-semibold text-muted-foreground">Saved Addresses</p>
-                    {detail.addresses.map((a) => (
-                      <p key={String(a["id"])}>
-                        <strong className="capitalize">{String(a["address_type"])}:</strong>{" "}
-                        {String(a["line1"])}
-                      </p>
-                    ))}
-                  </div>
-                )}
-
-                {/* Complete History: Orders, Quotations, Enquiries */}
-                <div className="space-y-2.5 border-t border-border pt-3 text-xs">
-                  <AdminExpandable
-                    title="Orders"
-                    badge={detail.orders.length}
-                    defaultOpen={detail.orders.length > 0}
-                    className="!bg-background/40 !p-3"
-                  >
-                    <div className="space-y-2">
-                      {detail.orders.length === 0 ? (
-                        <p className="text-muted-foreground">No orders placed yet.</p>
-                      ) : (
-                        detail.orders.map((o) => {
-                          const bal = Math.max(
-                            0,
-                            Number(o["total_paise"] ?? 0) - Number(o["paid_paise"] ?? 0),
-                          );
-                          return (
-                            <div
-                              key={String(o["id"])}
-                              className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-card/70 px-3 py-2"
-                            >
-                              <div>
-                                <span className="font-mono font-semibold text-primary">
-                                  {String(o["order_number"])}
-                                </span>
-                                <span className="ml-2 text-muted-foreground">
-                                  {formatDateIN(String(o["created_at"]))}
-                                </span>
-                              </div>
-                              <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
-                                <span className="font-semibold tabular-nums">
-                                  {formatINR(Number(o["total_paise"]))}
-                                </span>
-                                {bal > 0 && (
-                                  <span className="text-[11px] text-amber-300 tabular-nums">
-                                    (Due {formatINR(bal)})
+                      <div className="space-y-2">
+                        {detail.orders.length === 0 ? (
+                          <p className="text-muted-foreground">No orders placed yet.</p>
+                        ) : (
+                          detail.orders.map((o) => {
+                            const bal = Math.max(
+                              0,
+                              Number(o["total_paise"] ?? 0) - Number(o["paid_paise"] ?? 0),
+                            );
+                            return (
+                              <div
+                                key={String(o["id"])}
+                                className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-card/70 px-3 py-2"
+                              >
+                                <div>
+                                  <span className="font-mono font-semibold text-primary">
+                                    {String(o["order_number"])}
                                   </span>
-                                )}
-                                <StatusBadge status={String(o["status"])} />
-                                {onOpenOrders && (
-                                  <button
-                                    type="button"
-                                    onClick={() => onOpenOrders(String(o["id"]))}
-                                    className="inline-flex items-center gap-1 text-primary hover:underline cursor-pointer"
-                                  >
-                                    <ShoppingBag className="h-3 w-3" /> Open
-                                  </button>
-                                )}
+                                  <span className="ml-2 text-muted-foreground">
+                                    {formatDateIN(String(o["created_at"]))}
+                                  </span>
+                                </div>
+                                <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
+                                  <span className="font-semibold tabular-nums">
+                                    {formatINR(Number(o["total_paise"]))}
+                                  </span>
+                                  {bal > 0 && (
+                                    <span className="text-[11px] text-amber-300 tabular-nums">
+                                      (Due {formatINR(bal)})
+                                    </span>
+                                  )}
+                                  <StatusBadge status={String(o["status"])} />
+                                  {onOpenOrders && (
+                                    <button
+                                      type="button"
+                                      onClick={() => onOpenOrders(String(o["id"]))}
+                                      className="inline-flex items-center gap-1 text-primary hover:underline cursor-pointer"
+                                    >
+                                      <ShoppingBag className="h-3 w-3" /> Open
+                                    </button>
+                                  )}
+                                </div>
                               </div>
-                            </div>
-                          );
-                        })
-                      )}
-                    </div>
-                  </AdminExpandable>
+                            );
+                          })
+                        )}
+                      </div>
+                    </AdminExpandable>
 
-                  <AdminExpandable
-                    title="Quotations Sent"
-                    badge={detail.quotations.length}
-                    className="!bg-background/40 !p-3"
-                  >
-                    <div className="space-y-2">
-                      {detail.quotations.length === 0 ? (
-                        <p className="text-muted-foreground">No quotations sent yet.</p>
-                      ) : (
-                        detail.quotations.map((q) => (
-                          <div
-                            key={String(q["id"])}
-                            className="flex flex-wrap items-center justify-between gap-1.5 rounded-xl bg-card/70 px-3 py-2"
-                          >
-                            <span className="font-mono font-semibold">
-                              {String(q["quotation_number"])}
-                            </span>
-                            <span className="tabular-nums">
-                              {formatINR(Number(q["total_paise"]))}
-                            </span>
-                            <StatusBadge status={String(q["status"])} />
-                          </div>
-                        ))
-                      )}
-                    </div>
-                  </AdminExpandable>
-
-                  <AdminExpandable
-                    title="Enquiries"
-                    badge={detail.enquiries.length}
-                    className="!bg-background/40 !p-3"
-                  >
-                    <div className="space-y-2">
-                      {detail.enquiries.length === 0 ? (
-                        <p className="text-muted-foreground">No enquiries linked.</p>
-                      ) : (
-                        detail.enquiries.map((e) => (
-                          <div
-                            key={String(e["id"])}
-                            className="flex flex-wrap items-center justify-between gap-1.5 rounded-xl bg-card/70 px-3 py-2"
-                          >
-                            <span>
-                              {String(e["enquiry_code"])} · {String(e["product_name"])}
-                            </span>
-                            <span className="text-muted-foreground">
-                              {formatDateIN(String(e["created_at"]))}
-                            </span>
-                          </div>
-                        ))
-                      )}
-                    </div>
-                  </AdminExpandable>
-                </div>
-
-                {canManage && (
-                  <div className="border-t border-border pt-3">
-                    <button
-                      type="button"
-                      onClick={async () => {
-                        if (
-                          !window.confirm(
-                            "Archive this customer profile? Past orders and invoices will stay safe.",
-                          )
-                        ) {
-                          return;
-                        }
-                        const res = await archiveAdminCustomerFn({ data: { id: selectedId } });
-                        if (res.ok) {
-                          setSelectedId(null);
-                          setDetail(null);
-                          void loadList();
-                        }
-                      }}
-                      className={adminBtnDanger}
+                    <AdminExpandable
+                      title="Quotations Sent"
+                      badge={detail.quotations.length}
+                      className="!bg-background/40 !p-3"
                     >
-                      <Archive className="h-3.5 w-3.5" /> Archive Customer
-                    </button>
+                      <div className="space-y-2">
+                        {detail.quotations.length === 0 ? (
+                          <p className="text-muted-foreground">No quotations sent yet.</p>
+                        ) : (
+                          detail.quotations.map((q) => (
+                            <div
+                              key={String(q["id"])}
+                              className="flex flex-wrap items-center justify-between gap-1.5 rounded-xl bg-card/70 px-3 py-2"
+                            >
+                              <span className="font-mono font-semibold">
+                                {String(q["quotation_number"])}
+                              </span>
+                              <span className="tabular-nums">
+                                {formatINR(Number(q["total_paise"]))}
+                              </span>
+                              <StatusBadge status={String(q["status"])} />
+                            </div>
+                          ))
+                        )}
+                      </div>
+                    </AdminExpandable>
+
+                    <AdminExpandable
+                      title="Enquiries"
+                      badge={detail.enquiries.length}
+                      className="!bg-background/40 !p-3"
+                    >
+                      <div className="space-y-2">
+                        {detail.enquiries.length === 0 ? (
+                          <p className="text-muted-foreground">No enquiries linked.</p>
+                        ) : (
+                          detail.enquiries.map((e) => (
+                            <div
+                              key={String(e["id"])}
+                              className="flex flex-wrap items-center justify-between gap-1.5 rounded-xl bg-card/70 px-3 py-2"
+                            >
+                              <span>
+                                {String(e["enquiry_code"])} · {String(e["product_name"])}
+                              </span>
+                              <span className="text-muted-foreground">
+                                {formatDateIN(String(e["created_at"]))}
+                              </span>
+                            </div>
+                          ))
+                        )}
+                      </div>
+                    </AdminExpandable>
                   </div>
-                )}
-              </>
-            )}
+
+                  {canManage && (
+                    <div className="border-t border-border pt-3">
+                      <button
+                        type="button"
+                        onClick={async () => {
+                          if (
+                            !window.confirm(
+                              "Archive this customer profile? Past orders and invoices will stay safe.",
+                            )
+                          ) {
+                            return;
+                          }
+                          const res = await archiveAdminCustomerFn({ data: { id: selectedId } });
+                          if (res.ok) {
+                            setSelectedId(null);
+                            setDetail(null);
+                            void loadList();
+                          }
+                        }}
+                        className={adminBtnDanger}
+                      >
+                        <Archive className="h-3.5 w-3.5" /> Archive Customer
+                      </button>
+                    </div>
+                  )}
+                </>
+              )}
             </div>
           </div>
         )}

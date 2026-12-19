@@ -1,8 +1,15 @@
 import { mkdirSync, readFileSync, unlinkSync, writeFileSync, existsSync } from "node:fs";
 import { extname, join, basename } from "node:path";
-import { getConfidentialStorageDir, getUploadsDir, withB2BDb } from "@backend/config/database.server";
+import {
+  getConfidentialStorageDir,
+  getUploadsDir,
+  withB2BDb,
+} from "@backend/config/database.server";
 import { isProductionRuntime } from "@backend/config/env.server";
-import { assertSupabaseConfiguredForProduction, isSupabaseConfigured } from "@backend/config/supabase.server";
+import {
+  assertSupabaseConfiguredForProduction,
+  isSupabaseConfigured,
+} from "@backend/config/supabase.server";
 import { recordAuditLog } from "@backend/middlewares/auth.middleware";
 import {
   sbDownloadDocumentPayload,
@@ -60,16 +67,21 @@ export async function uploadMediaFile(
   if (isSupabaseConfigured()) return sbUploadMediaFile(actor, input);
   if (!import.meta.env.DEV || isProductionRuntime()) {
     assertSupabaseConfiguredForProduction();
-    throw new Error("Local filesystem media uploads are disabled in production. Use Supabase Storage.");
+    throw new Error(
+      "Local filesystem media uploads are disabled in production. Use Supabase Storage.",
+    );
   }
-  const allowedExt = IMAGE_MIMES[input.mimeType] ?? (input.mimeType === "application/pdf" ? ".pdf" : undefined);
+  const allowedExt =
+    IMAGE_MIMES[input.mimeType] ?? (input.mimeType === "application/pdf" ? ".pdf" : undefined);
   if (!allowedExt) {
     throw new Error("Unsupported file type. Only JPG, PNG, WebP images and PDF files are allowed.");
   }
   const buffer = decodeBase64Payload(input.base64Data);
   const maxBytes = input.mimeType === "application/pdf" ? MAX_DOC_BYTES : MAX_IMAGE_BYTES;
   if (buffer.length === 0 || buffer.length > maxBytes) {
-    throw new Error(`File size must be between 1 byte and ${Math.round(maxBytes / (1024 * 1024))} MB.`);
+    throw new Error(
+      `File size must be between 1 byte and ${Math.round(maxBytes / (1024 * 1024))} MB.`,
+    );
   }
   if (!verifyMagicBytes(buffer, input.mimeType)) {
     throw new Error("File contents do not match the declared file type.");
@@ -127,7 +139,9 @@ export async function uploadComplianceDocument(
   if (isSupabaseConfigured()) return sbUploadComplianceDocument(actor, input);
   if (!import.meta.env.DEV || isProductionRuntime()) {
     assertSupabaseConfiguredForProduction();
-    throw new Error("Local filesystem document storage is disabled in production. Use Supabase Storage.");
+    throw new Error(
+      "Local filesystem document storage is disabled in production. Use Supabase Storage.",
+    );
   }
   const allowedExt = DOC_MIMES[input.mimeType];
   if (!allowedExt) {
@@ -199,7 +213,9 @@ export async function downloadDocumentPayload(actor: StaffPrincipal, documentId:
   if (isSupabaseConfigured()) return sbDownloadDocumentPayload(actor, documentId);
   if (!import.meta.env.DEV || isProductionRuntime()) {
     assertSupabaseConfiguredForProduction();
-    throw new Error("Local filesystem document reads are disabled in production. Use Supabase Storage.");
+    throw new Error(
+      "Local filesystem document reads are disabled in production. Use Supabase Storage.",
+    );
   }
   const doc = await withB2BDb(async (db) => {
     const row = await db.get<{
@@ -209,9 +225,10 @@ export async function downloadDocumentPayload(actor: StaffPrincipal, documentId:
       file_name: string;
       mime_type: string;
       is_confidential: number;
-    }>("SELECT id, title, file_url, file_name, mime_type, is_confidential FROM documents WHERE id = ?", [
-      documentId,
-    ]);
+    }>(
+      "SELECT id, title, file_url, file_name, mime_type, is_confidential FROM documents WHERE id = ?",
+      [documentId],
+    );
     if (!row) throw new Error("Document not found.");
     await recordAuditLog(db, actor, "download_document", "document", row.id, {
       title: row.title,
@@ -246,7 +263,10 @@ export function removeStoredFileIfLocal(fileUrl: string) {
   if (!import.meta.env.DEV || isProductionRuntime()) return;
   try {
     if (fileUrl.startsWith("confidential://")) {
-      const target = join(getConfidentialStorageDir(), basename(fileUrl.replace("confidential://", "")));
+      const target = join(
+        getConfidentialStorageDir(),
+        basename(fileUrl.replace("confidential://", "")),
+      );
       if (existsSync(target)) unlinkSync(target);
     } else if (fileUrl.startsWith("/uploads/")) {
       const target = join(getUploadsDir(), fileUrl.replace(/^\/uploads\//, ""));

@@ -92,8 +92,7 @@ function defaultQtyForChoice(
   minOrderQty: number | null,
   family: StorefrontProductView["cat"],
 ): number {
-  const effectiveMin =
-    minOrderQty ?? (family === "Oils" ? EDIBLE_OIL_MOQ_LITRES : null);
+  const effectiveMin = minOrderQty ?? (family === "Oils" ? EDIBLE_OIL_MOQ_LITRES : null);
   if (choice.mode === "bulk") {
     if (choice.baseUnit === "tonnes") return 1;
     return effectiveMin ?? (family === "Oils" ? 100 : 50);
@@ -130,15 +129,9 @@ export function CatalogProductCard({
   // MOQ-compliant default packaging choice for direct Add to Cart / Buy Now actions
   const defaultChoice = useMemo(() => {
     if (product.cat === "Oils") {
-      return (
-        choices.find((c) => /15\s*l/i.test(c.label) || c.packSize === 15) ??
-        choices[0]!
-      );
+      return choices.find((c) => /15\s*l/i.test(c.label) || c.packSize === 15) ?? choices[0]!;
     }
-    return (
-      choices.find((c) => c.packSize === 50 || c.packSize === 25) ??
-      choices[0]!
-    );
+    return choices.find((c) => c.packSize === 50 || c.packSize === 25) ?? choices[0]!;
   }, [choices, product.cat]);
 
   const [addedToast, setAddedToast] = useState(false);
@@ -248,9 +241,14 @@ export function CatalogProductCard({
         </button>
 
         <p className="catalog-card-price hidden">
-          {pRule.ratePerUnitPaise !== null && pRule.ratePerUnitPaise > 0
-            ? <>{formatINR(pRule.ratePerUnitPaise)} <span>/ {pRule.rateUnit === "litres" ? "litre" : "kg"}</span></>
-            : "Price on request"}
+          {pRule.ratePerUnitPaise !== null && pRule.ratePerUnitPaise > 0 ? (
+            <>
+              {formatINR(pRule.ratePerUnitPaise)}{" "}
+              <span>/ {pRule.rateUnit === "litres" ? "litre" : "kg"}</span>
+            </>
+          ) : (
+            "Price on request"
+          )}
         </p>
         {/* Clean action buttons only on first sight: Know More, Add to Cart, Buy Now */}
         <div className="catalog-card-actions mt-auto space-y-2 pt-5">

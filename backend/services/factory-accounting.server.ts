@@ -32,7 +32,9 @@ export const EXPENSE_CATEGORIES = [
 ] as const;
 export type ExpenseCategory = (typeof EXPENSE_CATEGORIES)[number];
 
-function isMissingTableError(error: { code?: string; message?: string } | null | undefined): boolean {
+function isMissingTableError(
+  error: { code?: string; message?: string } | null | undefined,
+): boolean {
   if (!error) return false;
   return (
     error.code === "42P01" ||
@@ -79,10 +81,7 @@ export type SupplierRow = {
 export async function listSuppliers(): Promise<{ schemaPending: boolean; rows: SupplierRow[] }> {
   if (!isSupabaseConfigured()) return { schemaPending: true, rows: [] };
   const sb = getSupabaseAdmin();
-  const { data, error } = await sb
-    .from("suppliers")
-    .select("*")
-    .order("name", { ascending: true });
+  const { data, error } = await sb.from("suppliers").select("*").order("name", { ascending: true });
   if (error) {
     if (isMissingTableError(error)) return { schemaPending: true, rows: [] };
     throw new Error(error.message);
@@ -227,7 +226,12 @@ export async function listPurchases(): Promise<{ schemaPending: boolean; rows: P
   if (!isSupabaseConfigured()) return { schemaPending: true, rows: [] };
   const sb = getSupabaseAdmin();
   const [pRes, sRes, iRes] = await Promise.all([
-    sb.from("purchases").select("*").order("purchase_date", { ascending: false }).order("created_at", { ascending: false }).limit(200),
+    sb
+      .from("purchases")
+      .select("*")
+      .order("purchase_date", { ascending: false })
+      .order("created_at", { ascending: false })
+      .limit(200),
     sb.from("suppliers").select("id, name"),
     sb.from("purchase_items").select("*"),
   ]);
@@ -236,7 +240,10 @@ export async function listPurchases(): Promise<{ schemaPending: boolean; rows: P
     throw new Error(pRes.error.message);
   }
   const supName = new Map(
-    ((sRes.data ?? []) as Record<string, unknown>[]).map((s) => [String(s["id"]), String(s["name"])]),
+    ((sRes.data ?? []) as Record<string, unknown>[]).map((s) => [
+      String(s["id"]),
+      String(s["name"]),
+    ]),
   );
   const itemsByPurchase = new Map<string, PurchaseItemRow[]>();
   for (const row of (iRes.data ?? []) as Record<string, unknown>[]) {
@@ -634,6 +641,18 @@ export async function listPaymentTransactions(): Promise<{
   };
 }
 
+function assertPayable(totalPaise: number, paidPaise: number, amountPaise: number) {
+  if (totalPaise <= 0) {
+    throw new Error("Confirm the pricing before recording a payment against this record.");
+  }
+  const balancePaise = totalPaise - paidPaise;
+  if (amountPaise > balancePaise) {
+    throw new Error(
+      `Payment exceeds the outstanding balance of ₹${(Math.max(0, balancePaise) / 100).toLocaleString("en-IN")}.`,
+    );
+  }
+}
+
 export async function recordPaymentTransaction(
   actor: StaffPrincipal,
   input: {
@@ -657,12 +676,10 @@ export async function recordPaymentTransaction(
       .eq("id", input.orderId)
       .single();
     if (ordErr || !order) throw new Error("Order not found.");
-    const nextPaid = Math.min(
-      Number(order.total_paise),
-      Number(order.paid_paise) + input.amountPaise,
-    );
+    assertPayable(Number(order.total_paise), Number(order.paid_paise), input.amountPaise);
+    const nextPaid = Number(order.paid_paise) + input.amountPaise;
     const nextStatus: PaymentStatus = nextPaid >= Number(order.total_paise) ? "Paid" : "Partial";
-    await sb
+    const { error: updateErr } = await sb
       .from("orders")
       .update({
         paid_paise: nextPaid,
@@ -670,6 +687,7 @@ export async function recordPaymentTransaction(
         updated_at: new Date().toISOString(),
       })
       .eq("id", input.orderId);
+    if (updateErr) throw new Error(updateErr.message);
   }
 
   if (input.direction === "paid" && input.orderId) {
@@ -686,7 +704,7 @@ export async function recordPaymentTransaction(
     const nextPaid = Math.max(0, currentPaid - input.amountPaise);
     const nextStatus: PaymentStatus =
       nextPaid <= 0 ? "Unpaid" : nextPaid >= Number(order.total_paise) ? "Paid" : "Partial";
-    await sb
+    const { error: updateErr } = await sb
       .from("orders")
       .update({
         paid_paise: nextPaid,
@@ -694,6 +712,7 @@ export async function recordPaymentTransaction(
         updated_at: new Date().toISOString(),
       })
       .eq("id", input.orderId);
+    if (updateErr) throw new Error(updateErr.message);
   }
 
   if (input.direction === "paid" && input.purchaseId) {
@@ -703,12 +722,10 @@ export async function recordPaymentTransaction(
       .eq("id", input.purchaseId)
       .single();
     if (purErr || !pur) throw new Error("Purchase record not found.");
-    const nextPaid = Math.min(
-      Number(pur.total_paise),
-      Number(pur.paid_paise) + input.amountPaise,
-    );
+    assertPayable(Number(pur.total_paise), Number(pur.paid_paise), input.amountPaise);
+    const nextPaid = Number(pur.paid_paise) + input.amountPaise;
     const nextStatus: PaymentStatus = nextPaid >= Number(pur.total_paise) ? "Paid" : "Partial";
-    await sb
+    const { error: updateErr } = await sb
       .from("purchases")
       .update({
         paid_paise: nextPaid,
@@ -716,6 +733,7 @@ export async function recordPaymentTransaction(
         updated_at: new Date().toISOString(),
       })
       .eq("id", input.purchaseId);
+    if (updateErr) throw new Error(updateErr.message);
   }
 
   // Insert into payment_transactions (gracefully skip only if table not migrated yet)
@@ -894,7 +912,12 @@ export async function listInvoices(): Promise<{ schemaPending: boolean; rows: In
   if (!isSupabaseConfigured()) return { schemaPending: true, rows: [] };
   const sb = getSupabaseAdmin();
   const [invRes, ordRes, custRes] = await Promise.all([
-    sb.from("invoices").select("*").order("invoice_date", { ascending: false }).order("created_at", { ascending: false }).limit(200),
+    sb
+      .from("invoices")
+      .select("*")
+      .order("invoice_date", { ascending: false })
+      .order("created_at", { ascending: false })
+      .limit(200),
     sb.from("orders").select("id, order_number, payment_status, paid_paise"),
     sb.from("customers").select("id, business_name"),
   ]);
@@ -955,7 +978,11 @@ export async function createInvoiceFromOrder(
     .eq("order_id", input.orderId)
     .maybeSingle();
   if (existing) {
-    return { id: String(existing.id), invoiceNumber: String(existing.invoice_number), existing: true };
+    return {
+      id: String(existing.id),
+      invoiceNumber: String(existing.invoice_number),
+      existing: true,
+    };
   }
 
   const { data: order, error: ordErr } = await sb
@@ -1007,7 +1034,11 @@ export async function generateInvoicePdf(actor: StaffPrincipal, invoiceId: strin
     sb.from("order_items").select("*").eq("order_id", String(inv.order_id)),
     sb.from("customers").select("*").eq("id", String(inv.customer_id)).single(),
     sb.from("customer_addresses").select("*").eq("customer_id", String(inv.customer_id)),
-    sb.from("business_settings").select("value_json").eq("setting_key", "business_profile").maybeSingle(),
+    sb
+      .from("business_settings")
+      .select("value_json")
+      .eq("setting_key", "business_profile")
+      .maybeSingle(),
   ]);
 
   const biz: BusinessProfile = {
@@ -1018,7 +1049,13 @@ export async function generateInvoicePdf(actor: StaffPrincipal, invoiceId: strin
   const addrs = (addrRes.data ?? []) as Record<string, unknown>[];
   const billing = addrs.find((a) => a["address_type"] === "billing") ?? addrs[0];
   const billingText = billing
-    ? [billing["line1"], billing["line2"], billing["city"], billing["state"], billing["postal_code"]]
+    ? [
+        billing["line1"],
+        billing["line2"],
+        billing["city"],
+        billing["state"],
+        billing["postal_code"],
+      ]
         .filter(Boolean)
         .join(", ")
     : String(ordRes.data?.delivery_address ?? "");
@@ -1054,7 +1091,9 @@ export async function generateInvoicePdf(actor: StaffPrincipal, invoiceId: strin
     taxPaise: Number(inv.tax_paise),
     freightPaise: Number(inv.freight_paise),
     totalPaise: Number(inv.total_paise),
-    paymentTerms: inv.payment_due_date ? `Due by ${formatDateIN(String(inv.payment_due_date))}` : "As agreed",
+    paymentTerms: inv.payment_due_date
+      ? `Due by ${formatDateIN(String(inv.payment_due_date))}`
+      : "As agreed",
     notes: String(inv.notes ?? ""),
   });
 
@@ -1081,7 +1120,11 @@ export async function generateProformaInvoicePdf(actor: StaffPrincipal, orderId:
     sb.from("order_items").select("*").eq("order_id", orderId),
     sb.from("customers").select("*").eq("id", String(order.customer_id)).single(),
     sb.from("customer_addresses").select("*").eq("customer_id", String(order.customer_id)),
-    sb.from("business_settings").select("value_json").eq("setting_key", "business_profile").maybeSingle(),
+    sb
+      .from("business_settings")
+      .select("value_json")
+      .eq("setting_key", "business_profile")
+      .maybeSingle(),
   ]);
 
   const biz: BusinessProfile = {
@@ -1094,7 +1137,13 @@ export async function generateProformaInvoicePdf(actor: StaffPrincipal, orderId:
   const billingText =
     String(order.billing_address ?? "").trim() ||
     (billing
-      ? [billing["line1"], billing["line2"], billing["city"], billing["state"], billing["postal_code"]]
+      ? [
+          billing["line1"],
+          billing["line2"],
+          billing["city"],
+          billing["state"],
+          billing["postal_code"],
+        ]
           .filter(Boolean)
           .join(", ")
       : String(order.delivery_address ?? ""));
@@ -1157,7 +1206,11 @@ export async function generateOrderConfirmationPdf(actor: StaffPrincipal, orderI
     sb.from("order_items").select("*").eq("order_id", orderId),
     sb.from("customers").select("*").eq("id", order.customer_id).single(),
     sb.from("customer_addresses").select("*").eq("customer_id", order.customer_id),
-    sb.from("business_settings").select("value_json").eq("setting_key", "business_profile").maybeSingle(),
+    sb
+      .from("business_settings")
+      .select("value_json")
+      .eq("setting_key", "business_profile")
+      .maybeSingle(),
   ]);
 
   const biz: BusinessProfile = {
@@ -1170,19 +1223,31 @@ export async function generateOrderConfirmationPdf(actor: StaffPrincipal, orderI
   const billingText =
     String(order.billing_address ?? "").trim() ||
     (billing
-      ? [billing["line1"], billing["line2"], billing["city"], billing["state"], billing["postal_code"]]
+      ? [
+          billing["line1"],
+          billing["line2"],
+          billing["city"],
+          billing["state"],
+          billing["postal_code"],
+        ]
           .filter(Boolean)
           .join(", ")
       : String(order.delivery_address ?? ""));
 
   const orderNum = String(order.order_number ?? orderId.slice(0, 8));
-  const deliveryLine = order.delivery_address ? `Delivery Address: ${String(order.delivery_address)}` : "";
-  const combinedNotes = [deliveryLine, String(order.notes ?? "").trim()].filter(Boolean).join(" | ");
+  const deliveryLine = order.delivery_address
+    ? `Delivery Address: ${String(order.delivery_address)}`
+    : "";
+  const combinedNotes = [deliveryLine, String(order.notes ?? "").trim()]
+    .filter(Boolean)
+    .join(" | ");
 
   const bytes = generateQuotationPdfBytes({
     documentKind: "confirmation",
     quotationNumber: orderNum,
-    issueDate: formatDateIN(String(order.customer_confirmed_at ?? order.updated_at ?? order.created_at)),
+    issueDate: formatDateIN(
+      String(order.customer_confirmed_at ?? order.updated_at ?? order.created_at),
+    ),
     validityDate: order.expected_delivery_date
       ? formatDateIN(String(order.expected_delivery_date))
       : "Within 7 days (subject to stock & logistics)",
@@ -1246,7 +1311,11 @@ export async function generatePaymentReceiptPdf(actor: StaffPrincipal, transacti
           .eq("id", String(tx.purchase_id))
           .maybeSingle()
       : Promise.resolve({ data: null }),
-    sb.from("business_settings").select("value_json").eq("setting_key", "business_profile").maybeSingle(),
+    sb
+      .from("business_settings")
+      .select("value_json")
+      .eq("setting_key", "business_profile")
+      .maybeSingle(),
   ]);
 
   const biz: BusinessProfile = {
@@ -1269,9 +1338,15 @@ export async function generatePaymentReceiptPdf(actor: StaffPrincipal, transacti
     business: biz,
   });
 
-  await sbRecordAuditLog(actor, "download_payment_receipt_pdf", "payment_transaction", transactionId, {
-    receiptNumber,
-  });
+  await sbRecordAuditLog(
+    actor,
+    "download_payment_receipt_pdf",
+    "payment_transaction",
+    transactionId,
+    {
+      receiptNumber,
+    },
+  );
 
   return {
     fileName: `${receiptNumber}.pdf`,
@@ -1279,7 +1354,10 @@ export async function generatePaymentReceiptPdf(actor: StaffPrincipal, transacti
   };
 }
 
-function extractEwayBillFromNotes(rawNotes: string): { ewayBillNumber: string; cleanNotes: string } {
+function extractEwayBillFromNotes(rawNotes: string): {
+  ewayBillNumber: string;
+  cleanNotes: string;
+} {
   const match = rawNotes.match(/E-Way Bill:\s*([A-Za-z0-9\-/]+)/i);
   if (!match) return { ewayBillNumber: "", cleanNotes: rawNotes.trim() };
   const cleanNotes = rawNotes
@@ -1297,7 +1375,11 @@ export async function generateDeliveryChallanPdf(actor: StaffPrincipal, dispatch
   const [ordRes, itemsRes, bizRes] = await Promise.all([
     sb.from("orders").select("*").eq("id", String(d.order_id)).single(),
     sb.from("order_items").select("*").eq("order_id", String(d.order_id)),
-    sb.from("business_settings").select("value_json").eq("setting_key", "business_profile").maybeSingle(),
+    sb
+      .from("business_settings")
+      .select("value_json")
+      .eq("setting_key", "business_profile")
+      .maybeSingle(),
   ]);
   const order = ordRes.data as Record<string, unknown> | null;
   const custRes = order?.["customer_id"]

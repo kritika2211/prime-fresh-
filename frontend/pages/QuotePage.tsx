@@ -214,7 +214,9 @@ export function QuotePage({ id, initial }: { id: string; initial: InitialQuote }
                 <div className="flex gap-2">
                   <button
                     type="button"
-                    disabled={busy || (actionMode === "changes_requested" && note.trim().length < 3)}
+                    disabled={
+                      busy || (actionMode === "changes_requested" && note.trim().length < 3)
+                    }
                     onClick={() => void respond(actionMode, note)}
                     className="rounded-lg bg-gold px-4 py-2 text-xs font-semibold text-primary-foreground disabled:opacity-50 cursor-pointer"
                   >

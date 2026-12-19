@@ -7,8 +7,6 @@ import {
   buyerSignUpOtpVerifySchema,
   customerAddressSchema,
   customerProfileUpdateSchema,
-  customerSignInSchema,
-  customerSignUpSchema,
   guestLinkOtpRequestSchema,
   guestLinkOtpVerifySchema,
   guestOtpRequestSchema,
@@ -21,7 +19,9 @@ import {
 function parseInput<S extends z.ZodTypeAny>(schema: S, raw: unknown): z.output<S> {
   const parsed = schema.safeParse(raw);
   if (!parsed.success) {
-    throw new Error(parsed.error.issues[0]?.message || "Please check the entered details and try again.");
+    throw new Error(
+      parsed.error.issues[0]?.message || "Please check the entered details and try again.",
+    );
   }
   return parsed.data;
 }
@@ -102,42 +102,6 @@ export const verifyBuyerLoginOtpFn = createServerFn({ method: "POST" })
     }),
   );
 
-export const customerSignUpFn = createServerFn({ method: "POST" })
-  .validator(customerSignUpSchema)
-  .handler(async ({ data }) =>
-    wrap(async () => {
-      const [{ customerController }, { enforceRateLimit }] = await Promise.all([
-        import("@backend/controllers/customer.controller"),
-        import("@backend/middlewares/rate-limit.server"),
-      ]);
-      enforceRateLimit({
-        scope: "customer_sign_up",
-        maxRequests: 8,
-        windowMs: 15 * 60_000,
-        message: "Too many account registrations from this device. Please wait a few minutes and try again.",
-      });
-      return customerController.signUp(data);
-    }),
-  );
-
-export const customerSignInFn = createServerFn({ method: "POST" })
-  .validator(customerSignInSchema)
-  .handler(async ({ data }) =>
-    wrap(async () => {
-      const [{ customerController }, { enforceRateLimit }] = await Promise.all([
-        import("@backend/controllers/customer.controller"),
-        import("@backend/middlewares/rate-limit.server"),
-      ]);
-      enforceRateLimit({
-        scope: "customer_sign_in",
-        maxRequests: 12,
-        windowMs: 15 * 60_000,
-        message: "Too many sign-in attempts. Please wait 15 minutes and try again.",
-      });
-      return customerController.signIn(data);
-    }),
-  );
-
 export const customerSignOutFn = createServerFn({ method: "POST" }).handler(async () =>
   wrap(async () => {
     const { customerController } = await import("@backend/controllers/customer.controller");
@@ -192,7 +156,8 @@ export const submitPublicBulkOrderFn = createServerFn({ method: "POST" })
         scope: "public_bulk_order",
         maxRequests: 12,
         windowMs: 10 * 60_000,
-        message: "Too many order submissions in a short time. Please wait a few minutes and try again.",
+        message:
+          "Too many order submissions in a short time. Please wait a few minutes and try again.",
       });
       return customerController.submitBulkOrder(data);
     }),
@@ -349,7 +314,8 @@ export const verifyGuestOrderOtpFn = createServerFn({ method: "POST" })
         scope: "guest_otp_verify",
         maxRequests: 10,
         windowMs: 10 * 60_000,
-        message: "Too many OTP verification attempts. Please wait a few minutes and request a new OTP.",
+        message:
+          "Too many OTP verification attempts. Please wait a few minutes and request a new OTP.",
       });
       return customerController.verifyGuestOrderOtp(valid);
     }),

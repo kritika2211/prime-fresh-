@@ -350,9 +350,7 @@ describe("Launch Readiness — PDFs, Rate Limiting, and Legal Policy Pages", () 
     );
     expect(result.val).toBe("cf-runtime-secret-ok");
     expect(result.siteUrl).toBe("https://primefreshoilmills.com");
-    expect(result.copy.body).toContain(
-      "https://primefreshoilmills.com/track?ref=PF-ORD-2026-0042",
-    );
+    expect(result.copy.body).toContain("https://primefreshoilmills.com/track?ref=PF-ORD-2026-0042");
   });
 
   it("never attempts to create /bundle/.enquiries.local on Cloudflare Pages and uses Supabase runtime bindings", async () => {

@@ -1,52 +1,125 @@
 export const SYSTEM_ROLES = [
   {
     name: "Super Admin",
-    description: "Full administrative access across sales, catalogue, operations, CMS, staff, and settings.",
+    description:
+      "Full administrative access across sales, catalogue, operations, CMS, staff, and settings.",
   },
   {
     name: "Sales Manager",
-    description: "Manage enquiries, assign sales team, manage customers, quotations, orders, and sales reports.",
+    description:
+      "Manage enquiries, assign sales team, manage customers, quotations, orders, and sales reports.",
   },
   {
     name: "Sales Executive",
-    description: "Handle enquiries, add notes and follow-ups, create customer profiles, and draft quotations.",
+    description:
+      "Handle enquiries, add notes and follow-ups, create customer profiles, and draft quotations.",
   },
   {
     name: "Catalogue Manager",
-    description: "Manage products, categories, packaging variants, website CMS, media library, FAQs, testimonials, and SEO.",
+    description:
+      "Manage products, categories, packaging variants, website CMS, media library, FAQs, testimonials, and SEO.",
   },
   {
     name: "Operations Manager",
-    description: "Manage orders fulfilment, inventory, stock movements, dispatch records, and compliance documents.",
+    description:
+      "Manage orders fulfilment, inventory, stock movements, dispatch records, and compliance documents.",
   },
 ] as const;
 
 export type SystemRoleName = (typeof SYSTEM_ROLES)[number]["name"];
 
 export const ALL_PERMISSIONS = [
-  { code: "dashboard.view", module: "Overview", description: "View admin dashboard KPIs and charts" },
+  {
+    code: "dashboard.view",
+    module: "Overview",
+    description: "View admin dashboard KPIs and charts",
+  },
   { code: "enquiries.view", module: "Sales", description: "View B2B enquiries and RFQs" },
-  { code: "enquiries.manage", module: "Sales", description: "Edit enquiries, statuses, notes, and follow-ups" },
+  {
+    code: "enquiries.manage",
+    module: "Sales",
+    description: "Edit enquiries, statuses, notes, and follow-ups",
+  },
   { code: "enquiries.assign", module: "Sales", description: "Assign enquiries to staff members" },
   { code: "customers.view", module: "Sales", description: "View customer profiles and histories" },
-  { code: "customers.manage", module: "Sales", description: "Create, edit, and archive customer profiles" },
+  {
+    code: "customers.manage",
+    module: "Sales",
+    description: "Create, edit, and archive customer profiles",
+  },
   { code: "quotations.view", module: "Sales", description: "View quotations and download PDFs" },
-  { code: "quotations.manage", module: "Sales", description: "Create, edit, send, and update quotations" },
+  {
+    code: "quotations.manage",
+    module: "Sales",
+    description: "Create, edit, send, and update quotations",
+  },
   { code: "orders.view", module: "Sales", description: "View commercial orders" },
-  { code: "orders.manage", module: "Sales", description: "Create orders, convert quotations, and update order status" },
-  { code: "products.view", module: "Products & Operations", description: "View product catalogue in admin" },
-  { code: "products.manage", module: "Products & Operations", description: "Create, edit, publish, and archive products, categories, and packaging" },
-  { code: "inventory.view", module: "Products & Operations", description: "View stock levels and movements" },
-  { code: "inventory.manage", module: "Products & Operations", description: "Receive stock, adjust inventory, and set reorder alerts" },
+  {
+    code: "orders.manage",
+    module: "Sales",
+    description: "Create orders, convert quotations, and update order status",
+  },
+  {
+    code: "products.view",
+    module: "Products & Operations",
+    description: "View product catalogue in admin",
+  },
+  {
+    code: "products.manage",
+    module: "Products & Operations",
+    description: "Create, edit, publish, and archive products, categories, and packaging",
+  },
+  {
+    code: "inventory.view",
+    module: "Products & Operations",
+    description: "View stock levels and movements",
+  },
+  {
+    code: "inventory.manage",
+    module: "Products & Operations",
+    description: "Receive stock, adjust inventory, and set reorder alerts",
+  },
   { code: "dispatch.view", module: "Products & Operations", description: "View dispatch records" },
-  { code: "dispatch.manage", module: "Products & Operations", description: "Create dispatches and confirm deliveries" },
-  { code: "cms.view", module: "Website Management", description: "View website CMS, media, testimonials, FAQs, and SEO" },
-  { code: "cms.manage", module: "Website Management", description: "Edit homepage, website pages, media library, testimonials, FAQs, and SEO" },
-  { code: "documents.view", module: "Business Management", description: "View compliance and quality documents" },
-  { code: "documents.manage", module: "Business Management", description: "Upload and manage compliance documents and confidential files" },
-  { code: "reports.view", module: "Business Management", description: "View and export business analytics reports" },
-  { code: "staff.manage", module: "System", description: "Manage staff accounts, roles, and permissions" },
-  { code: "settings.manage", module: "System", description: "Manage business details, tax, numbering, and integrations" },
+  {
+    code: "dispatch.manage",
+    module: "Products & Operations",
+    description: "Create dispatches and confirm deliveries",
+  },
+  {
+    code: "cms.view",
+    module: "Website Management",
+    description: "View website CMS, media, testimonials, FAQs, and SEO",
+  },
+  {
+    code: "cms.manage",
+    module: "Website Management",
+    description: "Edit homepage, website pages, media library, testimonials, FAQs, and SEO",
+  },
+  {
+    code: "documents.view",
+    module: "Business Management",
+    description: "View compliance and quality documents",
+  },
+  {
+    code: "documents.manage",
+    module: "Business Management",
+    description: "Upload and manage compliance documents and confidential files",
+  },
+  {
+    code: "reports.view",
+    module: "Business Management",
+    description: "View and export business analytics reports",
+  },
+  {
+    code: "staff.manage",
+    module: "System",
+    description: "Manage staff accounts, roles, and permissions",
+  },
+  {
+    code: "settings.manage",
+    module: "System",
+    description: "Manage business details, tax, numbering, and integrations",
+  },
   { code: "audit.view", module: "System", description: "View system audit logs and login history" },
 ] as const;
 
@@ -152,9 +225,6 @@ export const MODULE_REQUIRED_PERMISSION: Record<AdminModuleKey, PermissionCode> 
   audit: "audit.view",
 };
 
-export function hasPermission(
-  permissions: readonly string[],
-  required: PermissionCode,
-): boolean {
+export function hasPermission(permissions: readonly string[], required: PermissionCode): boolean {
   return permissions.includes(required);
 }

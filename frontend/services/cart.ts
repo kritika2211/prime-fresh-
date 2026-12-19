@@ -38,7 +38,12 @@ export type PackOptionDef = {
 
 export const FAMILY_PACK_OPTIONS: Record<ProductFamily, PackOptionDef[]> = {
   Oils: [
-    { key: "bulk:litres", mode: "bulk", label: "Custom Bulk Quantity (Litres)", baseUnit: "litres" },
+    {
+      key: "bulk:litres",
+      mode: "bulk",
+      label: "Custom Bulk Quantity (Litres)",
+      baseUnit: "litres",
+    },
     {
       key: "pack:bottles",
       mode: "pack",
@@ -170,7 +175,16 @@ export function mapCategoryToFamily(slug: string, name: string): ProductFamily {
 
 export function normalizeQuantityUnit(raw: string, fallback: QuantityUnit): QuantityUnit {
   const s = raw.trim().toLowerCase();
-  if (s === "l" || s === "lt" || s === "ltr" || s === "ltrs" || s === "litre" || s === "litres" || s === "liter" || s === "liters") {
+  if (
+    s === "l" ||
+    s === "lt" ||
+    s === "ltr" ||
+    s === "ltrs" ||
+    s === "litre" ||
+    s === "litres" ||
+    s === "liter" ||
+    s === "liters"
+  ) {
     return "litres";
   }
   if (s === "kg" || s === "kgs" || s === "kilo" || s === "kilogram" || s === "kilograms") {
@@ -192,14 +206,16 @@ export function parseConfiguredVariant(
 ): { packSize: number | null; baseUnit: QuantityUnit; displayName: string } {
   const defaultBase: QuantityUnit = family === "Oils" ? "litres" : "kg";
   const combined = `${variant.pack_size} ${variant.unit}`.trim();
-  const numMatch = variant.pack_size.match(/(\d+(?:\.\d+)?)/) ?? variant.name.match(/(\d+(?:\.\d+)?)/);
+  const numMatch =
+    variant.pack_size.match(/(\d+(?:\.\d+)?)/) ?? variant.name.match(/(\d+(?:\.\d+)?)/);
   const parsedSize = numMatch ? Number(numMatch[1]) : NaN;
   const packSize = Number.isFinite(parsedSize) && parsedSize > 0 ? parsedSize : null;
   const unitSource = variant.unit.trim() || combined.replace(/[\d.,\s]+/g, "").trim();
   const baseUnit = normalizeQuantityUnit(unitSource, defaultBase);
-  const displayName = variant.pack_size && !variant.name.toLowerCase().includes(variant.pack_size.toLowerCase())
-    ? `${variant.name} (${variant.pack_size}${variant.unit ? ` ${variant.unit}` : ""})`
-    : variant.name;
+  const displayName =
+    variant.pack_size && !variant.name.toLowerCase().includes(variant.pack_size.toLowerCase())
+      ? `${variant.name} (${variant.pack_size}${variant.unit ? ` ${variant.unit}` : ""})`
+      : variant.name;
   return { packSize, baseUnit, displayName };
 }
 
@@ -409,7 +425,9 @@ function isValidCartItem(raw: unknown): raw is CartItem {
   return (
     typeof o["lineKey"] === "string" &&
     typeof o["productName"] === "string" &&
-    (o["categoryFamily"] === "Oils" || o["categoryFamily"] === "Seeds" || o["categoryFamily"] === "Cakes") &&
+    (o["categoryFamily"] === "Oils" ||
+      o["categoryFamily"] === "Seeds" ||
+      o["categoryFamily"] === "Cakes") &&
     typeof o["packagingLabel"] === "string" &&
     typeof o["baseUnit"] === "string" &&
     typeof o["totalQuantity"] === "number" &&
@@ -468,21 +486,22 @@ export function saveDeliveryLocation(loc: DeliveryLocationInput): void {
   }
 }
 
-export function reconcileCartWithCatalog(
-  items: CartItem[],
-  products: ProductDetail[],
-): CartItem[] {
+export function reconcileCartWithCatalog(items: CartItem[], products: ProductDetail[]): CartItem[] {
   const active = products.filter((product) => product.is_active && !product.archived_at);
   const byId = new Map(active.map((product) => [product.id, product]));
   const byName = new Map(active.map((product) => [product.name.toLowerCase(), product]));
   return items.flatMap((item) => {
-    const matched = item.productId ? byId.get(item.productId) : byName.get(item.productName.toLowerCase());
+    const matched = item.productId
+      ? byId.get(item.productId)
+      : byName.get(item.productName.toLowerCase());
     if (!matched) return [];
-    return [{
-      ...item,
-      productId: matched.id,
-      productName: matched.name,
-      categoryFamily: mapCategoryToFamily(matched.category_slug, matched.category_name),
-    }];
+    return [
+      {
+        ...item,
+        productId: matched.id,
+        productName: matched.name,
+        categoryFamily: mapCategoryToFamily(matched.category_slug, matched.category_name),
+      },
+    ];
   });
 }

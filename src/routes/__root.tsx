@@ -78,7 +78,9 @@ function ErrorComponent({ error, reset }: ErrorComponentProps) {
 }
 
 export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()({
-  beforeLoad: async ({ location }) => ({ business: location.pathname === "/admin" ? publicBusiness() : await fetchPublicContact() }),
+  beforeLoad: async ({ location }) => ({
+    business: location.pathname === "/admin" ? publicBusiness() : await fetchPublicContact(),
+  }),
   head: () => ({
     // Replace these placeholders with the app's name and description when first building the app.
     // Each content route, / included, must still set its own head(). Never add og:image or
@@ -100,7 +102,10 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
       { property: "og:type", content: "website" },
       { property: "og:locale", content: "en_IN" },
       { property: "og:site_name", content: SITE_NAME },
-      { property: "og:title", content: "Prime Fresh Oil Mills | Bulk Edible Oil Mill & Supplier, Jaipur" },
+      {
+        property: "og:title",
+        content: "Prime Fresh Oil Mills | Bulk Edible Oil Mill & Supplier, Jaipur",
+      },
       {
         property: "og:description",
         content:
@@ -115,7 +120,10 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
         content: "Prime Fresh Oil Mills — Bulk Yellow Mustard Oil, Edible Oils & Oilseeds",
       },
       { name: "twitter:card", content: "summary_large_image" },
-      { name: "twitter:title", content: "Prime Fresh Oil Mills | Bulk Edible Oil Mill & Supplier, Jaipur" },
+      {
+        name: "twitter:title",
+        content: "Prime Fresh Oil Mills | Bulk Edible Oil Mill & Supplier, Jaipur",
+      },
       {
         name: "twitter:description",
         content: "Wholesale edible oils, raw oilseeds, and de-oiled cakes from Jaipur, Rajasthan.",
@@ -130,7 +138,10 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
       { rel: "icon", href: "/images/emblem.png", type: "image/png" },
       { rel: "preconnect", href: "https://fonts.googleapis.com" },
       { rel: "preconnect", href: "https://fonts.gstatic.com", crossOrigin: "anonymous" },
-      { rel: "stylesheet", href: "https://fonts.googleapis.com/css2?family=Figtree:wght@400;500;600;700&family=Instrument+Serif:ital@0;1&display=swap" },
+      {
+        rel: "stylesheet",
+        href: "https://fonts.googleapis.com/css2?family=Figtree:wght@400;500;600;700&family=Instrument+Serif:ital@0;1&display=swap",
+      },
     ],
   }),
   shellComponent: RootShell,
@@ -159,7 +170,9 @@ function RootComponent() {
   return (
     <QueryClientProvider client={queryClient}>
       {/* Required: nested routes render here. Removing <Outlet /> breaks all child routes. */}
-      <BusinessContext.Provider value={business}><Outlet /></BusinessContext.Provider>
+      <BusinessContext.Provider value={business}>
+        <Outlet />
+      </BusinessContext.Provider>
     </QueryClientProvider>
   );
 }

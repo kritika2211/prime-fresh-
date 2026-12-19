@@ -27,7 +27,7 @@ export const checkSystemHealthFn = createServerFn({ method: "GET" }).handler(asy
       : isProductionRuntime()
         ? ("unconfigured" as const)
         : ("sqlite" as const),
-    missingEnvVars: sbConfigured ? [] : getMissingSupabaseServerEnvVars(),
+    missingEnvVars: sbConfigured || isProductionRuntime() ? [] : getMissingSupabaseServerEnvVars(),
     timestamp: new Date().toISOString(),
   };
 });
@@ -58,7 +58,8 @@ export const submitPublicRfq = createServerFn({ method: "POST" })
         scope: "public_rfq",
         maxRequests: 10,
         windowMs: 10 * 60_000,
-        message: "Too many quote requests from this device. Please wait a few minutes and try again.",
+        message:
+          "Too many quote requests from this device. Please wait a few minutes and try again.",
       });
       const result = await publicController.submitEnquiry(data);
       return { ok: true as const, ...result };
@@ -97,11 +98,7 @@ export const respondToPublicQuoteFn = createServerFn({ method: "POST" })
         maxRequests: 15,
         windowMs: 10 * 60_000,
       });
-      const quote = await publicController.respondToQuote(
-        data.reference,
-        data.decision,
-        data.note,
-      );
+      const quote = await publicController.respondToQuote(data.reference, data.decision, data.note);
       return { ok: true as const, quote };
     } catch (err) {
       return {

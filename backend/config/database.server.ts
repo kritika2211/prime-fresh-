@@ -11,23 +11,28 @@ import { runInTransaction, type DbClient } from "./sqlite-driver.server";
 export const STOREFRONT_FAQS = [
   {
     question: "Do I need to create an account to place a bulk order?",
-    answer: "No. You can browse products, add items to your cart, and submit an order or bulk quotation request directly as a guest. After submission, you receive an order reference that you can track anytime on our Track Order page using mobile OTP verification.",
+    answer:
+      "No. You can browse products, add items to your cart, and submit an order or bulk quotation request directly as a guest. After submission, you receive an order reference that you can track anytime on our Track Order page using mobile OTP verification.",
   },
   {
     question: "What is the minimum order quantity (MOQ)?",
-    answer: "For edible oils (Yellow Mustard Oil, Black Mustard Oil, Groundnut Oil, and White Sesame Seed Oil), the minimum wholesale order quantity is 100 litres. Raw seeds and de-oiled cakes do not carry the 100-litre oil restriction.",
+    answer:
+      "For edible oils (Yellow Mustard Oil, Black Mustard Oil, Groundnut Oil, and White Sesame Seed Oil), the minimum wholesale order quantity is 100 litres. Raw seeds and de-oiled cakes do not carry the 100-litre oil restriction.",
   },
   {
     question: "Are the listed product rates inclusive of GST, packaging, and transport?",
-    answer: "All product rates listed on the website are ex-factory base rates from our Jaipur mill. Applicable GST, packaging charges, and transportation charges are calculated separately and confirmed in your formal quotation before order confirmation.",
+    answer:
+      "All product rates listed on the website are ex-factory base rates from our Jaipur mill. Applicable GST, packaging charges, and transportation charges are calculated separately and confirmed in your formal quotation before order confirmation.",
   },
   {
     question: "How does quotation approval and order confirmation work?",
-    answer: "Once you submit an order or bulk quote request, our mill team reviews your quantities, packaging, and delivery location and issues a formal quotation. Your order is confirmed only after you review and accept the latest quotation.",
+    answer:
+      "Once you submit an order or bulk quote request, our mill team reviews your quantities, packaging, and delivery location and issues a formal quotation. Your order is confirmed only after you review and accept the latest quotation.",
   },
   {
     question: "What is the estimated delivery timeline?",
-    answer: "Confirmed orders are targeted for delivery within 7 days, subject to stock availability, packaging readiness, delivery location, and transporter scheduling. Dispatch details including vehicle and LR number are shared once dispatched.",
+    answer:
+      "Confirmed orders are targeted for delivery within 7 days, subject to stock availability, packaging readiness, delivery location, and transporter scheduling. Dispatch details including vehicle and LR number are shared once dispatched.",
   },
 ];
 
@@ -676,19 +681,23 @@ export const DEFAULT_HOMEPAGE_CMS = {
   industriesItems: [
     {
       title: "Edible-Oil & Private-Label Brands",
-      description: "Bulk edible oils supplied for regional and national brands seeking a dependable milling partner.",
+      description:
+        "Bulk edible oils supplied for regional and national brands seeking a dependable milling partner.",
     },
     {
       title: "FMCG & Packaged Food Processors",
-      description: "Consistent commercial lots of edible oils and cleaned oilseeds for food manufacturing.",
+      description:
+        "Consistent commercial lots of edible oils and cleaned oilseeds for food manufacturing.",
     },
     {
       title: "Wholesale Distributors & Traders",
-      description: "Scheduled bulk orders and transparent commercial quotations tailored to trade volumes.",
+      description:
+        "Scheduled bulk orders and transparent commercial quotations tailored to trade volumes.",
     },
     {
       title: "Feed & Agro-Processing Buyers",
-      description: "De-oiled mustard cakes supplied directly from the mill for commercial feed and agricultural supply chains.",
+      description:
+        "De-oiled mustard cakes supplied directly from the mill for commercial feed and agricultural supply chains.",
     },
   ],
   whyChooseEyebrow: "Why Choose Prime Fresh",
@@ -696,19 +705,23 @@ export const DEFAULT_HOMEPAGE_CMS = {
   whyChooseItems: [
     {
       title: "Direct Mill Sourcing",
-      description: "Work directly with our Jaipur facility along the Delhi–Ajmer Express Highway corridor.",
+      description:
+        "Work directly with our Jaipur facility along the Delhi–Ajmer Express Highway corridor.",
     },
     {
       title: "Verified Statutory Compliance",
-      description: "Active GSTIN (08ABKFP4312R1ZN) and FSSAI registration (22226067009835) documented on every quotation.",
+      description:
+        "Active GSTIN (08ABKFP4312R1ZN) and FSSAI registration (22226067009835) documented on every quotation.",
     },
     {
       title: "Structured B2B Quotation Workflow",
-      description: "Submit bulk requirements online and receive itemized GST quotations with clear terms and validity.",
+      description:
+        "Submit bulk requirements online and receive itemized GST quotations with clear terms and validity.",
     },
     {
       title: "Flexible Bulk & Private-Label Supply",
-      description: "Discuss packaging preferences, delivery schedules, and repeat lot requirements with one point of contact.",
+      description:
+        "Discuss packaging preferences, delivery schedules, and repeat lot requirements with one point of contact.",
     },
   ],
   ctaHeading: "Ready to discuss your bulk requirement?",
@@ -722,13 +735,15 @@ export const DEFAULT_INTEGRATIONS = {
     provider: "Not configured",
     fromAddress: "",
     notifyAdminEmail: BUSINESS.email,
-    statusNote: "Configure SMTP/API credentials in environment variables to activate automated email notifications.",
+    statusNote:
+      "Configure SMTP/API credentials in environment variables to activate automated email notifications.",
   },
   whatsapp: {
     enabled: false,
     phoneNumber: "",
     apiProvider: "Click-to-Chat (Manual)",
-    statusNote: "WhatsApp Business API credentials not configured. Staff can still open WhatsApp click-to-chat from enquiries.",
+    statusNote:
+      "WhatsApp Business API credentials not configured. Staff can still open WhatsApp click-to-chat from enquiries.",
   },
   maps: {
     enabled: true,
@@ -736,7 +751,8 @@ export const DEFAULT_INTEGRATIONS = {
     searchUrl: `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(
       "Plot 56, Shree Krishna Vihar, Village Laxminarayanpura, Delhi-Ajmer Express Highway, Jaipur, Rajasthan, India",
     )}`,
-    statusNote: "Uses Google Maps address search link until a verified coordinate pin / embed URL is saved.",
+    statusNote:
+      "Uses Google Maps address search link until a verified coordinate pin / embed URL is saved.",
   },
   analytics: {
     enabled: false,
@@ -753,7 +769,8 @@ const DEFAULT_PAGES = [
     eyebrow: "About Us",
     subtitle: "A Jaipur-based edible oil, oilseed, and de-oiled cake B2B supplier.",
     meta_title: "About Us | Prime Fresh Oil Mills",
-    meta_description: "Learn about Prime Fresh Oil Mills, Jaipur, Rajasthan — GSTIN 08ABKFP4312R1ZN, FSSAI 22226067009835.",
+    meta_description:
+      "Learn about Prime Fresh Oil Mills, Jaipur, Rajasthan — GSTIN 08ABKFP4312R1ZN, FSSAI 22226067009835.",
     sections: [
       {
         heading: "Who We Are",
@@ -775,7 +792,8 @@ const DEFAULT_PAGES = [
     eyebrow: "Infrastructure",
     subtitle: "Facility location and operational capabilities at Jaipur, Rajasthan.",
     meta_title: "Manufacturing & Infrastructure | Prime Fresh Oil Mills",
-    meta_description: "Manufacturing and B2B supply infrastructure at Prime Fresh Oil Mills, Delhi-Ajmer Express Highway, Jaipur.",
+    meta_description:
+      "Manufacturing and B2B supply infrastructure at Prime Fresh Oil Mills, Delhi-Ajmer Express Highway, Jaipur.",
     sections: [
       {
         heading: "Strategic Highway Location",
@@ -797,7 +815,8 @@ const DEFAULT_PAGES = [
     eyebrow: "Compliance",
     subtitle: "Statutory registrations, food safety alignment, and quality documentation.",
     meta_title: "Quality & Compliance | Prime Fresh Oil Mills",
-    meta_description: "FSSAI 22226067009835 and GSTIN 08ABKFP4312R1ZN compliance information for Prime Fresh Oil Mills.",
+    meta_description:
+      "FSSAI 22226067009835 and GSTIN 08ABKFP4312R1ZN compliance information for Prime Fresh Oil Mills.",
     sections: [
       {
         heading: "Verified Registrations",
@@ -815,7 +834,8 @@ const DEFAULT_PAGES = [
     eyebrow: "B2B Sectors",
     subtitle: "Tailored commercial supply across food, retail brand, and agro-trade sectors.",
     meta_title: "Industries We Serve | Prime Fresh Oil Mills",
-    meta_description: "Edible oils, seeds and de-oiled cakes for edible-oil brands, FMCG companies, private-label buyers and traders.",
+    meta_description:
+      "Edible oils, seeds and de-oiled cakes for edible-oil brands, FMCG companies, private-label buyers and traders.",
     sections: [
       {
         heading: "Edible-Oil Brands & Private Label",
@@ -837,7 +857,8 @@ const DEFAULT_PAGES = [
     eyebrow: "Contact Us",
     subtitle: "Reach our Jaipur office and sales desk for bulk requirements.",
     meta_title: "Contact Us | Prime Fresh Oil Mills",
-    meta_description: "Contact Prime Fresh Oil Mills in Jaipur, Rajasthan for bulk edible oil, seed, and de-oiled cake enquiries.",
+    meta_description:
+      "Contact Prime Fresh Oil Mills in Jaipur, Rajasthan for bulk edible oil, seed, and de-oiled cake enquiries.",
     sections: [
       {
         heading: "Sales & Trade Desk",
@@ -877,7 +898,8 @@ const DEFAULT_PAGES = [
     eyebrow: "Legal",
     subtitle: "Commercial terms governing website usage and B2B quotation requests.",
     meta_title: "Terms & Conditions | Prime Fresh Oil Mills",
-    meta_description: "Terms and Conditions for Prime Fresh Oil Mills commercial enquiries and quotations.",
+    meta_description:
+      "Terms and Conditions for Prime Fresh Oil Mills commercial enquiries and quotations.",
     sections: [
       {
         heading: "Quotations & Commercial Offers",
@@ -896,7 +918,11 @@ const DEFAULT_PAGES = [
 ];
 
 const SEEDED_MEDIA = [
-  { file_name: "hero.jpg", alt_text: "Prime Fresh Oil Mills golden edible oil visual", folder: "hero" },
+  {
+    file_name: "hero.jpg",
+    alt_text: "Prime Fresh Oil Mills golden edible oil visual",
+    folder: "hero",
+  },
   { file_name: "quality.jpg", alt_text: "Edible oil clarity and quality visual", folder: "brand" },
   { file_name: "emblem.png", alt_text: "Prime Fresh Oil Mills emblem", folder: "brand" },
   { file_name: "yellow-mustard-seeds.jpg", alt_text: "Yellow Mustard Seeds", folder: "products" },
@@ -924,7 +950,9 @@ export async function initializeSchemaAndSeed(db: DbClient) {
     await db.exec("ALTER TABLE orders ADD COLUMN billing_address TEXT NOT NULL DEFAULT ''");
   }
   if (!ordCols.some((c) => c.name === "current_quotation_version")) {
-    await db.exec("ALTER TABLE orders ADD COLUMN current_quotation_version INTEGER NOT NULL DEFAULT 0");
+    await db.exec(
+      "ALTER TABLE orders ADD COLUMN current_quotation_version INTEGER NOT NULL DEFAULT 0",
+    );
   }
   if (!ordCols.some((c) => c.name === "approved_quotation_version")) {
     await db.exec("ALTER TABLE orders ADD COLUMN approved_quotation_version INTEGER");
@@ -1041,7 +1069,9 @@ export async function initializeSchemaAndSeed(db: DbClient) {
   // 1. Seed Roles & Permissions idempotently
   const roleIds = new Map<string, string>();
   for (const role of SYSTEM_ROLES) {
-    const existing = await db.get<{ id: string }>("SELECT id FROM roles WHERE name = ?", [role.name]);
+    const existing = await db.get<{ id: string }>("SELECT id FROM roles WHERE name = ?", [
+      role.name,
+    ]);
     if (existing) {
       roleIds.set(role.name, existing.id);
     } else {
@@ -1155,7 +1185,9 @@ export async function initializeSchemaAndSeed(db: DbClient) {
     },
   ];
   const categoryIds = new Map<string, string>();
-  const existingCatCount = await db.get<{ n: number }>("SELECT COUNT(*) AS n FROM product_categories");
+  const existingCatCount = await db.get<{ n: number }>(
+    "SELECT COUNT(*) AS n FROM product_categories",
+  );
   if (Number(existingCatCount?.n ?? 0) === 0) {
     for (const cat of catSeeds) {
       const id = crypto.randomUUID();
@@ -1178,7 +1210,10 @@ export async function initializeSchemaAndSeed(db: DbClient) {
   // 4. Seed products & initial vendor pricing ONLY if products table is empty (zero fabricated GST/pack/transport rates)
   const existingProductCount = await db.get<{ n: number }>("SELECT COUNT(*) AS n FROM products");
   const seededForPricing: { id: string; name: string; family: "Oils" | "Seeds" | "Cakes" }[] = [];
-  if (Number(existingProductCount?.n ?? 0) === 0 && !await db.get("SELECT 1 FROM business_settings WHERE setting_key = 'pricing_logistics'")) {
+  if (
+    Number(existingProductCount?.n ?? 0) === 0 &&
+    !(await db.get("SELECT 1 FROM business_settings WHERE setting_key = 'pricing_logistics'"))
+  ) {
     for (const item of PRODUCTS) {
       const catId = categoryIds.get(item.cat);
       if (!catId) continue;
@@ -1271,7 +1306,11 @@ export async function withB2BDb<T>(operation: (db: DbClient) => Promise<T>): Pro
   );
 }
 
-export async function nextSequenceNumber(db: DbClient, seqKey: string, prefix: string): Promise<string> {
+export async function nextSequenceNumber(
+  db: DbClient,
+  seqKey: string,
+  prefix: string,
+): Promise<string> {
   const year = new Date().getFullYear();
   const key = `${seqKey}:${year}`;
   await db.run(

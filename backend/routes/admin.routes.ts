@@ -12,7 +12,7 @@ import {
   sendOrderQuotationSchema,
   updateOrderPricingSchema,
   businessSettingsSchema,
-  type HomepageCms,
+  homepageCmsSchema,
 } from "@backend/models/types";
 import { pricingLogisticsConfigSchema } from "@backend/models/pricing";
 
@@ -60,11 +60,16 @@ export const setupInitialSuperAdmin = createServerFn({ method: "POST" })
       email: z.string().trim().email().max(254),
       phone: z.string().trim().max(30).default(""),
       password: z.string().min(12, "Password must be at least 12 characters.").max(128),
+      setupKey: z.string().max(512).default(""),
     }),
   )
   .handler(async ({ data }) =>
     wrap(async () => {
-      const { authController } = await import("@backend/controllers/auth.controller");
+      const [{ authController }, { enforceRateLimit }] = await Promise.all([
+        import("@backend/controllers/auth.controller"),
+        import("@backend/middlewares/rate-limit.server"),
+      ]);
+      enforceRateLimit({ scope: "admin_bootstrap", maxRequests: 8, windowMs: 15 * 60_000 });
       return authController.bootstrap(data);
     }),
   );
@@ -402,10 +407,12 @@ export const createManualOrderFn = createServerFn({ method: "POST" })
 
 export const reviewAdminOrderFn = createServerFn({ method: "POST" })
   .validator(z.object({ id: z.string().uuid(), decision: z.enum(["Accepted", "Ignored"]) }))
-  .handler(async ({ data }) => wrap(async () => {
-    const { salesController } = await import("@backend/controllers/sales.controller");
-    return salesController.reviewOrder(data.id, data.decision);
-  }));
+  .handler(async ({ data }) =>
+    wrap(async () => {
+      const { salesController } = await import("@backend/controllers/sales.controller");
+      return salesController.reviewOrder(data.id, data.decision);
+    }),
+  );
 
 export const updateAdminOrderFn = createServerFn({ method: "POST" })
   .validator(
@@ -473,13 +480,20 @@ export const fetchAdminCatalog = createServerFn({ method: "POST" }).handler(asyn
   }),
 );
 
-const catalogAssetUrl = z.string().trim().max(2048).refine(value => {
-  if (!value) return true;
-  if (/^[a-z\d_.-]+$/i.test(value)) return true;
-  if (value.startsWith("/") && !value.startsWith("//") && !value.includes("\\")) return true;
-  try { return ["http:", "https:"].includes(new URL(value).protocol); }
-  catch { return false; }
-}, "Enter an image filename, a local path, or an HTTP(S) URL.");
+const catalogAssetUrl = z
+  .string()
+  .trim()
+  .max(2048)
+  .refine((value) => {
+    if (!value) return true;
+    if (/^[a-z\d_.-]+$/i.test(value)) return true;
+    if (value.startsWith("/") && !value.startsWith("//") && !value.includes("\\")) return true;
+    try {
+      return ["http:", "https:"].includes(new URL(value).protocol);
+    } catch {
+      return false;
+    }
+  }, "Enter an image filename, a local path, or an HTTP(S) URL.");
 
 export const saveAdminProductFn = createServerFn({ method: "POST" })
   .validator(
@@ -531,10 +545,12 @@ export const saveAdminProductFn = createServerFn({ method: "POST" })
 
 export const deleteAdminProductFn = createServerFn({ method: "POST" })
   .validator(z.object({ id: z.string().uuid() }))
-  .handler(async ({ data }) => wrap(async () => {
-    const { factoryController } = await import("@backend/controllers/factory.controller");
-    return factoryController.deleteProduct(data.id);
-  }));
+  .handler(async ({ data }) =>
+    wrap(async () => {
+      const { factoryController } = await import("@backend/controllers/factory.controller");
+      return factoryController.deleteProduct(data.id);
+    }),
+  );
 
 export const toggleAdminProductFn = createServerFn({ method: "POST" })
   .validator(
@@ -623,7 +639,10 @@ export const recordStockMovementFn = createServerFn({ method: "POST" })
       productName: z.string().trim().min(1).max(160),
       itemType: z.enum(["product", "packaging"]),
       unit: z.string().trim().min(1).max(40),
-      quantityDelta: z.number().finite().refine((n) => n !== 0, "Quantity change cannot be zero."),
+      quantityDelta: z
+        .number()
+        .finite()
+        .refine((n) => n !== 0, "Quantity change cannot be zero."),
       movementType: z.enum(["receipt", "adjustment", "dispatch", "return"]),
       reorderLevel: z.number().min(0).optional(),
       reference: z.string().trim().max(160),
@@ -681,7 +700,7 @@ export const fetchAdminCms = createServerFn({ method: "POST" }).handler(async ()
 );
 
 export const saveAdminHomepageFn = createServerFn({ method: "POST" })
-  .validator(z.custom<HomepageCms>())
+  .validator(homepageCmsSchema)
   .handler(async ({ data }) =>
     wrap(async () => {
       const { systemController } = await import("@backend/controllers/system.controller");
@@ -696,7 +715,9 @@ export const saveAdminWebsitePageFn = createServerFn({ method: "POST" })
       title: z.string().trim().min(1).max(160),
       eyebrow: z.string().trim().max(80),
       subtitle: z.string().trim().max(400),
-      sections: z.array(z.object({ heading: z.string().max(160), body: z.string().max(10000) })).max(20),
+      sections: z
+        .array(z.object({ heading: z.string().max(160), body: z.string().max(10000) }))
+        .max(20),
       metaTitle: z.string().trim().max(160),
       metaDescription: z.string().trim().max(400),
       ogTitle: z.string().trim().max(160),
@@ -716,7 +737,7 @@ export const uploadMediaFileFn = createServerFn({ method: "POST" })
     z.object({
       originalName: z.string().min(1).max(200),
       mimeType: z.string().min(1).max(100),
-      base64Data: z.string().min(1),
+      base64Data: z.string().min(1).max(14_100_000, "File is too large."),
       altText: z.string().max(200),
       folder: z.string().max(60),
     }),
@@ -806,7 +827,7 @@ export const uploadDocumentFn = createServerFn({ method: "POST" })
       category: z.enum(DOCUMENT_CATEGORIES),
       originalName: z.string().min(1).max(200),
       mimeType: z.string().min(1).max(100),
-      base64Data: z.string().min(1),
+      base64Data: z.string().min(1).max(14_100_000, "File is too large."),
       isConfidential: z.boolean(),
       productId: z.string().uuid().optional().or(z.literal("")),
       notes: z.string().trim().max(1000),
@@ -922,12 +943,11 @@ export const saveAdminSettingsFn = createServerFn({ method: "POST" })
     }),
   );
 
-export const fetchAdminPricingLogisticsFn = createServerFn({ method: "POST" }).handler(
-  async () =>
-    wrap(async () => {
-      const { factoryController } = await import("@backend/controllers/factory.controller");
-      return factoryController.getPricingLogistics();
-    }),
+export const fetchAdminPricingLogisticsFn = createServerFn({ method: "POST" }).handler(async () =>
+  wrap(async () => {
+    const { factoryController } = await import("@backend/controllers/factory.controller");
+    return factoryController.getPricingLogistics();
+  }),
 );
 
 export const saveAdminPricingLogisticsFn = createServerFn({ method: "POST" })

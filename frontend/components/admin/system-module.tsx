@@ -25,11 +25,7 @@ import {
   updateStaffMemberFn,
 } from "@backend/routes/admin.routes";
 import { hasPermission } from "@backend/middlewares/rbac";
-import {
-  formatDateIN,
-  type BusinessProfile,
-  type IntegrationsConfig,
-} from "@backend/models/types";
+import { formatDateIN, type BusinessProfile, type IntegrationsConfig } from "@backend/models/types";
 import {
   AdminAlert,
   AdminEmpty,
@@ -225,17 +221,21 @@ export function SystemModule({
     }
   }, [section, auditTab, loading, auditData, auditSeen]);
 
-  if (loading) return <AdminLoading label={`Loading ${section === "audit" ? "notifications" : section}…`} />;
+  if (loading)
+    return <AdminLoading label={`Loading ${section === "audit" ? "notifications" : section}…`} />;
 
   // 1. STAFF & PERMISSIONS
   if (section === "staff" && staffData) {
     return (
       <div className="space-y-4 lg:space-y-5">
-        {notice && <AdminAlert type={notice.type} message={notice.text} onDismiss={() => setNotice(null)} />}
+        {notice && (
+          <AdminAlert type={notice.type} message={notice.text} onDismiss={() => setNotice(null)} />
+        )}
 
         <div className="flex items-center justify-between gap-3">
           <p className="text-[13px] font-medium text-muted-foreground">
-            {staffData.profiles.length} team {staffData.profiles.length === 1 ? "member" : "members"}
+            {staffData.profiles.length} team{" "}
+            {staffData.profiles.length === 1 ? "member" : "members"}
           </p>
           <button
             type="button"
@@ -309,10 +309,20 @@ export function SystemModule({
             </label>
             <label className="text-xs font-medium">
               Password (12+ chars) *
-              <input name="password" type="password" required minLength={12} className={`${adminInput} mt-1`} />
+              <input
+                name="password"
+                type="password"
+                required
+                minLength={12}
+                className={`${adminInput} mt-1`}
+              />
             </label>
             <div className="flex items-end">
-              <button type="submit" disabled={busy} className={`${adminBtnPrimary} w-full sm:w-auto`}>
+              <button
+                type="submit"
+                disabled={busy}
+                className={`${adminBtnPrimary} w-full sm:w-auto`}
+              >
                 Create Account
               </button>
             </div>
@@ -363,11 +373,19 @@ export function SystemModule({
                   >
                     <label className="block font-medium">
                       Full Name
-                      <input name="fullName" defaultValue={member.full_name} className={`${adminInput} mt-1`} />
+                      <input
+                        name="fullName"
+                        defaultValue={member.full_name}
+                        className={`${adminInput} mt-1`}
+                      />
                     </label>
                     <label className="block font-medium">
                       Role
-                      <select name="roleId" defaultValue={member.role_id} className={`${adminInput} mt-1`}>
+                      <select
+                        name="roleId"
+                        defaultValue={member.role_id}
+                        className={`${adminInput} mt-1`}
+                      >
                         {staffData.roles.map((r) => (
                           <option key={r.id} value={r.id}>
                             {r.name}
@@ -376,7 +394,11 @@ export function SystemModule({
                       </select>
                     </label>
                     <label className="inline-flex items-center gap-2 text-sm">
-                      <input type="checkbox" name="isActive" defaultChecked={Boolean(member.is_active)} />
+                      <input
+                        type="checkbox"
+                        name="isActive"
+                        defaultChecked={Boolean(member.is_active)}
+                      />
                       Account Active
                     </label>
                     <div>
@@ -392,11 +414,16 @@ export function SystemModule({
                       const form = e.currentTarget;
                       const pw = String(new FormData(form).get("password") ?? "");
                       setBusy(true);
-                      const res = await resetStaffPasswordFn({ data: { id: member.id, password: pw } });
+                      const res = await resetStaffPasswordFn({
+                        data: { id: member.id, password: pw },
+                      });
                       setBusy(false);
                       if (res.ok) {
                         form.reset();
-                        setNotice({ type: "success", text: "Password reset and active sessions revoked." });
+                        setNotice({
+                          type: "success",
+                          text: "Password reset and active sessions revoked.",
+                        });
                       } else {
                         setNotice({ type: "error", text: res.message });
                       }
@@ -405,7 +432,13 @@ export function SystemModule({
                   >
                     <label className="block font-medium">
                       Reset Password (12+ chars)
-                      <input name="password" type="password" required minLength={12} className={`${adminInput} mt-1`} />
+                      <input
+                        name="password"
+                        type="password"
+                        required
+                        minLength={12}
+                        className={`${adminInput} mt-1`}
+                      />
                     </label>
                     <button type="submit" disabled={busy} className={adminBtnCompact}>
                       <KeyRound className="h-3.5 w-3.5" /> Reset Password
@@ -430,7 +463,9 @@ export function SystemModule({
           <div className="space-y-3">
             {staffData.roles.map((role) => {
               const assigned = new Set(
-                staffData.rolePerms.filter((rp) => rp.role_id === role.id).map((rp) => rp.permission_id),
+                staffData.rolePerms
+                  .filter((rp) => rp.role_id === role.id)
+                  .map((rp) => rp.permission_id),
               );
               return (
                 <details key={role.id} className="rounded-xl border border-border p-3.5">
@@ -451,7 +486,10 @@ export function SystemModule({
                       });
                       setBusy(false);
                       if (res.ok) {
-                        setNotice({ type: "success", text: `Updated permissions for ${role.name}.` });
+                        setNotice({
+                          type: "success",
+                          text: `Updated permissions for ${role.name}.`,
+                        });
                         void load();
                       } else {
                         setNotice({ type: "error", text: res.message });
@@ -461,7 +499,10 @@ export function SystemModule({
                   >
                     <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3 text-xs">
                       {staffData.permissions.map((perm) => (
-                        <label key={perm.id} className="flex items-start gap-2 rounded-lg border border-border/60 p-2.5">
+                        <label
+                          key={perm.id}
+                          className="flex items-start gap-2 rounded-lg border border-border/60 p-2.5"
+                        >
                           <input
                             type="checkbox"
                             name="perm"
@@ -574,7 +615,9 @@ export function SystemModule({
 
     return (
       <div className="space-y-4 lg:space-y-5">
-        {notice && <AdminAlert type={notice.type} message={notice.text} onDismiss={() => setNotice(null)} />}
+        {notice && (
+          <AdminAlert type={notice.type} message={notice.text} onDismiss={() => setNotice(null)} />
+        )}
 
         <form onSubmit={handleSaveSettings} className="space-y-4 lg:space-y-5">
           <div className="admin-card rounded-2xl p-4 sm:p-5 grid gap-3 sm:grid-cols-2">
@@ -591,15 +634,28 @@ export function SystemModule({
             </label>
             <label className="text-xs font-medium">
               GSTIN
-              <input name="gstin" defaultValue={b.gstin} className={`${adminInput} mt-1 font-mono`} />
+              <input
+                name="gstin"
+                defaultValue={b.gstin}
+                className={`${adminInput} mt-1 font-mono`}
+              />
             </label>
             <label className="text-xs font-medium">
               FSSAI Number
-              <input name="fssai" defaultValue={b.fssai} className={`${adminInput} mt-1 font-mono`} />
+              <input
+                name="fssai"
+                defaultValue={b.fssai}
+                className={`${adminInput} mt-1 font-mono`}
+              />
             </label>
             <label className="text-xs font-medium">
               Phone
-              <input type="tel" name="phone" defaultValue={b.phone} className={`${adminInput} mt-1`} />
+              <input
+                type="tel"
+                name="phone"
+                defaultValue={b.phone}
+                className={`${adminInput} mt-1`}
+              />
             </label>
             <label className="text-xs font-medium">
               WhatsApp Number
@@ -612,7 +668,12 @@ export function SystemModule({
             </label>
             <label className="text-xs font-medium">
               Email
-              <input type="email" name="email" defaultValue={b.email} className={`${adminInput} mt-1`} />
+              <input
+                type="email"
+                name="email"
+                defaultValue={b.email}
+                className={`${adminInput} mt-1`}
+              />
             </label>
           </div>
 
@@ -620,23 +681,46 @@ export function SystemModule({
             <div className="grid gap-3 sm:grid-cols-2">
               <label className="text-xs font-medium">
                 Address Line 1
-                <input name="addressLine1" defaultValue={b.addressLine1} className={`${adminInput} mt-1`} />
+                <input
+                  name="addressLine1"
+                  defaultValue={b.addressLine1}
+                  className={`${adminInput} mt-1`}
+                />
               </label>
               <label className="text-xs font-medium">
                 Address Line 2
-                <input name="addressLine2" defaultValue={b.addressLine2} className={`${adminInput} mt-1`} />
+                <input
+                  name="addressLine2"
+                  defaultValue={b.addressLine2}
+                  className={`${adminInput} mt-1`}
+                />
               </label>
               <label className="text-xs font-medium">
                 City
-                <input name="city" required defaultValue={b.city} className={`${adminInput} mt-1`} />
+                <input
+                  name="city"
+                  required
+                  defaultValue={b.city}
+                  className={`${adminInput} mt-1`}
+                />
               </label>
               <label className="text-xs font-medium">
                 State
-                <input name="state" required defaultValue={b.state} className={`${adminInput} mt-1`} />
+                <input
+                  name="state"
+                  required
+                  defaultValue={b.state}
+                  className={`${adminInput} mt-1`}
+                />
               </label>
               <label className="text-xs font-medium">
                 Country
-                <input name="country" required defaultValue={b.country} className={`${adminInput} mt-1`} />
+                <input
+                  name="country"
+                  required
+                  defaultValue={b.country}
+                  className={`${adminInput} mt-1`}
+                />
               </label>
               <label className="text-xs font-medium">
                 Business Hours (optional)
@@ -649,7 +733,11 @@ export function SystemModule({
               </label>
               <label className="text-xs font-medium sm:col-span-2">
                 Default Payment Terms
-                <input name="defaultPaymentTerms" defaultValue={b.defaultPaymentTerms} className={`${adminInput} mt-1`} />
+                <input
+                  name="defaultPaymentTerms"
+                  defaultValue={b.defaultPaymentTerms}
+                  className={`${adminInput} mt-1`}
+                />
               </label>
             </div>
           </AdminExpandable>
@@ -659,57 +747,57 @@ export function SystemModule({
               <p className="sm:col-span-2 text-xs text-muted-foreground">
                 Shown on Quotations, Proforma Invoices, and GST Tax Invoices.
               </p>
-            <label className="text-xs font-medium">
-              Account Holder Name
-              <input
-                name="bankAccountName"
-                placeholder="e.g. PRIME FRESH OIL MILLS"
-                defaultValue={b.bankAccountName ?? ""}
-                className={`${adminInput} mt-1`}
-              />
-            </label>
-            <label className="text-xs font-medium">
-              Bank Name
-              <input
-                name="bankName"
-                placeholder="e.g. HDFC Bank / State Bank of India"
-                defaultValue={b.bankName ?? ""}
-                className={`${adminInput} mt-1`}
-              />
-            </label>
-            <label className="text-xs font-medium">
-              Account Number
-              <input
-                name="bankAccountNumber"
-                defaultValue={b.bankAccountNumber ?? ""}
-                className={`${adminInput} mt-1 font-mono`}
-              />
-            </label>
-            <label className="text-xs font-medium">
-              IFSC Code
-              <input
-                name="bankIfsc"
-                defaultValue={b.bankIfsc ?? ""}
-                className={`${adminInput} mt-1 font-mono uppercase`}
-              />
-            </label>
-            <label className="text-xs font-medium">
-              Branch
-              <input
-                name="bankBranch"
-                defaultValue={b.bankBranch ?? ""}
-                className={`${adminInput} mt-1`}
-              />
-            </label>
-            <label className="text-xs font-medium">
-              UPI ID (optional)
-              <input
-                name="upiId"
-                placeholder="e.g. primefresh@upi"
-                defaultValue={b.upiId ?? ""}
-                className={`${adminInput} mt-1`}
-              />
-            </label>
+              <label className="text-xs font-medium">
+                Account Holder Name
+                <input
+                  name="bankAccountName"
+                  placeholder="e.g. PRIME FRESH OIL MILLS"
+                  defaultValue={b.bankAccountName ?? ""}
+                  className={`${adminInput} mt-1`}
+                />
+              </label>
+              <label className="text-xs font-medium">
+                Bank Name
+                <input
+                  name="bankName"
+                  placeholder="e.g. HDFC Bank / State Bank of India"
+                  defaultValue={b.bankName ?? ""}
+                  className={`${adminInput} mt-1`}
+                />
+              </label>
+              <label className="text-xs font-medium">
+                Account Number
+                <input
+                  name="bankAccountNumber"
+                  defaultValue={b.bankAccountNumber ?? ""}
+                  className={`${adminInput} mt-1 font-mono`}
+                />
+              </label>
+              <label className="text-xs font-medium">
+                IFSC Code
+                <input
+                  name="bankIfsc"
+                  defaultValue={b.bankIfsc ?? ""}
+                  className={`${adminInput} mt-1 font-mono uppercase`}
+                />
+              </label>
+              <label className="text-xs font-medium">
+                Branch
+                <input
+                  name="bankBranch"
+                  defaultValue={b.bankBranch ?? ""}
+                  className={`${adminInput} mt-1`}
+                />
+              </label>
+              <label className="text-xs font-medium">
+                UPI ID (optional)
+                <input
+                  name="upiId"
+                  placeholder="e.g. primefresh@upi"
+                  defaultValue={b.upiId ?? ""}
+                  className={`${adminInput} mt-1`}
+                />
+              </label>
             </div>
           </AdminExpandable>
 
@@ -722,15 +810,29 @@ export function SystemModule({
               <div className="grid gap-3 sm:grid-cols-3">
                 <label className="text-xs font-medium">
                   Quotation Prefix
-                  <input name="quotationPrefix" defaultValue={b.quotationPrefix} className={`${adminInput} mt-1`} />
+                  <input
+                    name="quotationPrefix"
+                    defaultValue={b.quotationPrefix}
+                    className={`${adminInput} mt-1`}
+                  />
                 </label>
                 <label className="text-xs font-medium">
                   Order Prefix
-                  <input name="orderPrefix" defaultValue={b.orderPrefix} className={`${adminInput} mt-1`} />
+                  <input
+                    name="orderPrefix"
+                    defaultValue={b.orderPrefix}
+                    className={`${adminInput} mt-1`}
+                  />
                 </label>
                 <label className="text-xs font-medium">
                   Default GST Rate (%)
-                  <input name="defaultGstRatePercent" type="number" step="0.01" defaultValue={b.defaultGstRatePercent} className={`${adminInput} mt-1`} />
+                  <input
+                    name="defaultGstRatePercent"
+                    type="number"
+                    step="0.01"
+                    defaultValue={b.defaultGstRatePercent}
+                    className={`${adminInput} mt-1`}
+                  />
                 </label>
               </div>
 
@@ -765,18 +867,38 @@ export function SystemModule({
                 <div className="rounded-xl border border-border p-3.5 space-y-2.5">
                   <div className="flex flex-wrap items-center justify-between gap-1.5">
                     <strong className="text-sm">Business Email (Primary Channel)</strong>
-                    <span className={settingsData.envStatus.emailCredentialsPresent ? "text-emerald-400 font-semibold" : "text-amber-400 font-semibold"}>
+                    <span
+                      className={
+                        settingsData.envStatus.emailCredentialsPresent
+                          ? "text-emerald-400 font-semibold"
+                          : "text-amber-400 font-semibold"
+                      }
+                    >
                       {settingsData.envStatus.emailCredentialsPresent ? "Active" : "Not Set"}
                     </span>
                   </div>
                   <p className="text-muted-foreground">
-                    All customer updates (order confirmations, quotations, payment receipts, delivery updates &amp; buyer login OTPs) are delivered via Email.
+                    All customer updates (order confirmations, quotations, payment receipts,
+                    delivery updates &amp; buyer login OTPs) are delivered via Email.
                   </p>
                   <label className="inline-flex items-center gap-2">
-                    <input type="checkbox" name="emailEnabled" defaultChecked={i.email.enabled} /> Enable when credentials present
+                    <input type="checkbox" name="emailEnabled" defaultChecked={i.email.enabled} />{" "}
+                    Enable when credentials present
                   </label>
-                  <input type="email" name="notifyAdminEmail" defaultValue={i.email.notifyAdminEmail} placeholder="Admin alert email" className={adminInput} />
-                  <input type="email" name="emailFrom" defaultValue={i.email.fromAddress} placeholder="Sender address" className={adminInput} />
+                  <input
+                    type="email"
+                    name="notifyAdminEmail"
+                    defaultValue={i.email.notifyAdminEmail}
+                    placeholder="Admin alert email"
+                    className={adminInput}
+                  />
+                  <input
+                    type="email"
+                    name="emailFrom"
+                    defaultValue={i.email.fromAddress}
+                    placeholder="Sender address"
+                    className={adminInput}
+                  />
                 </div>
 
                 <div className="rounded-xl border border-border p-3.5 space-y-2.5">
@@ -785,28 +907,61 @@ export function SystemModule({
                     <span className="text-muted-foreground font-semibold">Optional Chat Only</span>
                   </div>
                   <p className="text-muted-foreground">
-                    Optional direct chat shortcut on storefront contact links. Mandatory customer notifications and OTPs never depend on SMS or WhatsApp.
+                    Optional direct chat shortcut on storefront contact links. Mandatory customer
+                    notifications and OTPs never depend on SMS or WhatsApp.
                   </p>
                   <label className="inline-flex items-center gap-2">
-                    <input type="checkbox" name="whatsappEnabled" defaultChecked={i.whatsapp.enabled} /> Show optional WhatsApp contact shortcut
+                    <input
+                      type="checkbox"
+                      name="whatsappEnabled"
+                      defaultChecked={i.whatsapp.enabled}
+                    />{" "}
+                    Show optional WhatsApp contact shortcut
                   </label>
                 </div>
 
                 <div className="rounded-xl border border-border p-3.5 space-y-2.5">
                   <strong className="text-sm">Maps &amp; Location</strong>
                   <p className="text-muted-foreground">{i.maps.statusNote}</p>
-                  <input type="url" name="mapsSearchUrl" defaultValue={i.maps.searchUrl} placeholder="Google Maps search link" className={adminInput} />
-                  <input type="url" name="mapsEmbedUrl" defaultValue={i.maps.embedUrl} placeholder="Google Maps embed URL (optional)" className={adminInput} />
+                  <input
+                    type="url"
+                    name="mapsSearchUrl"
+                    defaultValue={i.maps.searchUrl}
+                    placeholder="Google Maps search link"
+                    className={adminInput}
+                  />
+                  <input
+                    type="url"
+                    name="mapsEmbedUrl"
+                    defaultValue={i.maps.embedUrl}
+                    placeholder="Google Maps embed URL (optional)"
+                    className={adminInput}
+                  />
                 </div>
 
                 <div className="rounded-xl border border-border p-3.5 space-y-2.5">
                   <strong className="text-sm">Website Analytics</strong>
                   <p className="text-muted-foreground">{i.analytics.statusNote}</p>
                   <label className="inline-flex items-center gap-2">
-                    <input type="checkbox" name="analyticsEnabled" defaultChecked={i.analytics.enabled} /> Enable analytics
+                    <input
+                      type="checkbox"
+                      name="analyticsEnabled"
+                      defaultChecked={i.analytics.enabled}
+                    />{" "}
+                    Enable analytics
                   </label>
-                  <input name="analyticsProvider" defaultValue={i.analytics.provider} placeholder="Provider (e.g. Plausible / GA4)" className={adminInput} />
-                  <input name="analyticsId" defaultValue={i.analytics.measurementId} placeholder="Measurement ID" className={adminInput} />
+                  <input
+                    name="analyticsProvider"
+                    defaultValue={i.analytics.provider}
+                    placeholder="Provider (e.g. Plausible / GA4)"
+                    className={adminInput}
+                  />
+                  <input
+                    name="analyticsId"
+                    defaultValue={i.analytics.measurementId}
+                    placeholder="Measurement ID"
+                    className={adminInput}
+                  />
                 </div>
               </div>
             </div>
@@ -856,7 +1011,9 @@ export function SystemModule({
 
   return (
     <div className="space-y-3">
-      {notice && <AdminAlert type={notice.type} message={notice.text} onDismiss={() => setNotice(null)} />}
+      {notice && (
+        <AdminAlert type={notice.type} message={notice.text} onDismiss={() => setNotice(null)} />
+      )}
 
       <div className="flex flex-wrap items-center justify-between gap-2">
         <AdminSegmentedTabs
@@ -935,7 +1092,9 @@ export function SystemModule({
                       }
                     }}
                     className={`flex w-full items-center justify-between gap-3 px-4 py-3.5 text-left transition ${
-                      canJump ? "hover:bg-white/[0.03] active:bg-white/[0.05] cursor-pointer" : "cursor-default"
+                      canJump
+                        ? "hover:bg-white/[0.03] active:bg-white/[0.05] cursor-pointer"
+                        : "cursor-default"
                     } ${isUnread ? "bg-primary/[0.05]" : ""}`}
                   >
                     <div className="min-w-0 flex-1 space-y-0.5">
@@ -992,11 +1151,7 @@ export function SystemModule({
                               : "border-amber-500/30 bg-amber-500/15 text-amber-300"
                         }`}
                       >
-                        {n.status === "sent"
-                          ? "Sent"
-                          : n.status === "failed"
-                            ? "Failed"
-                            : "Queued"}
+                        {n.status === "sent" ? "Sent" : n.status === "failed" ? "Failed" : "Queued"}
                       </span>
                     </div>
                     <div className="flex items-center justify-between gap-2 text-xs text-muted-foreground">
@@ -1088,7 +1243,9 @@ export function SystemModule({
         <div className="rounded-2xl border border-border bg-card p-4 sm:p-5">
           <div className="divide-y divide-border/70 max-h-[520px] overflow-y-auto text-[13px]">
             {loginHistory.length === 0 ? (
-              <p className="py-6 text-center text-muted-foreground">No sign-in attempts logged yet.</p>
+              <p className="py-6 text-center text-muted-foreground">
+                No sign-in attempts logged yet.
+              </p>
             ) : (
               loginHistory.map((h) => (
                 <div key={h.id} className="flex flex-wrap items-start justify-between gap-2 py-3">

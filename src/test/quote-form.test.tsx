@@ -165,12 +165,8 @@ describe("Ordering in Bulk? — Public Bulk Quote form", () => {
     expect((screen.getByLabelText("Contact person") as HTMLInputElement).value).toBe(
       "Rajesh Sharma",
     );
-    expect((screen.getByLabelText("Email") as HTMLInputElement).value).toBe(
-      "rajesh@jaipuragro.in",
-    );
-    expect((screen.getByLabelText("Mobile number") as HTMLInputElement).value).toBe(
-      "9876543210",
-    );
+    expect((screen.getByLabelText("Email") as HTMLInputElement).value).toBe("rajesh@jaipuragro.in");
+    expect((screen.getByLabelText("Mobile number") as HTMLInputElement).value).toBe("9876543210");
     expect((screen.getByLabelText("Delivery location") as HTMLInputElement).value).toBe(
       "Sitapura, Jaipur, Rajasthan",
     );

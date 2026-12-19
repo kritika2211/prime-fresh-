@@ -18,7 +18,9 @@ function normalizeNotificationPhone(phone: string | undefined | null): string {
 }
 
 export function normalizeNotificationEmail(email: string | undefined | null): string {
-  return String(email ?? "").trim().toLowerCase();
+  return String(email ?? "")
+    .trim()
+    .toLowerCase();
 }
 
 export function maskEmailAddress(email: string | undefined | null): string {
@@ -126,9 +128,7 @@ export function getNotificationProviderStatus(): NotificationProviderStatus {
     .trim()
     .replace(/^["'`]+|["'`]+$/g, "")
     .trim();
-  const emailConfigured = Boolean(
-    emailFrom && (resendKey || (smtpWebhookUrl && smtpApiKey)),
-  );
+  const emailConfigured = Boolean(emailFrom && (resendKey || (smtpWebhookUrl && smtpApiKey)));
   const emailMissing: string[] = [];
   if (!emailFrom) emailMissing.push("EMAIL_FROM");
   if (!resendKey && !smtpWebhookUrl) emailMissing.push("RESEND_API_KEY or SMTP_WEBHOOK_URL");
@@ -209,7 +209,8 @@ export async function readSbWorkflowFallback(): Promise<FallbackWorkflowBlob> {
   return {
     revisions: raw.revisions && typeof raw.revisions === "object" ? raw.revisions : {},
     messages: raw.messages && typeof raw.messages === "object" ? raw.messages : {},
-    notifications: raw.notifications && typeof raw.notifications === "object" ? raw.notifications : {},
+    notifications:
+      raw.notifications && typeof raw.notifications === "object" ? raw.notifications : {},
     orderMeta: raw.orderMeta && typeof raw.orderMeta === "object" ? raw.orderMeta : {},
   };
 }
@@ -878,13 +879,13 @@ export async function listCustomerInAppNotifications(scope: {
         const matchesCustomer = Boolean(customerId && item.customerId === customerId);
         const matchesEmail = Boolean(
           emailNormalized &&
-            (item.emailNormalized === emailNormalized ||
-              normalizeNotificationEmail(item.recipient) === emailNormalized),
+          (item.emailNormalized === emailNormalized ||
+            normalizeNotificationEmail(item.recipient) === emailNormalized),
         );
         const matchesPhone = Boolean(
           phoneNormalized &&
-            (item.phoneNormalized === phoneNormalized ||
-              normalizeNotificationPhone(item.recipient) === phoneNormalized),
+          (item.phoneNormalized === phoneNormalized ||
+            normalizeNotificationPhone(item.recipient) === phoneNormalized),
         );
         if (!matchesCustomer && !matchesEmail && !matchesPhone) continue;
         seen.add(item.id);
@@ -1012,13 +1013,13 @@ export async function markCustomerInAppNotificationsRead(scope: {
           const matchesCustomer = Boolean(customerId && item.customerId === customerId);
           const matchesEmail = Boolean(
             emailNormalized &&
-              (item.emailNormalized === emailNormalized ||
-                normalizeNotificationEmail(item.recipient) === emailNormalized),
+            (item.emailNormalized === emailNormalized ||
+              normalizeNotificationEmail(item.recipient) === emailNormalized),
           );
           const matchesPhone = Boolean(
             phoneNormalized &&
-              (item.phoneNormalized === phoneNormalized ||
-                normalizeNotificationPhone(item.recipient) === phoneNormalized),
+            (item.phoneNormalized === phoneNormalized ||
+              normalizeNotificationPhone(item.recipient) === phoneNormalized),
           );
           if (!matchesCustomer && !matchesEmail && !matchesPhone) continue;
           item.isRead = true;

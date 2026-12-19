@@ -8,8 +8,7 @@ export const FIXED_GST_RATE_BPS = 500; // 5% fixed GST
 export const FIXED_GST_PERCENT = 5;
 
 export const EDIBLE_OIL_MOQ_LITRES = 100;
-export const EDIBLE_OIL_MOQ_MESSAGE =
-  "Minimum order quantity for edible oils is 100 litres.";
+export const EDIBLE_OIL_MOQ_MESSAGE = "Minimum order quantity for edible oils is 100 litres.";
 
 export const PACKAGING_TBC_MESSAGE = "To be confirmed";
 export const TRANSPORT_TBC_MESSAGE = "To be confirmed";
@@ -53,19 +52,10 @@ export const INDIAN_STATES = [
   "West Bengal",
 ] as const;
 
-export const PRODUCT_AVAILABILITY_STATUSES = [
-  "available",
-  "limited",
-  "out_of_stock",
-] as const;
+export const PRODUCT_AVAILABILITY_STATUSES = ["available", "limited", "out_of_stock"] as const;
 export type ProductAvailabilityStatus = (typeof PRODUCT_AVAILABILITY_STATUSES)[number];
 
-export const ZONE_PRICING_MODES = [
-  "flat",
-  "per_unit",
-  "per_pack",
-  "base_plus_per_unit",
-] as const;
+export const ZONE_PRICING_MODES = ["flat", "per_unit", "per_pack", "base_plus_per_unit"] as const;
 export type ZonePricingMode = (typeof ZONE_PRICING_MODES)[number];
 
 export const OTHER_CHARGE_MODES = ["flat", "per_unit", "per_pack"] as const;
@@ -406,7 +396,9 @@ export function getProductPricingRule(
   };
 }
 
-export function formatRateUnitBadge(rule: Pick<ProductPricingRule, "rateUnit" | "rateUnitConfirmed">): string {
+export function formatRateUnitBadge(
+  rule: Pick<ProductPricingRule, "rateUnit" | "rateUnitConfirmed">,
+): string {
   if (rule.rateUnitConfirmed) {
     return rule.rateUnit === "litres" ? "per litre" : "per kg";
   }
@@ -543,14 +535,25 @@ export function calculateOrderEstimate(params: {
   let anyRestricted = false;
 
   const calculatedLines: LinePricingBreakdown[] = lines.map((line, index) => {
-    const rule = getProductPricingRule(config, line.productId, line.productName, line.categoryFamily);
+    const rule = getProductPricingRule(
+      config,
+      line.productId,
+      line.productName,
+      line.categoryFamily,
+    );
     const packCount =
       line.packagingMode !== "bulk" && line.packCount && line.packCount > 0 ? line.packCount : 0;
     const packSize = line.packSize && line.packSize > 0 ? line.packSize : null;
     const totalQuantity =
-      packCount > 0 && packSize ? Math.round(packCount * packSize * 1000) / 1000 : line.totalQuantity;
+      packCount > 0 && packSize
+        ? Math.round(packCount * packSize * 1000) / 1000
+        : line.totalQuantity;
 
-    const comparableQuantity = toComparableUnitQuantity(totalQuantity, line.baseUnit, rule.rateUnit);
+    const comparableQuantity = toComparableUnitQuantity(
+      totalQuantity,
+      line.baseUnit,
+      rule.rateUnit,
+    );
     // If rate unit is still pending confirmation, allow multiplying by base numeric quantity when units match family default
     const effectiveQty = comparableQuantity ?? (!rule.rateUnitConfirmed ? totalQuantity : null);
 
@@ -649,9 +652,9 @@ export function calculateOrderEstimate(params: {
     const stockMatch = findMatchingStock(stock, line.productName, rule.rateUnit);
     const stockShortfall = Boolean(
       stockMatch &&
-        stockMatch.comparable !== null &&
-        comparableQuantity !== null &&
-        comparableQuantity > stockMatch.comparable,
+      stockMatch.comparable !== null &&
+      comparableQuantity !== null &&
+      comparableQuantity > stockMatch.comparable,
     );
     if (stockShortfall) {
       anyStockShortfall = true;
@@ -768,8 +771,7 @@ export function calculateOrderEstimate(params: {
       : confirmedPackagingLineCount > 0
         ? "partial"
         : "to_be_confirmed";
-  const confirmedPackagingPaise =
-    packagingStatus === "to_be_confirmed" ? null : totalPackagingAcc;
+  const confirmedPackagingPaise = packagingStatus === "to_be_confirmed" ? null : totalPackagingAcc;
 
   const totalOilAndGoodsPaise = !hasUnpricedItems && lines.length > 0 ? totalGoodsAcc : null;
   const totalGstPaise = !hasUnpricedItems && lines.length > 0 ? totalGstAcc : null;
@@ -921,7 +923,8 @@ function evaluateDeliveryTimeline(params: {
       canPromiseWindow: false,
       estimatedDays: null,
       label: "Delivery timeline to be confirmed",
-      detail: "Location is outside standard delivery zones — our logistics desk will confirm transit time.",
+      detail:
+        "Location is outside standard delivery zones — our logistics desk will confirm transit time.",
       zoneName: null,
       isRestricted: false,
       isUnserviceable: false,
@@ -964,9 +967,16 @@ export function computeReservedQuantityForUnit(
   const targetName = productName.trim().toLowerCase();
   const targetUnitRaw = inventoryUnit.trim().toLowerCase();
   const targetNorm: "litres" | "kg" | null =
-    targetUnitRaw === "litres" || targetUnitRaw === "litre" || targetUnitRaw === "l" || targetUnitRaw === "lt" || targetUnitRaw === "ltr"
+    targetUnitRaw === "litres" ||
+    targetUnitRaw === "litre" ||
+    targetUnitRaw === "l" ||
+    targetUnitRaw === "lt" ||
+    targetUnitRaw === "ltr"
       ? "litres"
-      : targetUnitRaw === "kg" || targetUnitRaw === "kgs" || targetUnitRaw === "kilogram" || targetUnitRaw === "kilograms"
+      : targetUnitRaw === "kg" ||
+          targetUnitRaw === "kgs" ||
+          targetUnitRaw === "kilogram" ||
+          targetUnitRaw === "kilograms"
         ? "kg"
         : null;
 

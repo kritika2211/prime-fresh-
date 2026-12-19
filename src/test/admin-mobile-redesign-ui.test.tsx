@@ -2,7 +2,10 @@ import { fireEvent, render, screen, waitFor, within } from "@testing-library/rea
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { ALL_PERMISSIONS } from "@backend/middlewares/rbac";
 import type { OrderStatus, StaffPrincipal } from "@backend/models/types";
-import { getValidNextOrderStatuses, humanizeActionLabel } from "@frontend/components/admin/admin-ui";
+import {
+  getValidNextOrderStatuses,
+  humanizeActionLabel,
+} from "@frontend/components/admin/admin-ui";
 
 const {
   getAdminAuthStateMock,
@@ -61,7 +64,10 @@ vi.mock("@backend/routes/admin.routes", () => ({
   fetchAdminQuotations: fetchAdminQuotationsMock,
   createAdminQuotationFn: vi.fn(async () => ({ ok: true, data: {} })),
   updateQuotationStatusFn: vi.fn(async () => ({ ok: true, data: true })),
-  downloadQuotationPdfFn: vi.fn(async () => ({ ok: true, data: { base64: "", fileName: "q.pdf" } })),
+  downloadQuotationPdfFn: vi.fn(async () => ({
+    ok: true,
+    data: { base64: "", fileName: "q.pdf" },
+  })),
   fetchAdminOrders: fetchAdminOrdersMock,
   convertQuotationToOrderFn: vi.fn(async () => ({ ok: true, data: {} })),
   createManualOrderFn: vi.fn(async () => ({ ok: true, data: {} })),
@@ -83,10 +89,16 @@ vi.mock("@backend/routes/admin.routes", () => ({
   recordStockMovementFn: recordStockMovementMock,
   fetchAdminDispatches: vi.fn(async () => ({ ok: true, data: [] })),
   saveAdminDispatchFn: vi.fn(async () => ({ ok: true, data: { stockDeductedCount: 0 } })),
-  fetchAdminCms: vi.fn(async () => ({ ok: true, data: { homepage: {}, pages: [], media: [], testimonials: [], faqs: [] } })),
+  fetchAdminCms: vi.fn(async () => ({
+    ok: true,
+    data: { homepage: {}, pages: [], media: [], testimonials: [], faqs: [] },
+  })),
   saveAdminHomepageFn: vi.fn(async () => ({ ok: true, data: true })),
   saveAdminWebsitePageFn: vi.fn(async () => ({ ok: true, data: true })),
-  uploadMediaFileFn: vi.fn(async () => ({ ok: true, data: { url: "/x.jpg", originalName: "x.jpg" } })),
+  uploadMediaFileFn: vi.fn(async () => ({
+    ok: true,
+    data: { url: "/x.jpg", originalName: "x.jpg" },
+  })),
   deleteMediaAssetFn: vi.fn(async () => ({ ok: true, data: true })),
   saveTestimonialFn: vi.fn(async () => ({ ok: true, data: true })),
   deleteTestimonialFn: vi.fn(async () => ({ ok: true, data: true })),
@@ -94,10 +106,19 @@ vi.mock("@backend/routes/admin.routes", () => ({
   deleteFaqFn: vi.fn(async () => ({ ok: true, data: true })),
   fetchAdminDocuments: vi.fn(async () => ({ ok: true, data: [] })),
   uploadDocumentFn: vi.fn(async () => ({ ok: true, data: { fileName: "doc.pdf" } })),
-  downloadDocumentFn: vi.fn(async () => ({ ok: true, data: { base64: "", fileName: "d.pdf", mimeType: "application/pdf" } })),
+  downloadDocumentFn: vi.fn(async () => ({
+    ok: true,
+    data: { base64: "", fileName: "d.pdf", mimeType: "application/pdf" },
+  })),
   deleteDocumentFn: vi.fn(async () => ({ ok: true, data: true })),
-  fetchAdminReports: vi.fn(async () => ({ ok: true, data: { conversionSummary: { rate: 50 }, salesByCustomer: [] } })),
-  fetchAdminStaff: vi.fn(async () => ({ ok: true, data: { roles: [], profiles: [], permissions: [], rolePerms: [] } })),
+  fetchAdminReports: vi.fn(async () => ({
+    ok: true,
+    data: { conversionSummary: { rate: 50 }, salesByCustomer: [] },
+  })),
+  fetchAdminStaff: vi.fn(async () => ({
+    ok: true,
+    data: { roles: [], profiles: [], permissions: [], rolePerms: [] },
+  })),
   createStaffMemberFn: vi.fn(async () => ({ ok: true, data: {} })),
   updateStaffMemberFn: vi.fn(async () => ({ ok: true, data: {} })),
   resetStaffPasswordFn: vi.fn(async () => ({ ok: true, data: true })),
@@ -110,26 +131,44 @@ vi.mock("@backend/routes/admin.routes", () => ({
 }));
 
 vi.mock("@backend/routes/factory-money.routes", () => ({
-  downloadProformaInvoicePdfFn: vi.fn(async () => ({ ok: true, data: { base64: "", fileName: "pi.pdf" } })),
-  downloadOrderConfirmationPdfFn: vi.fn(async () => ({ ok: true, data: { base64: "", fileName: "oc.pdf" } })),
-  downloadDeliveryChallanPdfFn: vi.fn(async () => ({ ok: true, data: { base64: "", fileName: "dc.pdf" } })),
+  downloadProformaInvoicePdfFn: vi.fn(async () => ({
+    ok: true,
+    data: { base64: "", fileName: "pi.pdf" },
+  })),
+  downloadOrderConfirmationPdfFn: vi.fn(async () => ({
+    ok: true,
+    data: { base64: "", fileName: "oc.pdf" },
+  })),
+  downloadDeliveryChallanPdfFn: vi.fn(async () => ({
+    ok: true,
+    data: { base64: "", fileName: "dc.pdf" },
+  })),
   fetchSuppliersFn: vi.fn(async () => ({ ok: true, data: { schemaPending: false, rows: [] } })),
   saveSupplierFn: vi.fn(async () => ({ ok: true, data: {} })),
   deleteSupplierFn: vi.fn(async () => ({ ok: true, data: { archived: false } })),
   fetchPurchasesFn: vi.fn(async () => ({ ok: true, data: { schemaPending: false, rows: [] } })),
   createPurchaseFn: vi.fn(async () => ({ ok: true, data: {} })),
   deletePurchaseFn: vi.fn(async () => ({ ok: true, data: true })),
-  fetchProductionBatchesFn: vi.fn(async () => ({ ok: true, data: { schemaPending: false, rows: [] } })),
+  fetchProductionBatchesFn: vi.fn(async () => ({
+    ok: true,
+    data: { schemaPending: false, rows: [] },
+  })),
   createProductionBatchFn: vi.fn(async () => ({ ok: true, data: {} })),
   deleteProductionBatchFn: vi.fn(async () => ({ ok: true, data: true })),
-  fetchPaymentTransactionsFn: vi.fn(async () => ({ ok: true, data: { schemaPending: false, rows: [] } })),
+  fetchPaymentTransactionsFn: vi.fn(async () => ({
+    ok: true,
+    data: { schemaPending: false, rows: [] },
+  })),
   recordPaymentTransactionFn: vi.fn(async () => ({ ok: true, data: {} })),
   fetchExpensesFn: vi.fn(async () => ({ ok: true, data: { schemaPending: false, rows: [] } })),
   createExpenseFn: vi.fn(async () => ({ ok: true, data: {} })),
   deleteExpenseFn: vi.fn(async () => ({ ok: true, data: true })),
   fetchInvoicesFn: vi.fn(async () => ({ ok: true, data: { schemaPending: false, rows: [] } })),
   createInvoiceFromOrderFn: vi.fn(async () => ({ ok: true, data: {} })),
-  downloadInvoicePdfFn: vi.fn(async () => ({ ok: true, data: { base64: "", fileName: "inv.pdf" } })),
+  downloadInvoicePdfFn: vi.fn(async () => ({
+    ok: true,
+    data: { base64: "", fileName: "inv.pdf" },
+  })),
 }));
 
 import { AdminPage } from "@frontend/pages/AdminPage";
@@ -246,7 +285,14 @@ const SAMPLE_ORDERS = [
     dispatches: [],
     messages: [],
     notifications: [],
-    history: [{ id: "h-1", action: "order_created", status: "Request Received", created_at: "2026-12-14T10:00:00Z" }],
+    history: [
+      {
+        id: "h-1",
+        action: "order_created",
+        status: "Request Received",
+        created_at: "2026-12-14T10:00:00Z",
+      },
+    ],
   },
 ];
 
@@ -429,15 +475,36 @@ describe("Prime Fresh Admin Panel — Mobile-First Redesign UI", () => {
           upiId: "primefresh@upi",
         },
         integrations: {
-          email: { enabled: false, provider: "SMTP", fromAddress: "", notifyAdminEmail: "", statusNote: "Not set" },
-          whatsapp: { enabled: false, phoneNumber: "919057292529", apiProvider: "None", statusNote: "Direct link" },
-          maps: { enabled: true, embedUrl: "", searchUrl: "https://maps.google.com", statusNote: "OK" },
+          email: {
+            enabled: false,
+            provider: "SMTP",
+            fromAddress: "",
+            notifyAdminEmail: "",
+            statusNote: "Not set",
+          },
+          whatsapp: {
+            enabled: false,
+            phoneNumber: "919057292529",
+            apiProvider: "None",
+            statusNote: "Direct link",
+          },
+          maps: {
+            enabled: true,
+            embedUrl: "",
+            searchUrl: "https://maps.google.com",
+            statusNote: "OK",
+          },
           analytics: { enabled: false, provider: "None", measurementId: "", statusNote: "Off" },
         },
         envStatus: {
           emailCredentialsPresent: false,
           whatsappCredentialsPresent: false,
-          supabaseStatus: { connected: false, projectHost: "", schemaReady: false, message: "Local SQLite" },
+          supabaseStatus: {
+            connected: false,
+            projectHost: "",
+            schemaReady: false,
+            message: "Local SQLite",
+          },
         },
       },
     });
@@ -503,7 +570,9 @@ describe("Prime Fresh Admin Panel — Mobile-First Redesign UI", () => {
     // Fixed 5-tab bottom navigation
     const mobileNav = screen.getByRole("navigation", { name: "Primary mobile navigation" });
     for (const label of ["Home", "Orders", "Enquiries", "Products", "More"]) {
-      expect(within(mobileNav).getByRole("button", { name: new RegExp(label, "i") })).toBeInTheDocument();
+      expect(
+        within(mobileNav).getByRole("button", { name: new RegExp(label, "i") }),
+      ).toBeInTheDocument();
     }
 
     // Unified Products tab includes Products, Stock, Rates & Delivery, Categories & Packs

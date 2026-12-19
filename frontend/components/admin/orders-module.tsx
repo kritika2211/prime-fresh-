@@ -171,11 +171,7 @@ function OrderProgressStepper({ status }: { status: OrderStatus }) {
           <div key={step.key} className="min-w-0">
             <div
               className={`h-1.5 rounded-full transition ${
-                completed
-                  ? "bg-emerald-400"
-                  : active
-                    ? "bg-primary"
-                    : "bg-white/[0.1]"
+                completed ? "bg-emerald-400" : active ? "bg-primary" : "bg-white/[0.1]"
               }`}
             />
             <p
@@ -296,9 +292,7 @@ export function OrdersModule({
     (o) => o.intake_decision !== "Ignored" && REVIEW_STATUSES.has(o.status),
   ).length;
   const progressCount = allRows.filter((o) => PROGRESS_STATUSES.has(o.status)).length;
-  const historyRows = allRows.filter(
-    (o) => o.status === "Delivered" || o.status === "Cancelled",
-  );
+  const historyRows = allRows.filter((o) => o.status === "Delivered" || o.status === "Cancelled");
   const deliveredCount = historyRows.filter((o) => o.status === "Delivered").length;
   const cancelledCount = historyRows.filter((o) => o.status === "Cancelled").length;
 
@@ -337,10 +331,7 @@ export function OrdersModule({
 
   const totalPages = Math.max(1, Math.ceil(rows.length / ORDERS_PAGE_SIZE));
   const safePage = Math.min(page, totalPages);
-  const pagedRows = rows.slice(
-    (safePage - 1) * ORDERS_PAGE_SIZE,
-    safePage * ORDERS_PAGE_SIZE,
-  );
+  const pagedRows = rows.slice((safePage - 1) * ORDERS_PAGE_SIZE, safePage * ORDERS_PAGE_SIZE);
 
   useEffect(() => {
     setPage(1);
@@ -503,7 +494,11 @@ export function OrdersModule({
     }
   }
 
-  async function handleStatusUpdate(order: OrderRow, nextStatus: OrderStatus, customerConfirmed?: boolean) {
+  async function handleStatusUpdate(
+    order: OrderRow,
+    nextStatus: OrderStatus,
+    customerConfirmed?: boolean,
+  ) {
     setBusy(true);
     const res = await updateAdminOrderFn({
       data: {
@@ -542,7 +537,9 @@ export function OrdersModule({
       } else {
         setNotice({
           type: "error",
-          text: result.message || `Could not ${decision === "Accepted" ? "accept" : "ignore"} ${order.order_number}.`,
+          text:
+            result.message ||
+            `Could not ${decision === "Accepted" ? "accept" : "ignore"} ${order.order_number}.`,
         });
       }
     } catch (err) {
@@ -609,7 +606,10 @@ export function OrdersModule({
   } | null = null;
   if (pricingDraft && pricingDraft.items.length > 0) {
     try {
-      const discountPaise = Math.max(0, Math.round((Number(pricingDraft.discountRupees) || 0) * 100));
+      const discountPaise = Math.max(
+        0,
+        Math.round((Number(pricingDraft.discountRupees) || 0) * 100),
+      );
       const freightPaise = Math.max(0, Math.round((Number(pricingDraft.freightRupees) || 0) * 100));
       const packagingPaise = Math.max(
         0,
@@ -648,7 +648,7 @@ export function OrdersModule({
   const pricingPreviewTotal = pricingPreview?.finalPayablePaise ?? null;
 
   const selectedOrder = selectedOrderId
-    ? allRows.find((o) => o.id === selectedOrderId) ?? null
+    ? (allRows.find((o) => o.id === selectedOrderId) ?? null)
     : null;
 
   // FOCUSED ORDER DETAIL SCREEN
@@ -668,14 +668,14 @@ export function OrdersModule({
     const validNextStatuses = getValidNextOrderStatuses(o.status, hasCustomerApproval);
     const hasOptionalQuoteCharges = Boolean(
       pricingDraft &&
-        (Number(pricingDraft.freightRupees) > 0 ||
-          Number(pricingDraft.packagingRupees) > 0 ||
-          Number(pricingDraft.otherChargesRupees) > 0 ||
-          Number(pricingDraft.discountRupees) > 0 ||
-          pricingDraft.paymentTerms ||
-          pricingDraft.validityDate ||
-          pricingDraft.expectedDeliveryDate ||
-          pricingDraft.notes),
+      (Number(pricingDraft.freightRupees) > 0 ||
+        Number(pricingDraft.packagingRupees) > 0 ||
+        Number(pricingDraft.otherChargesRupees) > 0 ||
+        Number(pricingDraft.discountRupees) > 0 ||
+        pricingDraft.paymentTerms ||
+        pricingDraft.validityDate ||
+        pricingDraft.expectedDeliveryDate ||
+        pricingDraft.notes),
     );
 
     const timelineEvents = [
@@ -698,11 +698,7 @@ export function OrdersModule({
     return (
       <div className="space-y-3">
         {notice && (
-          <AdminAlert
-            type={notice.type}
-            message={notice.text}
-            onDismiss={() => setNotice(null)}
-          />
+          <AdminAlert type={notice.type} message={notice.text} onDismiss={() => setNotice(null)} />
         )}
 
         {/* Top Detail Header */}
@@ -905,9 +901,7 @@ export function OrdersModule({
         {/* Card 2: Ordered Items & Mobile-First Price Quote Builder */}
         <div className="admin-card rounded-2xl p-4 sm:p-5 space-y-3">
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <h3 className="text-[15px] font-semibold text-foreground">
-              Items ({o.items.length})
-            </h3>
+            <h3 className="text-[15px] font-semibold text-foreground">Items ({o.items.length})</h3>
             {canManage && o.status !== "Delivered" && o.status !== "Cancelled" && (
               <button
                 type="button"
@@ -926,10 +920,7 @@ export function OrdersModule({
 
           <div className="divide-y divide-border/70 border-t border-border/70">
             {o.items.map((i) => (
-              <div
-                key={i.id}
-                className="flex items-start justify-between gap-3 py-3 text-[13px]"
-              >
+              <div key={i.id} className="flex items-start justify-between gap-3 py-3 text-[13px]">
                 <div className="min-w-0">
                   <p className="font-semibold text-foreground">{i.product_name}</p>
                   <p className="mt-0.5 text-muted-foreground">
@@ -975,10 +966,7 @@ export function OrdersModule({
 
               <div className="divide-y divide-border/70">
                 {pricingDraft.items.map((it, idx) => (
-                  <div
-                    key={it.id}
-                    className="py-3 first:pt-0 last:pb-0 space-y-2.5"
-                  >
+                  <div key={it.id} className="py-3 first:pt-0 last:pb-0 space-y-2.5">
                     <p className="text-sm font-semibold text-foreground">{it.productName}</p>
                     <div className="grid grid-cols-2 gap-2.5">
                       <label className="text-xs font-medium text-muted-foreground">
@@ -1443,7 +1431,10 @@ export function OrdersModule({
                       <span className="font-mono font-semibold text-primary">
                         v{rev.versionNumber}
                       </span>
-                      <span className="text-muted-foreground"> · {formatDateIN(rev.createdAt)}</span>
+                      <span className="text-muted-foreground">
+                        {" "}
+                        · {formatDateIN(rev.createdAt)}
+                      </span>
                       {rev.customerResponseNote && (
                         <span className="block text-amber-300 mt-0.5">
                           Buyer note: “{rev.customerResponseNote}”
@@ -1451,7 +1442,9 @@ export function OrdersModule({
                       )}
                     </div>
                     <div className="flex flex-wrap items-center gap-2">
-                      <span className="font-semibold tabular-nums">{formatINR(rev.totalPaise)}</span>
+                      <span className="font-semibold tabular-nums">
+                        {formatINR(rev.totalPaise)}
+                      </span>
                       <StatusBadge status={rev.status} />
                     </div>
                   </div>
@@ -1492,11 +1485,7 @@ export function OrdersModule({
                               : "bg-amber-500/15 text-amber-300"
                         }`}
                       >
-                        {n.status === "sent"
-                          ? "Sent"
-                          : n.status === "failed"
-                            ? "Failed"
-                            : "Queued"}
+                        {n.status === "sent" ? "Sent" : n.status === "failed" ? "Failed" : "Queued"}
                       </span>
                     </div>
                   ))}
@@ -1596,11 +1585,7 @@ export function OrdersModule({
   return (
     <div className="space-y-3">
       {notice && (
-        <AdminAlert
-          type={notice.type}
-          message={notice.text}
-          onDismiss={() => setNotice(null)}
-        />
+        <AdminAlert type={notice.type} message={notice.text} onDismiss={() => setNotice(null)} />
       )}
 
       {/* Compact Filter Pills + Search & New Order */}
@@ -1747,7 +1732,9 @@ export function OrdersModule({
                       value={line.productName}
                       onChange={(e) =>
                         setLines(
-                          lines.map((l, i) => (i === idx ? { ...l, productName: e.target.value } : l)),
+                          lines.map((l, i) =>
+                            i === idx ? { ...l, productName: e.target.value } : l,
+                          ),
                         )
                       }
                       className={`${adminInput} mt-1`}
@@ -2022,8 +2009,7 @@ export function OrdersModule({
                           onClick={() => void handleReviewOrder(o, "Ignored")}
                           className="inline-flex h-8 flex-1 sm:flex-none items-center justify-center rounded-lg border border-white/[0.12] bg-white/[0.045] px-3 text-xs font-medium text-foreground transition hover:bg-white/[0.08] disabled:opacity-50 cursor-pointer"
                         >
-                          {reviewingState?.orderId === o.id &&
-                          reviewingState.decision === "Ignored"
+                          {reviewingState?.orderId === o.id && reviewingState.decision === "Ignored"
                             ? "Ignoring…"
                             : "Ignore"}
                         </button>

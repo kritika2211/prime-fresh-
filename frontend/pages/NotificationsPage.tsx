@@ -1,9 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { ArrowLeft, Bell, CheckCheck } from "lucide-react";
-import {
-  fetchMyNotificationsFn,
-  markMyNotificationsReadFn,
-} from "@backend/routes/customer.routes";
+import { fetchMyNotificationsFn, markMyNotificationsReadFn } from "@backend/routes/customer.routes";
 import type { CustomerNotificationRecord } from "@backend/models/types";
 import {
   CompactNotificationList,
@@ -88,9 +85,7 @@ export function NotificationsPage() {
       void markMyNotificationsReadFn({ data: { notificationId: item.id } });
     }
     if (typeof window !== "undefined") {
-      const target = item.orderNumber
-        ? `/track?ref=${encodeURIComponent(item.orderNumber)}`
-        : "/";
+      const target = item.orderNumber ? `/track?ref=${encodeURIComponent(item.orderNumber)}` : "/";
       window.location.assign(target);
     }
   }

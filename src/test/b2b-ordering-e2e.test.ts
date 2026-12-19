@@ -16,9 +16,7 @@ import {
   updateAdminOrder,
   updateAdminOrderPricing,
 } from "@backend/services/b2b-store.server";
-import {
-  savePricingLogisticsConfig,
-} from "@backend/services/pricing-logistics.server";
+import { savePricingLogisticsConfig } from "@backend/services/pricing-logistics.server";
 import {
   confirmMyOrder,
   customerSignIn,
@@ -69,7 +67,16 @@ describe("B2B Bulk Ordering, Customer Privacy & Admin Pricing E2E", () => {
     const cake = site.products.find((p) => p.name === "Yellow Mustard Cake")!;
     const blackCake = site.products.find((p) => p.name === "Black Mustard Cake")!;
     expect(
-      oil && blackOil && groundnutOil && whiteSesameOil && seeds && blackSeeds && groundnutSeeds && whiteSesameSeeds && cake && blackCake,
+      oil &&
+        blackOil &&
+        groundnutOil &&
+        whiteSesameOil &&
+        seeds &&
+        blackSeeds &&
+        groundnutSeeds &&
+        whiteSesameSeeds &&
+        cake &&
+        blackCake,
     ).toBeTruthy();
 
     // Verify confirmed vendor base rates seeded with confirmed units (per litre / per kg), fixed 5% GST (500 bps), 100L MOQ for oils & null MOQ for seeds/cakes
@@ -442,31 +449,61 @@ describe("B2B Bulk Ordering, Customer Privacy & Admin Pricing E2E", () => {
       notes: "",
       createAccountPassword: "",
       websiteHoneypot: "",
-      items: [{
-        productId: oil.id, productName: oil.name, packaging: "10 tins × 15 litres",
-        packagingVariantId: packTin.id, packCount: 10, packSize: 15,
-        quantity: 150, unit: "litres" as const,
-      }],
+      items: [
+        {
+          productId: oil.id,
+          productName: oil.name,
+          packaging: "10 tins × 15 litres",
+          packagingVariantId: packTin.id,
+          packCount: 10,
+          packSize: 15,
+          quantity: 150,
+          unit: "litres" as const,
+        },
+      ],
     };
     const options = { explicitToken: relogin.token, setSessionCookie: false };
-    await expect(submitPublicBulkOrder({
-      ...packagingOrder,
-      items: [{ ...packagingOrder.items[0]!, productId: seeds.id, productName: seeds.name }],
-    }, options)).rejects.toThrow(/packaging.*unavailable/i);
-    await expect(submitPublicBulkOrder({
-      ...packagingOrder,
-      items: [{ ...packagingOrder.items[0]!, packSize: 20, quantity: 200 }],
-    }, options)).rejects.toThrow(/packaging size.*changed/i);
-    await expect(submitPublicBulkOrder({
-      ...packagingOrder,
-      items: [{ ...packagingOrder.items[0]!, quantity: 999 }],
-    }, options)).rejects.toThrow(/quantity.*does not match/i);
+    await expect(
+      submitPublicBulkOrder(
+        {
+          ...packagingOrder,
+          items: [{ ...packagingOrder.items[0]!, productId: seeds.id, productName: seeds.name }],
+        },
+        options,
+      ),
+    ).rejects.toThrow(/packaging.*unavailable/i);
+    await expect(
+      submitPublicBulkOrder(
+        {
+          ...packagingOrder,
+          items: [{ ...packagingOrder.items[0]!, packSize: 20, quantity: 200 }],
+        },
+        options,
+      ),
+    ).rejects.toThrow(/packaging size.*changed/i);
+    await expect(
+      submitPublicBulkOrder(
+        {
+          ...packagingOrder,
+          items: [{ ...packagingOrder.items[0]!, quantity: 999 }],
+        },
+        options,
+      ),
+    ).rejects.toThrow(/quantity.*does not match/i);
 
     await syncCustomerCart([{ lineKey: "kept", productName: oil.name }], relogin.token);
-    await withB2BDb((db) => db.run("CREATE TRIGGER test_order_item_failure BEFORE INSERT ON order_items BEGIN SELECT RAISE(ABORT, 'simulated order item failure'); END"));
+    await withB2BDb((db) =>
+      db.run(
+        "CREATE TRIGGER test_order_item_failure BEFORE INSERT ON order_items BEGIN SELECT RAISE(ABORT, 'simulated order item failure'); END",
+      ),
+    );
     try {
-      await expect(submitPublicBulkOrder(packagingOrder, options)).rejects.toThrow(/simulated order item failure/);
-      expect((await getCurrentCustomer(relogin.token))?.cartJson).toEqual([{ lineKey: "kept", productName: oil.name }]);
+      await expect(submitPublicBulkOrder(packagingOrder, options)).rejects.toThrow(
+        /simulated order item failure/,
+      );
+      expect((await getCurrentCustomer(relogin.token))?.cartJson).toEqual([
+        { lineKey: "kept", productName: oil.name },
+      ]);
     } finally {
       await withB2BDb((db) => db.run("DROP TRIGGER test_order_item_failure"));
     }

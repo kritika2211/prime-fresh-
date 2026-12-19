@@ -153,8 +153,7 @@ export function PricingLogisticsModule({
     const shortDescription = String(fd.get("shortDescription") ?? "").trim();
     const ratePaise = rupeesToPaiseOrNull(String(fd.get("baseRate") ?? ""));
     const rateUnit = (String(fd.get("rateUnit") ?? "litres") === "kg" ? "kg" : "litres") as
-      | "litres"
-      | "kg";
+      "litres" | "kg";
     const rateUnitConfirmed = fd.has("rateUnitConfirmed");
     const minQtyRaw = String(fd.get("minOrderQty") ?? "").trim();
     const minOrderQty = minQtyRaw && Number(minQtyRaw) > 0 ? Number(minQtyRaw) : null;
@@ -162,8 +161,7 @@ export function PricingLogisticsModule({
 
     const chosenCat = categories.find((c) => c.id === categoryId);
     const family = mapCategoryToFamily(chosenCat?.slug ?? "", chosenCat?.name ?? "");
-    const effectiveMinQty =
-      minOrderQty ?? (family === "Oils" ? EDIBLE_OIL_MOQ_LITRES : null);
+    const effectiveMinQty = minOrderQty ?? (family === "Oils" ? EDIBLE_OIL_MOQ_LITRES : null);
 
     setSaving(true);
     const prodRes = await saveAdminProductFn({
@@ -232,10 +230,7 @@ export function PricingLogisticsModule({
     }
   }
 
-  async function handleAddPackagingOption(
-    e: FormEvent<HTMLFormElement>,
-    product: ProductDetail,
-  ) {
+  async function handleAddPackagingOption(e: FormEvent<HTMLFormElement>, product: ProductDetail) {
     e.preventDefault();
     const form = e.currentTarget;
     const fd = new FormData(form);
@@ -394,11 +389,7 @@ export function PricingLogisticsModule({
   return (
     <div className="space-y-4 lg:space-y-6">
       {notice && (
-        <AdminAlert
-          type={notice.type}
-          message={notice.text}
-          onDismiss={() => setNotice(null)}
-        />
+        <AdminAlert type={notice.type} message={notice.text} onDismiss={() => setNotice(null)} />
       )}
 
       {/* Clean Top Controls */}
@@ -413,7 +404,13 @@ export function PricingLogisticsModule({
             { key: "transport", label: "Zones" },
             { key: "delivery", label: "GST & Delivery" },
             ...(config.pricingChangeLog.length > 0
-              ? [{ key: "history" as const, label: "History", count: config.pricingChangeLog.length }]
+              ? [
+                  {
+                    key: "history" as const,
+                    label: "History",
+                    count: config.pricingChangeLog.length,
+                  },
+                ]
               : []),
           ]}
         />
@@ -540,425 +537,429 @@ export function PricingLogisticsModule({
           )}
 
           <div className="divide-y divide-border overflow-hidden rounded-xl border border-border bg-card">
-          {products.map((product) => {
-            const family = mapCategoryToFamily(product.category_slug, product.category_name);
-            const rule = getProductPricingRule(config, product.id, product.name, family);
-            const isAddingPack = addingPackFor === product.id;
-            const isExpanded = expandedProductId === product.id;
+            {products.map((product) => {
+              const family = mapCategoryToFamily(product.category_slug, product.category_name);
+              const rule = getProductPricingRule(config, product.id, product.name, family);
+              const isAddingPack = addingPackFor === product.id;
+              const isExpanded = expandedProductId === product.id;
 
-            return (
-              <div
-                key={product.id}
-                className={product.is_active === 0 ? "opacity-70" : ""}
-              >
-                <button
-                  type="button"
-                  onClick={() => setExpandedProductId(isExpanded ? null : product.id)}
-                  className="flex w-full flex-wrap items-center justify-between gap-2.5 px-4 py-3.5 text-left hover:bg-white/[0.02] cursor-pointer"
-                >
-                  <div className="min-w-0">
-                    <div className="flex flex-wrap items-center gap-2">
-                      <h3 className="text-[15px] font-semibold text-foreground">{product.name}</h3>
-                      <span className="text-xs text-muted-foreground">
-                        ·{" "}
-                        {family === "Oils"
-                          ? "Edible Oils"
-                          : family === "Seeds"
-                            ? "Raw Seeds"
-                            : product.category_name}
-                      </span>
-                      {product.is_active === 0 && (
-                        <span className="rounded-full bg-muted px-2 py-0.5 text-[11px] text-muted-foreground">
-                          Hidden
+              return (
+                <div key={product.id} className={product.is_active === 0 ? "opacity-70" : ""}>
+                  <button
+                    type="button"
+                    onClick={() => setExpandedProductId(isExpanded ? null : product.id)}
+                    className="flex w-full flex-wrap items-center justify-between gap-2.5 px-4 py-3.5 text-left hover:bg-white/[0.02] cursor-pointer"
+                  >
+                    <div className="min-w-0">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <h3 className="text-[15px] font-semibold text-foreground">
+                          {product.name}
+                        </h3>
+                        <span className="text-xs text-muted-foreground">
+                          ·{" "}
+                          {family === "Oils"
+                            ? "Edible Oils"
+                            : family === "Seeds"
+                              ? "Raw Seeds"
+                              : product.category_name}
                         </span>
-                      )}
-                    </div>
-                  </div>
-
-                  <div className="flex w-full sm:w-auto flex-wrap items-center justify-between sm:justify-end gap-2 sm:gap-3">
-                    <span className="text-sm font-semibold tabular-nums text-primary">
-                      {rule.ratePerUnitPaise && rule.ratePerUnitPaise > 0
-                        ? `${formatINR(rule.ratePerUnitPaise)} / ${rule.rateUnit === "litres" ? "litre" : "kg"}`
-                        : "Rate not set"}
-                    </span>
-                    <div className="flex items-center gap-2">
-                      <span
-                        className={`rounded-full px-2.5 py-0.5 text-xs font-medium ${
-                          rule.availability === "out_of_stock"
-                            ? "bg-rose-500/15 text-rose-300"
-                            : rule.availability === "limited"
-                              ? "bg-amber-500/15 text-amber-300"
-                              : "bg-emerald-500/15 text-emerald-300"
-                        }`}
-                      >
-                        {rule.availability === "out_of_stock"
-                          ? "Out of Stock"
-                          : rule.availability === "limited"
-                            ? "Limited"
-                            : "Available"}
-                      </span>
-                      <span className="inline-flex items-center gap-1 rounded-lg border border-white/[0.1] bg-white/[0.04] px-2.5 py-1 text-xs font-medium text-foreground">
-                        {isExpanded ? (
-                          <>
-                            Close <ChevronUp className="h-3.5 w-3.5" />
-                          </>
-                        ) : (
-                          <>
-                            Edit <ChevronDown className="h-3.5 w-3.5" />
-                          </>
+                        {product.is_active === 0 && (
+                          <span className="rounded-full bg-muted px-2 py-0.5 text-[11px] text-muted-foreground">
+                            Hidden
+                          </span>
                         )}
-                      </span>
-                    </div>
-                  </div>
-                </button>
-
-                {isExpanded && (
-                <div className="border-t border-border/70 bg-background/40 px-3.5 py-3.5 lg:px-5 lg:py-4 space-y-3.5 lg:space-y-4">
-                {/* Essential Product Pricing Fields */}
-                <div className="grid grid-cols-2 gap-2.5 sm:gap-3.5 sm:grid-cols-2 lg:grid-cols-5">
-                  <label className="text-xs font-medium">
-                    Price (₹)
-                    <input
-                      type="number"
-                      min="0"
-                      step="0.01"
-                      disabled={!canManage}
-                      placeholder="Not set"
-                      value={paiseToRupeesStr(rule.ratePerUnitPaise)}
-                      onChange={(e) =>
-                        updateProductRule(product, (cur) => ({
-                          ...cur,
-                          ratePerUnitPaise: rupeesToPaiseOrNull(e.target.value),
-                        }))
-                      }
-                      className={`${adminInput} mt-1 tabular-nums`}
-                    />
-                  </label>
-
-                  <label className="text-xs font-medium">
-                    Unit
-                    <select
-                      disabled={!canManage}
-                      value={rule.rateUnit}
-                      onChange={(e) =>
-                        updateProductRule(product, (cur) => ({
-                          ...cur,
-                          rateUnit: e.target.value as "litres" | "kg",
-                        }))
-                      }
-                      className={`${adminInput} mt-1`}
-                    >
-                      <option value="litres">Per Litre</option>
-                      <option value="kg">Per Kg</option>
-                    </select>
-                  </label>
-
-                  <label className="text-xs font-medium">
-                    GST (%)
-                    <input
-                      type="number"
-                      min="0"
-                      max="100"
-                      step="0.5"
-                      disabled={!canManage}
-                      placeholder="To be confirmed"
-                      value={bpsToPercentStr(rule.gstRateBps)}
-                      onChange={(e) => {
-                        const raw = e.target.value.trim();
-                        const pct = Number(raw);
-                        updateProductRule(product, (cur) => ({
-                          ...cur,
-                          gstRateBps:
-                            raw && Number.isFinite(pct) && pct >= 0 ? Math.round(pct * 100) : null,
-                        }));
-                      }}
-                      className={`${adminInput} mt-1 tabular-nums`}
-                    />
-                  </label>
-
-                  <label className="text-xs font-medium">
-                    Min. Order ({rule.rateUnit})
-                    <input
-                      type="number"
-                      min="0"
-                      step="any"
-                      disabled={!canManage}
-                      placeholder={family === "Oils" ? "100" : "No min."}
-                      value={rule.minOrderQty ?? ""}
-                      onChange={(e) => {
-                        const v = e.target.value.trim();
-                        const n = Number(v);
-                        updateProductRule(product, (cur) => ({
-                          ...cur,
-                          minOrderQty: v && Number.isFinite(n) && n > 0 ? n : null,
-                        }));
-                      }}
-                      className={`${adminInput} mt-1 tabular-nums`}
-                    />
-                  </label>
-
-                  <label className="text-xs font-medium col-span-2 lg:col-span-1">
-                    Availability
-                    <select
-                      disabled={!canManage}
-                      value={rule.availability}
-                      onChange={(e) =>
-                        updateProductRule(product, (cur) => ({
-                          ...cur,
-                          availability: e.target.value as ProductAvailabilityStatus,
-                        }))
-                      }
-                      className={`${adminInput} mt-1`}
-                    >
-                      <option value="available">Available</option>
-                      <option value="limited">Limited Stock</option>
-                      <option value="out_of_stock">Out of Stock</option>
-                    </select>
-                  </label>
-                </div>
-
-                {/* Packaging Options & Per-Pack Charges */}
-                <div className="space-y-2.5 border-t border-border/70 pt-3">
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <p className="text-xs font-semibold text-foreground">
-                      Packaging Options ({product.packaging.length})
-                    </p>
-                    {canManage && (
-                      <button
-                        type="button"
-                        onClick={() => setAddingPackFor(isAddingPack ? null : product.id)}
-                        className={adminBtnSecondary}
-                      >
-                        <Plus className="h-3.5 w-3.5" />
-                        {isAddingPack ? "Cancel" : "Add Packaging"}
-                      </button>
-                    )}
-                  </div>
-
-                  {product.packaging.length === 0 ? (
-                    <p className="text-xs text-muted-foreground">
-                      No packaging options added yet.
-                    </p>
-                  ) : (
-                    <div className="divide-y divide-border/70 rounded-lg border border-border bg-card/60">
-                      {product.packaging.map((pk) => {
-                        const pkCharge = rule.packagingChargesPaise[pk.id];
-                        return (
-                          <div
-                            key={pk.id}
-                            className="flex flex-wrap items-center justify-between gap-2 sm:gap-3 px-3 py-2 sm:px-3.5 sm:py-2.5 text-xs"
-                          >
-                            <div className="min-w-0">
-                              <p className="font-medium text-foreground">
-                                {pk.name}
-                                {pk.is_active === 0 && (
-                                  <span className="ml-2 text-muted-foreground">(Disabled)</span>
-                                )}
-                              </p>
-                            </div>
-
-                            <div className="flex w-full sm:w-auto flex-wrap items-center justify-between sm:justify-end gap-2">
-                              <label className="flex items-center gap-1.5 text-muted-foreground">
-                                <span>Pack Price (₹):</span>
-                                <input
-                                  type="number"
-                                  min="0"
-                                  step="0.01"
-                                  disabled={!canManage}
-                                  placeholder="TBC"
-                                  value={paiseToRupeesStr(pkCharge)}
-                                  onChange={(e) =>
-                                    updateProductRule(product, (cur) => ({
-                                      ...cur,
-                                      packagingChargesPaise: {
-                                        ...cur.packagingChargesPaise,
-                                        [pk.id]: rupeesToPaiseOrNull(e.target.value),
-                                      },
-                                    }))
-                                  }
-                                  className="w-20 sm:w-24 rounded-md border border-input bg-card px-2 py-1 text-xs text-foreground tabular-nums outline-none focus:border-primary"
-                                />
-                              </label>
-
-                              {canManage && (
-                                <>
-                                  <button
-                                    type="button"
-                                    disabled={busyId === pk.id}
-                                    onClick={() => void handleTogglePackaging(product, pk)}
-                                    className={adminBtnCompact}
-                                  >
-                                    {pk.is_active === 0 ? "Enable" : "Disable"}
-                                  </button>
-                                  <button
-                                    type="button"
-                                    aria-label={`Remove ${pk.name}`}
-                                    disabled={busyId === pk.id}
-                                    onClick={() => void handleRemovePackaging(product, pk)}
-                                    className={`${adminBtnDanger} !min-h-10 px-2.5`}
-                                  >
-                                    <Trash2 className="h-3.5 w-3.5" />
-                                  </button>
-                                </>
-                              )}
-                            </div>
-                          </div>
-                        );
-                      })}
-                    </div>
-                  )}
-
-                  {isAddingPack && canManage && (
-                    <form
-                      onSubmit={(e) => void handleAddPackagingOption(e, product)}
-                      className="grid grid-cols-2 gap-2.5 sm:gap-3 rounded-lg border border-primary/30 bg-primary/[0.04] p-3 sm:p-3.5 sm:grid-cols-5"
-                    >
-                      <label className="text-xs font-medium col-span-2 sm:col-span-1">
-                        Packaging Name *
-                        <input
-                          name="name"
-                          required
-                          placeholder="e.g. 15 Litre Tin"
-                          className={`${adminInput} mt-1`}
-                        />
-                      </label>
-                      <label className="text-xs font-medium">
-                        Capacity *
-                        <input
-                          name="packSize"
-                          required
-                          placeholder="e.g. 15"
-                          className={`${adminInput} mt-1`}
-                        />
-                      </label>
-                      <label className="text-xs font-medium">
-                        Unit *
-                        <select
-                          name="unit"
-                          defaultValue={family === "Oils" ? "litres" : "kg"}
-                          className={`${adminInput} mt-1`}
-                        >
-                          <option value="litres">litres</option>
-                          <option value="kg">kg</option>
-                        </select>
-                      </label>
-                      <label className="text-xs font-medium">
-                        Material
-                        <input
-                          name="material"
-                          placeholder="Tin / Jar / Bag"
-                          className={`${adminInput} mt-1`}
-                        />
-                      </label>
-                      <label className="text-xs font-medium">
-                        Price / Pack (₹)
-                        <input
-                          name="packCharge"
-                          type="number"
-                          min="0"
-                          step="0.01"
-                          placeholder="Optional"
-                          className={`${adminInput} mt-1 tabular-nums`}
-                        />
-                      </label>
-                      <div className="col-span-2 sm:col-span-5 flex justify-end">
-                        <button
-                          type="submit"
-                          disabled={busyId === product.id}
-                          className={adminBtnPrimary}
-                        >
-                          <Plus className="h-3.5 w-3.5" /> Save Option
-                        </button>
                       </div>
-                    </form>
-                  )}
-                </div>
+                    </div>
 
-                {/* Rare / Optional Settings tucked cleanly out of sight */}
-                <details className="rounded-lg border border-border/70 px-3.5 py-2.5 text-xs">
-                  <summary className="cursor-pointer font-medium text-muted-foreground hover:text-foreground">
-                    Advanced options
-                  </summary>
-                  <div className="mt-3 grid gap-3 sm:grid-cols-3 items-end">
-                    <label className="font-medium">
-                      Delivery Days Override
-                      <input
-                        type="number"
-                        min="1"
-                        max="90"
-                        disabled={!canManage}
-                        placeholder={`Default (${config.defaultDeliveryDays}d)`}
-                        value={rule.deliveryDaysOverride ?? ""}
-                        onChange={(e) => {
-                          const v = e.target.value.trim();
-                          const n = Math.round(Number(v));
-                          updateProductRule(product, (cur) => ({
-                            ...cur,
-                            deliveryDaysOverride: v && Number.isFinite(n) && n >= 1 ? n : null,
-                          }));
-                        }}
-                        className={`${adminInput} mt-1 tabular-nums`}
-                      />
-                    </label>
-                    <label className="font-medium">
-                      Restricted States
-                      <input
-                        disabled={!canManage}
-                        placeholder="e.g. Ladakh"
-                        value={rule.restrictedStates.join(", ")}
-                        onChange={(e) =>
-                          updateProductRule(product, (cur) => ({
-                            ...cur,
-                            restrictedStates: e.target.value
-                              .split(",")
-                              .map((s) => s.trim())
-                              .filter(Boolean),
-                          }))
-                        }
-                        className={`${adminInput} mt-1`}
-                      />
-                    </label>
-                    <div className="flex flex-wrap items-center justify-between gap-2">
-                      <label className="inline-flex items-center gap-2 text-foreground cursor-pointer">
-                        <input
-                          type="checkbox"
-                          disabled={!canManage}
-                          checked={rule.rateUnitConfirmed}
-                          onChange={(e) =>
-                            updateProductRule(product, (cur) => ({
-                              ...cur,
-                              rateUnitConfirmed: e.target.checked,
-                            }))
-                          }
-                        />
-                        <span>Unit confirmed</span>
-                      </label>
-                      {canManage && (
-                        <button
-                          type="button"
-                          disabled={busyId === product.id}
-                          onClick={() => void handleToggleProductActive(product)}
-                          className={adminBtnSecondary}
+                    <div className="flex w-full sm:w-auto flex-wrap items-center justify-between sm:justify-end gap-2 sm:gap-3">
+                      <span className="text-sm font-semibold tabular-nums text-primary">
+                        {rule.ratePerUnitPaise && rule.ratePerUnitPaise > 0
+                          ? `${formatINR(rule.ratePerUnitPaise)} / ${rule.rateUnit === "litres" ? "litre" : "kg"}`
+                          : "Rate not set"}
+                      </span>
+                      <div className="flex items-center gap-2">
+                        <span
+                          className={`rounded-full px-2.5 py-0.5 text-xs font-medium ${
+                            rule.availability === "out_of_stock"
+                              ? "bg-rose-500/15 text-rose-300"
+                              : rule.availability === "limited"
+                                ? "bg-amber-500/15 text-amber-300"
+                                : "bg-emerald-500/15 text-emerald-300"
+                          }`}
                         >
-                          {product.is_active === 0 ? (
+                          {rule.availability === "out_of_stock"
+                            ? "Out of Stock"
+                            : rule.availability === "limited"
+                              ? "Limited"
+                              : "Available"}
+                        </span>
+                        <span className="inline-flex items-center gap-1 rounded-lg border border-white/[0.1] bg-white/[0.04] px-2.5 py-1 text-xs font-medium text-foreground">
+                          {isExpanded ? (
                             <>
-                              <Eye className="h-3.5 w-3.5" /> Show on Website
+                              Close <ChevronUp className="h-3.5 w-3.5" />
                             </>
                           ) : (
                             <>
-                              <EyeOff className="h-3.5 w-3.5" /> Hide
+                              Edit <ChevronDown className="h-3.5 w-3.5" />
                             </>
                           )}
-                        </button>
-                      )}
+                        </span>
+                      </div>
                     </div>
-                  </div>
-                </details>
+                  </button>
+
+                  {isExpanded && (
+                    <div className="border-t border-border/70 bg-background/40 px-3.5 py-3.5 lg:px-5 lg:py-4 space-y-3.5 lg:space-y-4">
+                      {/* Essential Product Pricing Fields */}
+                      <div className="grid grid-cols-2 gap-2.5 sm:gap-3.5 sm:grid-cols-2 lg:grid-cols-5">
+                        <label className="text-xs font-medium">
+                          Price (₹)
+                          <input
+                            type="number"
+                            min="0"
+                            step="0.01"
+                            disabled={!canManage}
+                            placeholder="Not set"
+                            value={paiseToRupeesStr(rule.ratePerUnitPaise)}
+                            onChange={(e) =>
+                              updateProductRule(product, (cur) => ({
+                                ...cur,
+                                ratePerUnitPaise: rupeesToPaiseOrNull(e.target.value),
+                              }))
+                            }
+                            className={`${adminInput} mt-1 tabular-nums`}
+                          />
+                        </label>
+
+                        <label className="text-xs font-medium">
+                          Unit
+                          <select
+                            disabled={!canManage}
+                            value={rule.rateUnit}
+                            onChange={(e) =>
+                              updateProductRule(product, (cur) => ({
+                                ...cur,
+                                rateUnit: e.target.value as "litres" | "kg",
+                              }))
+                            }
+                            className={`${adminInput} mt-1`}
+                          >
+                            <option value="litres">Per Litre</option>
+                            <option value="kg">Per Kg</option>
+                          </select>
+                        </label>
+
+                        <label className="text-xs font-medium">
+                          GST (%)
+                          <input
+                            type="number"
+                            min="0"
+                            max="100"
+                            step="0.5"
+                            disabled={!canManage}
+                            placeholder="To be confirmed"
+                            value={bpsToPercentStr(rule.gstRateBps)}
+                            onChange={(e) => {
+                              const raw = e.target.value.trim();
+                              const pct = Number(raw);
+                              updateProductRule(product, (cur) => ({
+                                ...cur,
+                                gstRateBps:
+                                  raw && Number.isFinite(pct) && pct >= 0
+                                    ? Math.round(pct * 100)
+                                    : null,
+                              }));
+                            }}
+                            className={`${adminInput} mt-1 tabular-nums`}
+                          />
+                        </label>
+
+                        <label className="text-xs font-medium">
+                          Min. Order ({rule.rateUnit})
+                          <input
+                            type="number"
+                            min="0"
+                            step="any"
+                            disabled={!canManage}
+                            placeholder={family === "Oils" ? "100" : "No min."}
+                            value={rule.minOrderQty ?? ""}
+                            onChange={(e) => {
+                              const v = e.target.value.trim();
+                              const n = Number(v);
+                              updateProductRule(product, (cur) => ({
+                                ...cur,
+                                minOrderQty: v && Number.isFinite(n) && n > 0 ? n : null,
+                              }));
+                            }}
+                            className={`${adminInput} mt-1 tabular-nums`}
+                          />
+                        </label>
+
+                        <label className="text-xs font-medium col-span-2 lg:col-span-1">
+                          Availability
+                          <select
+                            disabled={!canManage}
+                            value={rule.availability}
+                            onChange={(e) =>
+                              updateProductRule(product, (cur) => ({
+                                ...cur,
+                                availability: e.target.value as ProductAvailabilityStatus,
+                              }))
+                            }
+                            className={`${adminInput} mt-1`}
+                          >
+                            <option value="available">Available</option>
+                            <option value="limited">Limited Stock</option>
+                            <option value="out_of_stock">Out of Stock</option>
+                          </select>
+                        </label>
+                      </div>
+
+                      {/* Packaging Options & Per-Pack Charges */}
+                      <div className="space-y-2.5 border-t border-border/70 pt-3">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <p className="text-xs font-semibold text-foreground">
+                            Packaging Options ({product.packaging.length})
+                          </p>
+                          {canManage && (
+                            <button
+                              type="button"
+                              onClick={() => setAddingPackFor(isAddingPack ? null : product.id)}
+                              className={adminBtnSecondary}
+                            >
+                              <Plus className="h-3.5 w-3.5" />
+                              {isAddingPack ? "Cancel" : "Add Packaging"}
+                            </button>
+                          )}
+                        </div>
+
+                        {product.packaging.length === 0 ? (
+                          <p className="text-xs text-muted-foreground">
+                            No packaging options added yet.
+                          </p>
+                        ) : (
+                          <div className="divide-y divide-border/70 rounded-lg border border-border bg-card/60">
+                            {product.packaging.map((pk) => {
+                              const pkCharge = rule.packagingChargesPaise[pk.id];
+                              return (
+                                <div
+                                  key={pk.id}
+                                  className="flex flex-wrap items-center justify-between gap-2 sm:gap-3 px-3 py-2 sm:px-3.5 sm:py-2.5 text-xs"
+                                >
+                                  <div className="min-w-0">
+                                    <p className="font-medium text-foreground">
+                                      {pk.name}
+                                      {pk.is_active === 0 && (
+                                        <span className="ml-2 text-muted-foreground">
+                                          (Disabled)
+                                        </span>
+                                      )}
+                                    </p>
+                                  </div>
+
+                                  <div className="flex w-full sm:w-auto flex-wrap items-center justify-between sm:justify-end gap-2">
+                                    <label className="flex items-center gap-1.5 text-muted-foreground">
+                                      <span>Pack Price (₹):</span>
+                                      <input
+                                        type="number"
+                                        min="0"
+                                        step="0.01"
+                                        disabled={!canManage}
+                                        placeholder="TBC"
+                                        value={paiseToRupeesStr(pkCharge)}
+                                        onChange={(e) =>
+                                          updateProductRule(product, (cur) => ({
+                                            ...cur,
+                                            packagingChargesPaise: {
+                                              ...cur.packagingChargesPaise,
+                                              [pk.id]: rupeesToPaiseOrNull(e.target.value),
+                                            },
+                                          }))
+                                        }
+                                        className="w-20 sm:w-24 rounded-md border border-input bg-card px-2 py-1 text-xs text-foreground tabular-nums outline-none focus:border-primary"
+                                      />
+                                    </label>
+
+                                    {canManage && (
+                                      <>
+                                        <button
+                                          type="button"
+                                          disabled={busyId === pk.id}
+                                          onClick={() => void handleTogglePackaging(product, pk)}
+                                          className={adminBtnCompact}
+                                        >
+                                          {pk.is_active === 0 ? "Enable" : "Disable"}
+                                        </button>
+                                        <button
+                                          type="button"
+                                          aria-label={`Remove ${pk.name}`}
+                                          disabled={busyId === pk.id}
+                                          onClick={() => void handleRemovePackaging(product, pk)}
+                                          className={`${adminBtnDanger} !min-h-10 px-2.5`}
+                                        >
+                                          <Trash2 className="h-3.5 w-3.5" />
+                                        </button>
+                                      </>
+                                    )}
+                                  </div>
+                                </div>
+                              );
+                            })}
+                          </div>
+                        )}
+
+                        {isAddingPack && canManage && (
+                          <form
+                            onSubmit={(e) => void handleAddPackagingOption(e, product)}
+                            className="grid grid-cols-2 gap-2.5 sm:gap-3 rounded-lg border border-primary/30 bg-primary/[0.04] p-3 sm:p-3.5 sm:grid-cols-5"
+                          >
+                            <label className="text-xs font-medium col-span-2 sm:col-span-1">
+                              Packaging Name *
+                              <input
+                                name="name"
+                                required
+                                placeholder="e.g. 15 Litre Tin"
+                                className={`${adminInput} mt-1`}
+                              />
+                            </label>
+                            <label className="text-xs font-medium">
+                              Capacity *
+                              <input
+                                name="packSize"
+                                required
+                                placeholder="e.g. 15"
+                                className={`${adminInput} mt-1`}
+                              />
+                            </label>
+                            <label className="text-xs font-medium">
+                              Unit *
+                              <select
+                                name="unit"
+                                defaultValue={family === "Oils" ? "litres" : "kg"}
+                                className={`${adminInput} mt-1`}
+                              >
+                                <option value="litres">litres</option>
+                                <option value="kg">kg</option>
+                              </select>
+                            </label>
+                            <label className="text-xs font-medium">
+                              Material
+                              <input
+                                name="material"
+                                placeholder="Tin / Jar / Bag"
+                                className={`${adminInput} mt-1`}
+                              />
+                            </label>
+                            <label className="text-xs font-medium">
+                              Price / Pack (₹)
+                              <input
+                                name="packCharge"
+                                type="number"
+                                min="0"
+                                step="0.01"
+                                placeholder="Optional"
+                                className={`${adminInput} mt-1 tabular-nums`}
+                              />
+                            </label>
+                            <div className="col-span-2 sm:col-span-5 flex justify-end">
+                              <button
+                                type="submit"
+                                disabled={busyId === product.id}
+                                className={adminBtnPrimary}
+                              >
+                                <Plus className="h-3.5 w-3.5" /> Save Option
+                              </button>
+                            </div>
+                          </form>
+                        )}
+                      </div>
+
+                      {/* Rare / Optional Settings tucked cleanly out of sight */}
+                      <details className="rounded-lg border border-border/70 px-3.5 py-2.5 text-xs">
+                        <summary className="cursor-pointer font-medium text-muted-foreground hover:text-foreground">
+                          Advanced options
+                        </summary>
+                        <div className="mt-3 grid gap-3 sm:grid-cols-3 items-end">
+                          <label className="font-medium">
+                            Delivery Days Override
+                            <input
+                              type="number"
+                              min="1"
+                              max="90"
+                              disabled={!canManage}
+                              placeholder={`Default (${config.defaultDeliveryDays}d)`}
+                              value={rule.deliveryDaysOverride ?? ""}
+                              onChange={(e) => {
+                                const v = e.target.value.trim();
+                                const n = Math.round(Number(v));
+                                updateProductRule(product, (cur) => ({
+                                  ...cur,
+                                  deliveryDaysOverride:
+                                    v && Number.isFinite(n) && n >= 1 ? n : null,
+                                }));
+                              }}
+                              className={`${adminInput} mt-1 tabular-nums`}
+                            />
+                          </label>
+                          <label className="font-medium">
+                            Restricted States
+                            <input
+                              disabled={!canManage}
+                              placeholder="e.g. Ladakh"
+                              value={rule.restrictedStates.join(", ")}
+                              onChange={(e) =>
+                                updateProductRule(product, (cur) => ({
+                                  ...cur,
+                                  restrictedStates: e.target.value
+                                    .split(",")
+                                    .map((s) => s.trim())
+                                    .filter(Boolean),
+                                }))
+                              }
+                              className={`${adminInput} mt-1`}
+                            />
+                          </label>
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <label className="inline-flex items-center gap-2 text-foreground cursor-pointer">
+                              <input
+                                type="checkbox"
+                                disabled={!canManage}
+                                checked={rule.rateUnitConfirmed}
+                                onChange={(e) =>
+                                  updateProductRule(product, (cur) => ({
+                                    ...cur,
+                                    rateUnitConfirmed: e.target.checked,
+                                  }))
+                                }
+                              />
+                              <span>Unit confirmed</span>
+                            </label>
+                            {canManage && (
+                              <button
+                                type="button"
+                                disabled={busyId === product.id}
+                                onClick={() => void handleToggleProductActive(product)}
+                                className={adminBtnSecondary}
+                              >
+                                {product.is_active === 0 ? (
+                                  <>
+                                    <Eye className="h-3.5 w-3.5" /> Show on Website
+                                  </>
+                                ) : (
+                                  <>
+                                    <EyeOff className="h-3.5 w-3.5" /> Hide
+                                  </>
+                                )}
+                              </button>
+                            )}
+                          </div>
+                        </div>
+                      </details>
+                    </div>
+                  )}
                 </div>
-                )}
-              </div>
-            );
-          })}
+              );
+            })}
           </div>
         </div>
       )}
@@ -1007,9 +1008,7 @@ export function PricingLogisticsModule({
                           type="checkbox"
                           disabled={!canManage}
                           checked={zone.isServiceable}
-                          onChange={(e) =>
-                            updateZone(zone.id, { isServiceable: e.target.checked })
-                          }
+                          onChange={(e) => updateZone(zone.id, { isServiceable: e.target.checked })}
                         />
                         Delivery Serviceable
                       </label>
@@ -1280,7 +1279,8 @@ export function PricingLogisticsModule({
               Default Delivery Window &amp; GST Settings
             </h2>
             <p className="mt-1 text-[13px] text-muted-foreground">
-              Leave Default GST blank if you prefer to show <strong>To be confirmed</strong> on the website.
+              Leave Default GST blank if you prefer to show <strong>To be confirmed</strong> on the
+              website.
             </p>
           </div>
 

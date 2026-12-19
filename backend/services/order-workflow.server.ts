@@ -1,9 +1,19 @@
+import { escapeLikePattern } from "@backend/utils/query";
 import { createHash, createHmac, randomInt, timingSafeEqual } from "node:crypto";
-import { deleteCookie, getCookie, setCookie, setResponseHeader } from "@tanstack/react-start/server";
+import {
+  deleteCookie,
+  getCookie,
+  setCookie,
+  setResponseHeader,
+} from "@tanstack/react-start/server";
 import { DEFAULT_BUSINESS_PROFILE, withB2BDb } from "@backend/config/database.server";
 import { getServerEnv, isProductionRuntime } from "@backend/config/env.server";
 import type { DbClient } from "@backend/config/sqlite-driver.server";
-import { getSupabaseAdmin, getSupabaseSecretKey, isSupabaseConfigured } from "@backend/config/supabase.server";
+import {
+  getSupabaseAdmin,
+  getSupabaseSecretKey,
+  isSupabaseConfigured,
+} from "@backend/config/supabase.server";
 import { generateQuotationPdfBytes } from "@backend/services/pdf.server";
 import {
   calculateQuotationTotals,
@@ -57,15 +67,21 @@ export function maskPhoneNumber(phone: string): string {
 }
 
 function getGuestSigningSecret(): string {
-  return (
+  const secret =
     getServerEnv("GUEST_SESSION_SECRET") ||
     getSupabaseSecretKey() ||
-    getServerEnv("PRIME_FRESH_OWNER_KEY") ||
-    "prime-fresh-local-guest-track-hmac-secret"
-  );
+    getServerEnv("PRIME_FRESH_OWNER_KEY");
+  if (secret) return secret;
+  if (isProductionRuntime()) {
+    throw new Error("Guest sessions are not configured. Set GUEST_SESSION_SECRET.");
+  }
+  return "prime-fresh-local-guest-track-hmac-secret";
 }
 
-function buildOtpIdentifier(params: { emailNormalized?: string; phoneNormalized?: string }): string {
+function buildOtpIdentifier(params: {
+  emailNormalized?: string;
+  phoneNormalized?: string;
+}): string {
   const email = normalizeNotificationEmail(params.emailNormalized);
   if (email) return `email:${email}`;
   return normalizePhoneDigits(params.phoneNormalized ?? "");
@@ -89,13 +105,23 @@ function safeEqualHex(a: string, b: string): boolean {
 export type GuestSessionPayload = {
   phoneNormalized: string;
   emailNormalized?: string | undefined;
+  /**
+   * Set when the session came from submitting an order (no OTP proof of the email or phone).
+   * Such a session may only see and act on these orders.
+   */
+  orderIds?: string[] | undefined;
   exp: number;
 };
 
-function signGuestTrackToken(phoneNormalized: string, emailNormalized?: string): string {
+function signGuestTrackToken(
+  phoneNormalized: string,
+  emailNormalized?: string,
+  orderIds?: string[],
+): string {
   const payload: GuestSessionPayload = {
     phoneNormalized: normalizePhoneDigits(phoneNormalized),
     emailNormalized: normalizeNotificationEmail(emailNormalized) || undefined,
+    orderIds,
     exp: Date.now() + GUEST_TRACK_TTL_MS,
   };
   const body = Buffer.from(JSON.stringify(payload), "utf8").toString("base64url");
@@ -112,7 +138,9 @@ export function verifyGuestTrackToken(token: string | undefined): GuestSessionPa
   const b = Buffer.from(expected, "utf8");
   if (a.length !== b.length || !timingSafeEqual(a, b)) return null;
   try {
-    const parsed = JSON.parse(Buffer.from(body, "base64url").toString("utf8")) as GuestSessionPayload;
+    const parsed = JSON.parse(
+      Buffer.from(body, "base64url").toString("utf8"),
+    ) as GuestSessionPayload;
     const hasIdentity = Boolean(parsed.phoneNormalized || parsed.emailNormalized);
     if (!hasIdentity || typeof parsed.exp !== "number" || parsed.exp <= Date.now()) {
       return null;
@@ -120,6 +148,7 @@ export function verifyGuestTrackToken(token: string | undefined): GuestSessionPa
     return {
       phoneNormalized: parsed.phoneNormalized ?? "",
       emailNormalized: normalizeNotificationEmail(parsed.emailNormalized) || undefined,
+      orderIds: Array.isArray(parsed.orderIds) ? parsed.orderIds.map(String) : undefined,
       exp: parsed.exp,
     };
   } catch {
@@ -134,8 +163,9 @@ function matchesGuestIdentity(
 ): boolean {
   const actorEmail = normalizeNotificationEmail(actor.emailNormalized);
   const actorPhone = normalizePhoneDigits(actor.phoneNormalized ?? "");
-  if (actorEmail && normalizeNotificationEmail(custEmail) === actorEmail) {
-    return true;
+  // Email is the only OTP-proven identity, so a phone match never widens an email session.
+  if (actorEmail) {
+    return normalizeNotificationEmail(custEmail) === actorEmail;
   }
   if (actorPhone && normalizePhoneDigits(custPhone ?? "") === actorPhone) {
     return true;
@@ -180,17 +210,37 @@ export function clearGuestTrackingSession() {
 }
 
 /**
- * Issues a signed httpOnly guest tracking cookie for a phone number that just placed a guest order.
- * Allows immediate access to Guest Order History, Track Order, and Notification Bell without login.
+ * Issues a signed httpOnly guest tracking cookie for a buyer who just placed a guest order.
+ * With `orderId` the session is limited to that order (plus any already granted to this browser),
+ * because submitting an order does not prove ownership of the email or phone typed into it.
  */
 export function issueGuestTrackSessionCookie(
   phone: string,
-  options?: { email?: string | undefined; setSessionCookie?: boolean },
+  options?: {
+    email?: string | undefined;
+    orderId?: string | undefined;
+    setSessionCookie?: boolean;
+  },
 ): string | null {
   const phoneNormalized = normalizePhoneDigits(phone);
   const emailNormalized = normalizeNotificationEmail(options?.email);
   if (phoneNormalized.length < 7 && !emailNormalized) return null;
-  const token = signGuestTrackToken(phoneNormalized, emailNormalized || undefined);
+
+  let orderIds: string[] | undefined;
+  if (options?.orderId) {
+    const current = verifyGuestTrackToken(safeGetGuestCookie());
+    const sameBuyer =
+      current &&
+      (current.emailNormalized ?? "") === emailNormalized &&
+      current.phoneNormalized === phoneNormalized;
+    // Keep an existing OTP-verified session for the same buyer rather than narrowing it.
+    if (sameBuyer && !current.orderIds) return safeGetGuestCookie() ?? null;
+    orderIds = [...new Set([...((sameBuyer && current.orderIds) || []), options.orderId])].slice(
+      -20,
+    );
+  }
+
+  const token = signGuestTrackToken(phoneNormalized, emailNormalized || undefined, orderIds);
   if (options?.setSessionCookie !== false) {
     safeSetGuestCookie(token);
   }
@@ -198,25 +248,34 @@ export function issueGuestTrackSessionCookie(
 }
 
 /**
- * Resolves the verified normalized phone number from the signed httpOnly guest tracking cookie.
+ * Resolves the OTP-verified normalized phone number from the signed httpOnly guest tracking cookie.
  */
 export function getVerifiedGuestPhoneFromCookie(explicitGuestToken?: string): string | null {
   const session = verifyGuestTrackToken(explicitGuestToken ?? safeGetGuestCookie());
-  return session?.phoneNormalized || null;
+  if (!session || session.orderIds) return null;
+  return session.phoneNormalized || null;
 }
 
 /**
- * Resolves the full verified guest identity (email + phone) from the signed httpOnly guest cookie.
+ * Resolves the guest identity (email + phone) from the signed httpOnly guest cookie.
+ * Callers must honour `orderIds` when it is set.
  */
 export function getVerifiedGuestSessionFromCookie(
   explicitGuestToken?: string,
-): { phoneNormalized: string; emailNormalized: string } | null {
+): { phoneNormalized: string; emailNormalized: string; orderIds?: string[] | undefined } | null {
   const session = verifyGuestTrackToken(explicitGuestToken ?? safeGetGuestCookie());
   if (!session) return null;
   return {
     phoneNormalized: session.phoneNormalized ?? "",
     emailNormalized: session.emailNormalized ?? "",
+    orderIds: session.orderIds,
   };
+}
+
+function assertSessionCoversOrder(session: GuestSessionPayload, orderId: string) {
+  if (session.orderIds && !session.orderIds.includes(orderId)) {
+    throw new Error("Please verify this order with Email OTP first.");
+  }
 }
 
 function safeNoStore() {
@@ -460,8 +519,7 @@ export async function getBulkOrderWorkflowMap(
       entry.notifications = (blob.notifications[id] ?? []) as CustomerNotificationRecord[];
       const meta = blob.orderMeta[id];
       entry.billingAddress = meta?.billingAddress ?? "";
-      entry.currentQuotationVersion =
-        meta?.currentQuotationVersion ?? (revs[0]?.versionNumber ?? 0);
+      entry.currentQuotationVersion = meta?.currentQuotationVersion ?? revs[0]?.versionNumber ?? 0;
       entry.approvedQuotationVersion = meta?.approvedQuotationVersion ?? null;
     }
     return result;
@@ -531,7 +589,11 @@ export async function sendOrderQuotationRevision(
     if (oErr || !orderRow) throw new Error("Order not found.");
     orderNumber = String(orderRow.order_number);
     customerId = String(orderRow.customer_id);
-    const cust = orderRow.customers as { business_name?: string; phone?: string; email?: string } | null;
+    const cust = orderRow.customers as {
+      business_name?: string;
+      phone?: string;
+      email?: string;
+    } | null;
     businessName = cust?.business_name ?? "Customer";
     customerPhone = cust?.phone ?? "";
     customerEmail = cust?.email ?? "";
@@ -556,7 +618,9 @@ export async function sendOrderQuotationRevision(
     const useFallback = isMigration006MissingError(revCheckErr?.message);
 
     if (!useFallback) {
-      const existingMax = Number((prevRevs?.[0] as { version_number?: number } | undefined)?.version_number ?? 0);
+      const existingMax = Number(
+        (prevRevs?.[0] as { version_number?: number } | undefined)?.version_number ?? 0,
+      );
       versionNumber = existingMax + 1;
 
       if (existingMax > 0) {
@@ -634,7 +698,10 @@ export async function sendOrderQuotationRevision(
       if (input.notes.trim()) {
         orderUpdate["notes"] = input.notes.trim();
       }
-      const { error: ordUpdErr } = await sb.from("orders").update(orderUpdate).eq("id", input.orderId);
+      const { error: ordUpdErr } = await sb
+        .from("orders")
+        .update(orderUpdate)
+        .eq("id", input.orderId);
       if (ordUpdErr) throw new Error(ordUpdErr.message);
 
       if (input.notes.trim()) {
@@ -716,7 +783,10 @@ export async function sendOrderQuotationRevision(
       if (input.notes.trim()) {
         orderUpdate["notes"] = input.notes.trim();
       }
-      const { error: ordUpdErr } = await sb.from("orders").update(orderUpdate).eq("id", input.orderId);
+      const { error: ordUpdErr } = await sb
+        .from("orders")
+        .update(orderUpdate)
+        .eq("id", input.orderId);
       if (ordUpdErr) throw new Error(ordUpdErr.message);
     }
 
@@ -778,7 +848,10 @@ export async function sendOrderQuotationRevision(
         "SELECT MAX(version_number) AS max_v FROM order_quotation_revisions WHERE order_id = ?",
         [input.orderId],
       );
-      const existingMax = Math.max(Number(orderRow.current_quotation_version ?? 0), Number(maxRow?.max_v ?? 0));
+      const existingMax = Math.max(
+        Number(orderRow.current_quotation_version ?? 0),
+        Number(maxRow?.max_v ?? 0),
+      );
       versionNumber = existingMax + 1;
 
       if (existingMax > 0) {
@@ -953,7 +1026,12 @@ export async function sendOrderQuotationRevision(
 
 export type QuotationResponderActor =
   | { type: "customer"; customerId: string; displayName: string }
-  | { type: "guest"; phoneNormalized: string; emailNormalized?: string | undefined; displayName?: string };
+  | {
+      type: "guest";
+      phoneNormalized: string;
+      emailNormalized?: string | undefined;
+      displayName?: string;
+    };
 
 export async function respondToOrderQuotation(
   input: RespondOrderQuotationInput,
@@ -1040,9 +1118,10 @@ export async function respondToOrderQuotation(
 
     if (!useFallback) {
       const latestRev = (revs ?? [])[0] as
-        | { id: string; version_number: number; status: string }
-        | undefined;
-      const latestVersion = Number(latestRev?.version_number ?? orderRow.current_quotation_version ?? 0);
+        { id: string; version_number: number; status: string } | undefined;
+      const latestVersion = Number(
+        latestRev?.version_number ?? orderRow.current_quotation_version ?? 0,
+      );
       if (latestVersion === 0) {
         throw new Error("No quotation has been sent for this order yet.");
       }
@@ -1089,9 +1168,9 @@ export async function respondToOrderQuotation(
       });
     } else {
       const blob = await readSbWorkflowFallback();
-      const existingRevs = ((blob.revisions[input.orderId] ?? []) as OrderQuotationRevisionRecord[]).sort(
-        (a, b) => b.versionNumber - a.versionNumber,
-      );
+      const existingRevs = (
+        (blob.revisions[input.orderId] ?? []) as OrderQuotationRevisionRecord[]
+      ).sort((a, b) => b.versionNumber - a.versionNumber);
       const latestRev = existingRevs[0];
       const latestVersion = latestRev?.versionNumber ?? 0;
       if (latestVersion === 0) {
@@ -1191,7 +1270,9 @@ export async function respondToOrderQuotation(
         "SELECT id, version_number FROM order_quotation_revisions WHERE order_id = ? ORDER BY version_number DESC LIMIT 1",
         [input.orderId],
       );
-      const latestVersion = Number(latestRev?.version_number ?? orderRow.current_quotation_version ?? 0);
+      const latestVersion = Number(
+        latestRev?.version_number ?? orderRow.current_quotation_version ?? 0,
+      );
       if (latestVersion === 0) {
         throw new Error("No quotation has been sent for this order yet.");
       }
@@ -1341,7 +1422,12 @@ export async function addOrderMessage(params: {
   actor:
     | { type: "admin"; staff: StaffPrincipal }
     | { type: "customer"; customerId: string; displayName: string }
-    | { type: "guest"; phoneNormalized: string; emailNormalized?: string | undefined; displayName?: string };
+    | {
+        type: "guest";
+        phoneNormalized: string;
+        emailNormalized?: string | undefined;
+        displayName?: string;
+      };
 }): Promise<OrderMessageRecord> {
   const text = params.body.trim();
   if (!text) throw new Error("Enter a message.");
@@ -1363,7 +1449,10 @@ export async function addOrderMessage(params: {
       email?: string;
     } | null;
 
-    if (params.actor.type === "customer" && String(orderRow.customer_id) !== params.actor.customerId) {
+    if (
+      params.actor.type === "customer" &&
+      String(orderRow.customer_id) !== params.actor.customerId
+    ) {
       throw new Error("Order not found.");
     }
     if (
@@ -1471,11 +1560,17 @@ export async function notifyOrderEvent(
       const sb = getSupabaseAdmin();
       const { data: row } = await sb
         .from("orders")
-        .select("id, order_number, customer_id, total_paise, customers(business_name, phone, email)")
+        .select(
+          "id, order_number, customer_id, total_paise, customers(business_name, phone, email)",
+        )
         .eq("id", orderId)
         .maybeSingle();
       if (!row) return;
-      const cust = row.customers as { business_name?: string; phone?: string; email?: string } | null;
+      const cust = row.customers as {
+        business_name?: string;
+        phone?: string;
+        email?: string;
+      } | null;
       await dispatchCustomerLifecycleNotification({
         orderId,
         customerId: String(row.customer_id),
@@ -1529,7 +1624,10 @@ export async function notifyOrderStatusTransition(
   nextStatus: OrderStatus,
   note?: string,
 ): Promise<void> {
-  const statusMap: Record<OrderStatus, { eventType: CustomerNotificationEvent; defaultNote?: string }> = {
+  const statusMap: Record<
+    OrderStatus,
+    { eventType: CustomerNotificationEvent; defaultNote?: string }
+  > = {
     "Request Received": { eventType: "order_received" },
     "Under Review": {
       eventType: "status_updated",
@@ -1645,7 +1743,9 @@ export async function createOtpChallenge(params: {
 
     if (!countErr) {
       if ((count ?? 0) >= OTP_RATE_LIMIT_MAX) {
-        throw new Error("Too many verification codes requested. Please wait 15 minutes and try again.");
+        throw new Error(
+          "Too many verification codes requested. Please wait 15 minutes and try again.",
+        );
       }
       const { error: insErr } = await sb.from("guest_otp_challenges").insert({
         id,
@@ -1676,7 +1776,9 @@ export async function createOtpChallenge(params: {
       return sameTarget && Date.parse(r.created_at) >= Date.parse(windowCutoff);
     }).length;
     if (recentCount >= OTP_RATE_LIMIT_MAX) {
-      throw new Error("Too many verification codes requested. Please wait 15 minutes and try again.");
+      throw new Error(
+        "Too many verification codes requested. Please wait 15 minutes and try again.",
+      );
     }
     rows.push({
       id,
@@ -1706,7 +1808,9 @@ export async function createOtpChallenge(params: {
           [phoneNormalized, windowCutoff],
         );
     if (Number(countRow?.n ?? 0) >= OTP_RATE_LIMIT_MAX) {
-      throw new Error("Too many verification codes requested. Please wait 15 minutes and try again.");
+      throw new Error(
+        "Too many verification codes requested. Please wait 15 minutes and try again.",
+      );
     }
     await db.run(
       `INSERT INTO guest_otp_challenges (
@@ -1766,11 +1870,17 @@ export async function consumeOtpChallenge(params: {
       if (row.attempts >= row.max_attempts) {
         throw new Error("Maximum verification attempts reached. Please request a new OTP.");
       }
+      const { data: claimed, error: claimErr } = await sb
+        .from("guest_otp_challenges")
+        .update({ attempts: row.attempts + 1 })
+        .eq("id", row.id)
+        .eq("attempts", row.attempts)
+        .select("id")
+        .maybeSingle();
+      if (claimErr || !claimed) {
+        throw new Error("Could not verify the code. Please try again.");
+      }
       if (!safeEqualHex(row.otp_hash, expectedHash)) {
-        await sb
-          .from("guest_otp_challenges")
-          .update({ attempts: row.attempts + 1 })
-          .eq("id", row.id);
         throw new Error("Incorrect OTP. Please try again or resend OTP.");
       }
       const { data: updatedRow, error: updErr } = await sb
@@ -1845,7 +1955,9 @@ export async function consumeOtpChallenge(params: {
       throw new Error("Maximum verification attempts reached. Please request a new OTP.");
     }
     if (!safeEqualHex(row.otp_hash, expectedHash)) {
-      await db.run("UPDATE guest_otp_challenges SET attempts = attempts + 1 WHERE id = ?", [row.id]);
+      await db.run("UPDATE guest_otp_challenges SET attempts = attempts + 1 WHERE id = ?", [
+        row.id,
+      ]);
       throw new Error("Incorrect OTP. Please try again or resend OTP.");
     }
     const upd = await db.run(
@@ -1986,7 +2098,7 @@ async function findOrderMatchingRefAndContact(params: {
     const { data } = await sb
       .from("orders")
       .select("id, order_number, customers(phone, email)")
-      .ilike("order_number", ref)
+      .ilike("order_number", escapeLikePattern(ref))
       .limit(1)
       .maybeSingle();
     if (!data) return null;
@@ -2016,7 +2128,12 @@ async function findOrderMatchingRefAndContact(params: {
       ? normalizeNotificationEmail(row.email) === emailNormalized
       : normalizePhoneDigits(row.phone) === phoneNormalized;
     if (!matched) return null;
-    return { id: row.id, orderNumber: row.order_number, rawPhone: row.phone, rawEmail: row.email ?? "" };
+    return {
+      id: row.id,
+      orderNumber: row.order_number,
+      rawPhone: row.phone,
+      rawEmail: row.email ?? "",
+    };
   });
 }
 
@@ -2030,18 +2147,21 @@ async function loadOrdersForVerifiedGuest(identity: {
 
   if (isSupabaseConfigured()) {
     const sb = getSupabaseAdmin();
-    let matchingCusts: Record<string, unknown>[] = [];
+    const matchingCusts: Record<string, unknown>[] = [];
     const seenCust = new Set<string>();
 
     if (emailNormalized) {
       const emailRes = await sb
         .from("customers")
         .select("id, business_name, contact_person, phone, email, gstin, auth_user_id")
-        .ilike("email", emailNormalized)
+        .ilike("email", escapeLikePattern(emailNormalized))
         .is("archived_at", null);
       for (const c of (emailRes.data ?? []) as Record<string, unknown>[]) {
         const cid = String(c["id"]);
-        if (!seenCust.has(cid) && normalizeNotificationEmail(String(c["email"] ?? "")) === emailNormalized) {
+        if (
+          !seenCust.has(cid) &&
+          normalizeNotificationEmail(String(c["email"] ?? "")) === emailNormalized
+        ) {
           seenCust.add(cid);
           matchingCusts.push(c);
         }
@@ -2058,17 +2178,18 @@ async function loadOrdersForVerifiedGuest(identity: {
 
       const phoneMatches = !indexedRes.error
         ? ((indexedRes.data ?? []) as Record<string, unknown>[])
-        : (
+        : ((
             (
               await sb
                 .from("customers")
                 .select("id, business_name, contact_person, phone, email, gstin, auth_user_id")
                 .is("archived_at", null)
             ).data ?? []
-          ).filter((c) => normalizePhoneDigits(String((c as Record<string, unknown>)["phone"] ?? "")) === phoneNormalized) as Record<
-            string,
-            unknown
-          >[];
+          ).filter(
+            (c) =>
+              normalizePhoneDigits(String((c as Record<string, unknown>)["phone"] ?? "")) ===
+              phoneNormalized,
+          ) as Record<string, unknown>[]);
 
       for (const c of phoneMatches) {
         const cid = String(c["id"]);
@@ -2125,8 +2246,9 @@ async function loadOrdersForVerifiedGuest(identity: {
             ? Boolean(r["pricing_confirmed"])
             : Number(r["total_paise"] ?? 0) > 0,
         customerConfirmedAt: (r["customer_confirmed_at"] as string | null) ?? null,
-        currentQuotationVersion:
-          Number(r["current_quotation_version"] ?? wf?.currentQuotationVersion ?? 0),
+        currentQuotationVersion: Number(
+          r["current_quotation_version"] ?? wf?.currentQuotationVersion ?? 0,
+        ),
         approvedQuotationVersion:
           r["approved_quotation_version"] !== undefined && r["approved_quotation_version"] !== null
             ? Number(r["approved_quotation_version"])
@@ -2200,8 +2322,14 @@ async function loadOrdersForVerifiedGuest(identity: {
     const oPh = orderIds.map(() => "?").join(",");
 
     const [items, dispatches, workflowMap] = await Promise.all([
-      db.all<Record<string, unknown>>(`SELECT * FROM order_items WHERE order_id IN (${oPh})`, orderIds),
-      db.all<Record<string, unknown>>(`SELECT * FROM dispatches WHERE order_id IN (${oPh})`, orderIds),
+      db.all<Record<string, unknown>>(
+        `SELECT * FROM order_items WHERE order_id IN (${oPh})`,
+        orderIds,
+      ),
+      db.all<Record<string, unknown>>(
+        `SELECT * FROM dispatches WHERE order_id IN (${oPh})`,
+        orderIds,
+      ),
       getBulkOrderWorkflowMapWithDb(db, orderIds),
     ]);
 
@@ -2225,8 +2353,9 @@ async function loadOrdersForVerifiedGuest(identity: {
             ? Boolean(r["pricing_confirmed"])
             : Number(r["total_paise"] ?? 0) > 0,
         customerConfirmedAt: (r["customer_confirmed_at"] as string | null) ?? null,
-        currentQuotationVersion:
-          Number(r["current_quotation_version"] ?? wf?.currentQuotationVersion ?? 0),
+        currentQuotationVersion: Number(
+          r["current_quotation_version"] ?? wf?.currentQuotationVersion ?? 0,
+        ),
         approvedQuotationVersion:
           r["approved_quotation_version"] !== undefined && r["approved_quotation_version"] !== null
             ? Number(r["approved_quotation_version"])
@@ -2405,7 +2534,10 @@ async function readPublicBusinessProfile(): Promise<BusinessProfile> {
     );
     if (!row?.value_json) return DEFAULT_BUSINESS_PROFILE;
     try {
-      return { ...DEFAULT_BUSINESS_PROFILE, ...(JSON.parse(row.value_json) as Partial<BusinessProfile>) };
+      return {
+        ...DEFAULT_BUSINESS_PROFILE,
+        ...(JSON.parse(row.value_json) as Partial<BusinessProfile>),
+      };
     } catch {
       return DEFAULT_BUSINESS_PROFILE;
     }
@@ -2446,13 +2578,16 @@ export async function getGuestTrackedOrders(explicitGuestToken?: string) {
       paymentGuide: undefined as PublicPaymentGuide | undefined,
     };
   }
-  const [orders, biz] = await Promise.all([
+  const [allOrders, biz] = await Promise.all([
     loadOrdersForVerifiedGuest({
       emailNormalized: session.emailNormalized,
       phoneNormalized: session.emailNormalized ? undefined : session.phoneNormalized,
     }),
     readPublicBusinessProfile(),
   ]);
+  const orders = session.orderIds
+    ? allOrders.filter((o) => session.orderIds?.includes(o.id))
+    : allOrders;
   return {
     verified: true as const,
     emailMasked: session.emailNormalized ? maskEmailAddress(session.emailNormalized) : "",
@@ -2473,6 +2608,7 @@ export async function downloadGuestOrderPdf(
   if (!session) {
     throw new Error("Please verify your email or order with OTP to download order documents.");
   }
+  assertSessionCoversOrder(session, orderId);
   const [orders, biz] = await Promise.all([
     loadOrdersForVerifiedGuest({
       emailNormalized: session.emailNormalized,
@@ -2499,7 +2635,9 @@ export async function downloadGuestOrderPdf(
     );
   }
 
-  const documentKind: "quotation" | "confirmation" = isConfirmedStage ? "confirmation" : "quotation";
+  const documentKind: "quotation" | "confirmation" = isConfirmedStage
+    ? "confirmation"
+    : "quotation";
   const sourceItems = latestRev
     ? latestRev.items.map((l) => ({
         productName: l.productName,
@@ -2554,7 +2692,9 @@ export async function downloadGuestOrderPdf(
       billingAddress: order.billingAddress || order.deliveryAddress || "",
     },
     items: sourceItems,
-    subtotalPaise: latestRev ? latestRev.subtotalPaise + latestRev.packagingPaise + latestRev.otherChargesPaise : order.subtotalPaise,
+    subtotalPaise: latestRev
+      ? latestRev.subtotalPaise + latestRev.packagingPaise + latestRev.otherChargesPaise
+      : order.subtotalPaise,
     discountPaise: latestRev ? latestRev.discountPaise : order.discountPaise,
     taxPaise: latestRev ? latestRev.taxPaise : order.taxPaise,
     freightPaise: latestRev ? latestRev.freightPaise : order.freightPaise,
@@ -2584,6 +2724,7 @@ export async function respondToGuestOrderQuotation(
   if (!session) {
     throw new Error("Please verify your order with Email OTP to respond to this quotation.");
   }
+  assertSessionCoversOrder(session, input.orderId);
   return respondToOrderQuotation(input, {
     type: "guest",
     phoneNormalized: session.phoneNormalized,
@@ -2599,6 +2740,7 @@ export async function addGuestOrderMessage(
   if (!session) {
     throw new Error("Please verify your order with Email OTP before sending a message.");
   }
+  assertSessionCoversOrder(session, input.orderId);
   return addOrderMessage({
     orderId: input.orderId,
     body: input.body,
@@ -2643,9 +2785,7 @@ async function countLinkableGuestOrders(filter: {
       .in("customer_id", ids);
     const guestEmail =
       emailNormalized ||
-      matched
-        .map((c) => normalizeNotificationEmail(String(c["email"] ?? "")))
-        .find(Boolean) ||
+      matched.map((c) => normalizeNotificationEmail(String(c["email"] ?? ""))).find(Boolean) ||
       "";
     return { count: count ?? 0, guestEmail };
   }
@@ -2696,7 +2836,10 @@ async function performGuestOrderReassignment(
     const guestIds = ((guestCusts ?? []) as Record<string, unknown>[])
       .filter((c) => {
         if (String(c["id"]) === targetCustomerId) return false;
-        if (emailNormalized && normalizeNotificationEmail(String(c["email"] ?? "")) === emailNormalized) {
+        if (
+          emailNormalized &&
+          normalizeNotificationEmail(String(c["email"] ?? "")) === emailNormalized
+        ) {
           return true;
         }
         if (phoneNormalized && normalizePhoneDigits(String(c["phone"] ?? "")) === phoneNormalized) {
@@ -2785,10 +2928,10 @@ async function performGuestOrderReassignment(
       `UPDATE quotations SET customer_id = ?, updated_at = CURRENT_TIMESTAMP WHERE customer_id IN (${ph})`,
       [targetCustomerId, ...guestIds],
     );
-    await db.run(
-      `UPDATE customer_notifications SET customer_id = ? WHERE customer_id IN (${ph})`,
-      [targetCustomerId, ...guestIds],
-    );
+    await db.run(`UPDATE customer_notifications SET customer_id = ? WHERE customer_id IN (${ph})`, [
+      targetCustomerId,
+      ...guestIds,
+    ]);
     await db.run(
       `UPDATE customers SET archived_at = CURRENT_TIMESTAMP, updated_at = CURRENT_TIMESTAMP WHERE id IN (${ph})`,
       guestIds,
@@ -2823,8 +2966,9 @@ export async function requestLinkGuestOrdersOtp(
   const emailNormalized = normalizeNotificationEmail(rawEmail);
   const phoneNormalized = normalizePhoneDigits(rawPhone);
 
-  if (!emailNormalized && phoneNormalized.length < 7) {
-    throw new Error("Enter the email address (or mobile number) used on your guest orders.");
+  // The code is delivered by email, so it can only prove ownership of an email address.
+  if (!emailNormalized) {
+    throw new Error("Enter the email address used on your guest orders.");
   }
 
   const { count: linkableCount, guestEmail } = await countLinkableGuestOrders({
@@ -2879,6 +3023,10 @@ export async function verifyAndLinkGuestOrders(
   const emailNormalized = normalizeNotificationEmail(rawEmail);
   const phoneNormalized = normalizePhoneDigits(rawPhone);
 
+  if (!emailNormalized) {
+    throw new Error("Enter the email address used on your guest orders.");
+  }
+
   await consumeOtpChallenge({
     purpose: "link_account",
     emailNormalized: emailNormalized || undefined,
@@ -2896,12 +3044,11 @@ export async function linkVerifiedGuestSessionToCustomer(
   explicitGuestToken?: string,
 ) {
   const session = verifyGuestTrackToken(explicitGuestToken ?? safeGetGuestCookie());
-  if (!session) {
+  if (!session || session.orderIds || !session.emailNormalized) {
     throw new Error("Verify your email or order via OTP first to link guest orders.");
   }
   return performGuestOrderReassignment(targetCustomerId, {
     emailNormalized: session.emailNormalized,
-    phoneNormalized: session.phoneNormalized,
   });
 }
 

@@ -337,11 +337,7 @@ export function AdminSegmentedTabs<T extends string>({
   const resolvedCols: 2 | 3 =
     columns ?? (tabs.length === 6 || (tabs.length === 3 && allShort) ? 3 : 2);
   const mobileGridClass =
-    tabs.length <= 1
-      ? "grid-cols-1"
-      : resolvedCols === 3
-        ? "grid-cols-3"
-        : "grid-cols-2";
+    tabs.length <= 1 ? "grid-cols-1" : resolvedCols === 3 ? "grid-cols-3" : "grid-cols-2";
   const spanFirstOnMobile = resolvedCols === 2 && tabs.length >= 3 && tabs.length % 2 === 1;
 
   return (
@@ -403,10 +399,7 @@ export function AdminExpandable({
   children: ReactNode;
 }) {
   return (
-    <details
-      open={defaultOpen}
-      className={`admin-details admin-card rounded-2xl p-4 ${className}`}
-    >
+    <details open={defaultOpen} className={`admin-details admin-card rounded-2xl p-4 ${className}`}>
       <summary className="flex min-h-8 cursor-pointer items-center justify-between gap-2 text-sm font-semibold text-foreground select-none">
         <span className="flex min-w-0 items-center gap-2">{title}</span>
         <span className="flex shrink-0 items-center gap-2">

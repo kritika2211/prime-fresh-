@@ -63,7 +63,10 @@ function normalizeAddress(addr: string | null | undefined): string {
   return (addr ?? "").trim().replace(/\s+/g, " ").toLowerCase();
 }
 
-function addressesDiffer(delivery: string | null | undefined, billing: string | null | undefined): boolean {
+function addressesDiffer(
+  delivery: string | null | undefined,
+  billing: string | null | undefined,
+): boolean {
   const b = normalizeAddress(billing);
   if (!b) return false;
   return b !== normalizeAddress(delivery);
@@ -850,15 +853,12 @@ export function TrackOrderPage() {
                   )}
                 </div>
 
-                {linkMsg && (
-                  <p className="mt-3 text-xs font-medium text-emerald-400">{linkMsg}</p>
-                )}
-                {linkErr && (
-                  <p className="mt-3 text-xs font-medium text-destructive">{linkErr}</p>
-                )}
+                {linkMsg && <p className="mt-3 text-xs font-medium text-emerald-400">{linkMsg}</p>}
+                {linkErr && <p className="mt-3 text-xs font-medium text-destructive">{linkErr}</p>}
 
-                {linkPanelOpen && !signedInEmail && (
-                  linkOtpStage === "details" ? (
+                {linkPanelOpen &&
+                  !signedInEmail &&
+                  (linkOtpStage === "details" ? (
                     <form
                       onSubmit={handleRequestAccountLinkOtp}
                       className="mt-4 space-y-3 border-t border-border pt-4"
@@ -921,7 +921,9 @@ export function TrackOrderPage() {
                               type="tel"
                               required
                               value={linkForm.phone}
-                              onChange={(e) => setLinkForm((f) => ({ ...f, phone: e.target.value }))}
+                              onChange={(e) =>
+                                setLinkForm((f) => ({ ...f, phone: e.target.value }))
+                              }
                               placeholder="Mobile Number *"
                               className="rounded-lg border border-input bg-background px-3 py-2 text-xs text-foreground outline-none focus:border-primary"
                             />
@@ -965,12 +967,17 @@ export function TrackOrderPage() {
                         </strong>
                         .
                       </p>
-                      {import.meta.env.DEV && linkOtpMeta && !linkOtpMeta.deliveredViaProvider && linkOtpMeta.devPreviewOtp && (
-                        <p className="text-xs text-amber-300">
-                          Local verification code:{" "}
-                          <strong className="font-mono text-primary">{linkOtpMeta.devPreviewOtp}</strong>
-                        </p>
-                      )}
+                      {import.meta.env.DEV &&
+                        linkOtpMeta &&
+                        !linkOtpMeta.deliveredViaProvider &&
+                        linkOtpMeta.devPreviewOtp && (
+                          <p className="text-xs text-amber-300">
+                            Local verification code:{" "}
+                            <strong className="font-mono text-primary">
+                              {linkOtpMeta.devPreviewOtp}
+                            </strong>
+                          </p>
+                        )}
                       <input
                         type="text"
                         inputMode="numeric"
@@ -1000,8 +1007,7 @@ export function TrackOrderPage() {
                         </button>
                       </div>
                     </form>
-                  )
-                )}
+                  ))}
               </div>
             )}
 
@@ -1136,272 +1142,273 @@ export function TrackOrderPage() {
                             </div>
 
                             {/* Latest Quotation & Approval Action Box */}
-                            {ord.revisions.length > 0 && (() => {
-                              const latest = ord.revisions[0]!;
-                              const older = ord.revisions.slice(1);
-                              const awaitingApproval =
-                                ord.status === "Awaiting Customer Confirmation" &&
-                                latest.status === "Sent";
+                            {ord.revisions.length > 0 &&
+                              (() => {
+                                const latest = ord.revisions[0]!;
+                                const older = ord.revisions.slice(1);
+                                const awaitingApproval =
+                                  ord.status === "Awaiting Customer Confirmation" &&
+                                  latest.status === "Sent";
 
-                              return (
-                                <div className="rounded-xl border border-primary/35 bg-primary/5 p-3 sm:p-4 space-y-3">
-                                  <div className="flex flex-wrap items-center justify-between gap-2">
-                                    <div>
-                                      <p className="text-xs font-semibold text-primary">
-                                        Formal Quotation — Version v{latest.versionNumber}
-                                      </p>
-                                      <p className="text-[11px] text-muted-foreground">
-                                        {formatDateIN(latest.createdAt)}
-                                        {latest.validityDate
-                                          ? ` · Valid until ${formatDateIN(latest.validityDate)}`
-                                          : ""}
-                                      </p>
-                                    </div>
-                                    <span
-                                      className={`rounded-full border px-2 py-0.5 text-[10px] font-medium ${
-                                        REV_BADGE[latest.status] ??
-                                        "border-border bg-background text-muted-foreground"
-                                      }`}
-                                    >
-                                      {latest.status}
-                                    </span>
-                                  </div>
-
-                                  {/* Quoted Items */}
-                                  <div className="space-y-1.5 text-xs">
-                                    {latest.items.map((line, i) => (
-                                      <div
-                                        key={`${line.productName}-${i}`}
-                                        className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border/60 bg-background/70 px-2.5 py-2"
+                                return (
+                                  <div className="rounded-xl border border-primary/35 bg-primary/5 p-3 sm:p-4 space-y-3">
+                                    <div className="flex flex-wrap items-center justify-between gap-2">
+                                      <div>
+                                        <p className="text-xs font-semibold text-primary">
+                                          Formal Quotation — Version v{latest.versionNumber}
+                                        </p>
+                                        <p className="text-[11px] text-muted-foreground">
+                                          {formatDateIN(latest.createdAt)}
+                                          {latest.validityDate
+                                            ? ` · Valid until ${formatDateIN(latest.validityDate)}`
+                                            : ""}
+                                        </p>
+                                      </div>
+                                      <span
+                                        className={`rounded-full border px-2 py-0.5 text-[10px] font-medium ${
+                                          REV_BADGE[latest.status] ??
+                                          "border-border bg-background text-muted-foreground"
+                                        }`}
                                       >
-                                        <div className="min-w-0">
-                                          <span className="font-medium text-foreground">
-                                            {line.productName}
-                                          </span>
-                                          {line.packaging && (
-                                            <span className="text-muted-foreground">
-                                              {" "}
-                                              · {line.packaging}
-                                            </span>
-                                          )}
-                                          <span className="block text-[11px] text-muted-foreground">
-                                            {line.quantity.toLocaleString("en-IN")} {line.unit} ×{" "}
-                                            {formatINR(line.unitPricePaise)} +{" "}
-                                            {(line.gstRateBps / 100)
-                                              .toFixed(2)
-                                              .replace(/\.00$/, "")}
-                                            % GST
-                                          </span>
-                                        </div>
-                                        <span className="font-semibold text-foreground shrink-0">
-                                          {formatINR(line.lineTotalPaise)}
-                                        </span>
-                                      </div>
-                                    ))}
-                                  </div>
-
-                                  {/* Breakdown */}
-                                  <div className="rounded-lg border border-border/70 bg-background/80 p-2.5 text-[11px] space-y-1">
-                                    <div className="flex justify-between text-muted-foreground">
-                                      <span>Product Subtotal</span>
-                                      <span>{formatINR(latest.subtotalPaise)}</span>
-                                    </div>
-                                    <div className="flex justify-between text-muted-foreground">
-                                      <span>GST</span>
-                                      <span>{formatINR(latest.taxPaise)}</span>
-                                    </div>
-                                    <div className="flex justify-between text-muted-foreground">
-                                      <span>Packaging</span>
-                                      <span>{formatINR(latest.packagingPaise)}</span>
-                                    </div>
-                                    <div className="flex justify-between text-muted-foreground">
-                                      <span>Freight</span>
-                                      <span>{formatINR(latest.freightPaise)}</span>
-                                    </div>
-                                    {latest.otherChargesPaise > 0 && (
-                                      <div className="flex justify-between text-muted-foreground">
-                                        <span>Other Charges</span>
-                                        <span>{formatINR(latest.otherChargesPaise)}</span>
-                                      </div>
-                                    )}
-                                    {latest.discountPaise > 0 && (
-                                      <div className="flex justify-between text-emerald-400">
-                                        <span>Discount</span>
-                                        <span>− {formatINR(latest.discountPaise)}</span>
-                                      </div>
-                                    )}
-                                    <div className="flex justify-between border-t border-border pt-1.5 text-xs font-semibold text-foreground">
-                                      <span>Final Payable (v{latest.versionNumber})</span>
-                                      <span className="text-primary">
-                                        {formatINR(latest.totalPaise)}
+                                        {latest.status}
                                       </span>
                                     </div>
-                                  </div>
 
-                                  {(latest.paymentTerms || latest.notes) && (
-                                    <div className="text-[11px] text-muted-foreground space-y-0.5">
-                                      {latest.paymentTerms && (
-                                        <p>
-                                          <strong className="text-foreground">Terms:</strong>{" "}
-                                          {latest.paymentTerms}
-                                        </p>
-                                      )}
-                                      {latest.notes && (
-                                        <p>
-                                          <strong className="text-foreground">Notes:</strong>{" "}
-                                          {latest.notes}
-                                        </p>
-                                      )}
-                                    </div>
-                                  )}
-
-                                  {/* Approval Actions */}
-                                  {awaitingApproval && (
-                                    <div className="space-y-2.5 border-t border-primary/20 pt-2.5">
-                                      <div className="flex flex-wrap gap-2">
-                                        <button
-                                          type="button"
-                                          disabled={respondingId === ord.id}
-                                          onClick={() =>
-                                            void handleQuotationDecision(
-                                              ord,
-                                              latest.versionNumber,
-                                              "accept",
-                                            )
-                                          }
-                                          className="inline-flex items-center gap-1.5 rounded-lg bg-gold px-3.5 py-1.5 text-xs font-semibold text-primary-foreground shadow-gold hover:brightness-110 disabled:opacity-60 cursor-pointer"
-                                        >
-                                          <CheckCircle2 className="h-3.5 w-3.5" />
-                                          Accept Quotation (v{latest.versionNumber})
-                                        </button>
-                                        <button
-                                          type="button"
-                                          disabled={respondingId === ord.id}
-                                          onClick={() => {
-                                            setChangeOrderId(ord.id);
-                                            setChangeMode("request_changes");
-                                            setChangeNote("");
-                                          }}
-                                          className="inline-flex items-center gap-1 rounded-lg border border-amber-500/45 bg-amber-500/10 px-3 py-1.5 text-xs font-medium text-amber-300 hover:bg-amber-500/20 cursor-pointer"
-                                        >
-                                          Request Changes
-                                        </button>
-                                        <button
-                                          type="button"
-                                          disabled={respondingId === ord.id}
-                                          onClick={() => {
-                                            setChangeOrderId(ord.id);
-                                            setChangeMode("reject");
-                                            setChangeNote("");
-                                          }}
-                                          className="inline-flex items-center gap-1 rounded-lg border border-destructive/40 bg-destructive/10 px-3 py-1.5 text-xs font-medium text-destructive hover:bg-destructive/20 cursor-pointer"
-                                        >
-                                          <XCircle className="h-3.5 w-3.5" />
-                                          Reject Order
-                                        </button>
-                                      </div>
-
-                                      {changeOrderId === ord.id && (
-                                        <div className="rounded-lg border border-border bg-background p-3 space-y-2">
-                                          <label className="block text-[11px] font-medium text-foreground">
-                                            {changeMode === "request_changes"
-                                              ? "Requested changes *"
-                                              : "Reason for rejecting (optional)"}
-                                            <textarea
-                                              rows={2}
-                                              value={changeNote}
-                                              onChange={(e) => setChangeNote(e.target.value)}
-                                              placeholder={
-                                                changeMode === "request_changes"
-                                                  ? "e.g. Revise freight rate or packaging..."
-                                                  : "e.g. Requirement postponed"
-                                              }
-                                              className="mt-1 w-full rounded-lg border border-input bg-card px-2.5 py-1.5 text-xs text-foreground outline-none focus:border-primary"
-                                            />
-                                          </label>
-                                          <div className="flex gap-2">
-                                            <button
-                                              type="button"
-                                              disabled={
-                                                respondingId === ord.id ||
-                                                (changeMode === "request_changes" &&
-                                                  changeNote.trim().length < 3)
-                                              }
-                                              onClick={() =>
-                                                void handleQuotationDecision(
-                                                  ord,
-                                                  latest.versionNumber,
-                                                  changeMode,
-                                                  changeNote,
-                                                )
-                                              }
-                                              className="rounded-lg bg-gold px-3 py-1.5 text-xs font-semibold text-primary-foreground disabled:opacity-50 cursor-pointer"
-                                            >
-                                              {changeMode === "request_changes"
-                                                ? "Submit Request"
-                                                : "Confirm Rejection"}
-                                            </button>
-                                            <button
-                                              type="button"
-                                              onClick={() => setChangeOrderId(null)}
-                                              className="rounded-lg border border-border px-3 py-1.5 text-xs text-muted-foreground cursor-pointer"
-                                            >
-                                              Cancel
-                                            </button>
-                                          </div>
-                                        </div>
-                                      )}
-                                    </div>
-                                  )}
-
-                                  {latest.customerResponseNote && (
-                                    <p className="text-[11px] text-muted-foreground border-t border-border/60 pt-2">
-                                      <strong className="text-foreground">Your Note:</strong>{" "}
-                                      {latest.customerResponseNote}
-                                    </p>
-                                  )}
-
-                                  {/* Previous Versions History */}
-                                  {older.length > 0 && (
-                                    <div className="border-t border-border/70 pt-2.5 space-y-1.5">
-                                      <p className="text-[10px] font-medium uppercase tracking-wider text-muted-foreground">
-                                        Previous Quotation Versions ({older.length})
-                                      </p>
-                                      {older.map((rev) => (
+                                    {/* Quoted Items */}
+                                    <div className="space-y-1.5 text-xs">
+                                      {latest.items.map((line, i) => (
                                         <div
-                                          key={rev.id}
-                                          className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border/70 bg-background/50 px-2.5 py-1.5 text-[11px]"
+                                          key={`${line.productName}-${i}`}
+                                          className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border/60 bg-background/70 px-2.5 py-2"
                                         >
-                                          <div>
-                                            <span className="font-mono font-semibold text-foreground">
-                                              v{rev.versionNumber}
+                                          <div className="min-w-0">
+                                            <span className="font-medium text-foreground">
+                                              {line.productName}
                                             </span>
-                                            <span className="text-muted-foreground">
-                                              {" "}
-                                              · {formatDateIN(rev.createdAt)} ·{" "}
-                                              {formatINR(rev.totalPaise)}
-                                            </span>
-                                            {rev.customerResponseNote && (
-                                              <span className="block text-[10px] text-muted-foreground">
-                                                Note: {rev.customerResponseNote}
+                                            {line.packaging && (
+                                              <span className="text-muted-foreground">
+                                                {" "}
+                                                · {line.packaging}
                                               </span>
                                             )}
+                                            <span className="block text-[11px] text-muted-foreground">
+                                              {line.quantity.toLocaleString("en-IN")} {line.unit} ×{" "}
+                                              {formatINR(line.unitPricePaise)} +{" "}
+                                              {(line.gstRateBps / 100)
+                                                .toFixed(2)
+                                                .replace(/\.00$/, "")}
+                                              % GST
+                                            </span>
                                           </div>
-                                          <span
-                                            className={`rounded-full border px-2 py-0.5 text-[10px] ${
-                                              REV_BADGE[rev.status] ??
-                                              "border-border text-muted-foreground"
-                                            }`}
-                                          >
-                                            {rev.status}
+                                          <span className="font-semibold text-foreground shrink-0">
+                                            {formatINR(line.lineTotalPaise)}
                                           </span>
                                         </div>
                                       ))}
                                     </div>
-                                  )}
-                                </div>
-                              );
-                            })()}
+
+                                    {/* Breakdown */}
+                                    <div className="rounded-lg border border-border/70 bg-background/80 p-2.5 text-[11px] space-y-1">
+                                      <div className="flex justify-between text-muted-foreground">
+                                        <span>Product Subtotal</span>
+                                        <span>{formatINR(latest.subtotalPaise)}</span>
+                                      </div>
+                                      <div className="flex justify-between text-muted-foreground">
+                                        <span>GST</span>
+                                        <span>{formatINR(latest.taxPaise)}</span>
+                                      </div>
+                                      <div className="flex justify-between text-muted-foreground">
+                                        <span>Packaging</span>
+                                        <span>{formatINR(latest.packagingPaise)}</span>
+                                      </div>
+                                      <div className="flex justify-between text-muted-foreground">
+                                        <span>Freight</span>
+                                        <span>{formatINR(latest.freightPaise)}</span>
+                                      </div>
+                                      {latest.otherChargesPaise > 0 && (
+                                        <div className="flex justify-between text-muted-foreground">
+                                          <span>Other Charges</span>
+                                          <span>{formatINR(latest.otherChargesPaise)}</span>
+                                        </div>
+                                      )}
+                                      {latest.discountPaise > 0 && (
+                                        <div className="flex justify-between text-emerald-400">
+                                          <span>Discount</span>
+                                          <span>− {formatINR(latest.discountPaise)}</span>
+                                        </div>
+                                      )}
+                                      <div className="flex justify-between border-t border-border pt-1.5 text-xs font-semibold text-foreground">
+                                        <span>Final Payable (v{latest.versionNumber})</span>
+                                        <span className="text-primary">
+                                          {formatINR(latest.totalPaise)}
+                                        </span>
+                                      </div>
+                                    </div>
+
+                                    {(latest.paymentTerms || latest.notes) && (
+                                      <div className="text-[11px] text-muted-foreground space-y-0.5">
+                                        {latest.paymentTerms && (
+                                          <p>
+                                            <strong className="text-foreground">Terms:</strong>{" "}
+                                            {latest.paymentTerms}
+                                          </p>
+                                        )}
+                                        {latest.notes && (
+                                          <p>
+                                            <strong className="text-foreground">Notes:</strong>{" "}
+                                            {latest.notes}
+                                          </p>
+                                        )}
+                                      </div>
+                                    )}
+
+                                    {/* Approval Actions */}
+                                    {awaitingApproval && (
+                                      <div className="space-y-2.5 border-t border-primary/20 pt-2.5">
+                                        <div className="flex flex-wrap gap-2">
+                                          <button
+                                            type="button"
+                                            disabled={respondingId === ord.id}
+                                            onClick={() =>
+                                              void handleQuotationDecision(
+                                                ord,
+                                                latest.versionNumber,
+                                                "accept",
+                                              )
+                                            }
+                                            className="inline-flex items-center gap-1.5 rounded-lg bg-gold px-3.5 py-1.5 text-xs font-semibold text-primary-foreground shadow-gold hover:brightness-110 disabled:opacity-60 cursor-pointer"
+                                          >
+                                            <CheckCircle2 className="h-3.5 w-3.5" />
+                                            Accept Quotation (v{latest.versionNumber})
+                                          </button>
+                                          <button
+                                            type="button"
+                                            disabled={respondingId === ord.id}
+                                            onClick={() => {
+                                              setChangeOrderId(ord.id);
+                                              setChangeMode("request_changes");
+                                              setChangeNote("");
+                                            }}
+                                            className="inline-flex items-center gap-1 rounded-lg border border-amber-500/45 bg-amber-500/10 px-3 py-1.5 text-xs font-medium text-amber-300 hover:bg-amber-500/20 cursor-pointer"
+                                          >
+                                            Request Changes
+                                          </button>
+                                          <button
+                                            type="button"
+                                            disabled={respondingId === ord.id}
+                                            onClick={() => {
+                                              setChangeOrderId(ord.id);
+                                              setChangeMode("reject");
+                                              setChangeNote("");
+                                            }}
+                                            className="inline-flex items-center gap-1 rounded-lg border border-destructive/40 bg-destructive/10 px-3 py-1.5 text-xs font-medium text-destructive hover:bg-destructive/20 cursor-pointer"
+                                          >
+                                            <XCircle className="h-3.5 w-3.5" />
+                                            Reject Order
+                                          </button>
+                                        </div>
+
+                                        {changeOrderId === ord.id && (
+                                          <div className="rounded-lg border border-border bg-background p-3 space-y-2">
+                                            <label className="block text-[11px] font-medium text-foreground">
+                                              {changeMode === "request_changes"
+                                                ? "Requested changes *"
+                                                : "Reason for rejecting (optional)"}
+                                              <textarea
+                                                rows={2}
+                                                value={changeNote}
+                                                onChange={(e) => setChangeNote(e.target.value)}
+                                                placeholder={
+                                                  changeMode === "request_changes"
+                                                    ? "e.g. Revise freight rate or packaging..."
+                                                    : "e.g. Requirement postponed"
+                                                }
+                                                className="mt-1 w-full rounded-lg border border-input bg-card px-2.5 py-1.5 text-xs text-foreground outline-none focus:border-primary"
+                                              />
+                                            </label>
+                                            <div className="flex gap-2">
+                                              <button
+                                                type="button"
+                                                disabled={
+                                                  respondingId === ord.id ||
+                                                  (changeMode === "request_changes" &&
+                                                    changeNote.trim().length < 3)
+                                                }
+                                                onClick={() =>
+                                                  void handleQuotationDecision(
+                                                    ord,
+                                                    latest.versionNumber,
+                                                    changeMode,
+                                                    changeNote,
+                                                  )
+                                                }
+                                                className="rounded-lg bg-gold px-3 py-1.5 text-xs font-semibold text-primary-foreground disabled:opacity-50 cursor-pointer"
+                                              >
+                                                {changeMode === "request_changes"
+                                                  ? "Submit Request"
+                                                  : "Confirm Rejection"}
+                                              </button>
+                                              <button
+                                                type="button"
+                                                onClick={() => setChangeOrderId(null)}
+                                                className="rounded-lg border border-border px-3 py-1.5 text-xs text-muted-foreground cursor-pointer"
+                                              >
+                                                Cancel
+                                              </button>
+                                            </div>
+                                          </div>
+                                        )}
+                                      </div>
+                                    )}
+
+                                    {latest.customerResponseNote && (
+                                      <p className="text-[11px] text-muted-foreground border-t border-border/60 pt-2">
+                                        <strong className="text-foreground">Your Note:</strong>{" "}
+                                        {latest.customerResponseNote}
+                                      </p>
+                                    )}
+
+                                    {/* Previous Versions History */}
+                                    {older.length > 0 && (
+                                      <div className="border-t border-border/70 pt-2.5 space-y-1.5">
+                                        <p className="text-[10px] font-medium uppercase tracking-wider text-muted-foreground">
+                                          Previous Quotation Versions ({older.length})
+                                        </p>
+                                        {older.map((rev) => (
+                                          <div
+                                            key={rev.id}
+                                            className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border/70 bg-background/50 px-2.5 py-1.5 text-[11px]"
+                                          >
+                                            <div>
+                                              <span className="font-mono font-semibold text-foreground">
+                                                v{rev.versionNumber}
+                                              </span>
+                                              <span className="text-muted-foreground">
+                                                {" "}
+                                                · {formatDateIN(rev.createdAt)} ·{" "}
+                                                {formatINR(rev.totalPaise)}
+                                              </span>
+                                              {rev.customerResponseNote && (
+                                                <span className="block text-[10px] text-muted-foreground">
+                                                  Note: {rev.customerResponseNote}
+                                                </span>
+                                              )}
+                                            </div>
+                                            <span
+                                              className={`rounded-full border px-2 py-0.5 text-[10px] ${
+                                                REV_BADGE[rev.status] ??
+                                                "border-border text-muted-foreground"
+                                              }`}
+                                            >
+                                              {rev.status}
+                                            </span>
+                                          </div>
+                                        ))}
+                                      </div>
+                                    )}
+                                  </div>
+                                );
+                              })()}
 
                             {/* Products List (when no quotation revision yet) */}
                             {ord.revisions.length === 0 && (
@@ -1493,9 +1500,7 @@ export function TrackOrderPage() {
                                         </span>
                                       )}
                                     </div>
-                                    <span className="font-medium text-emerald-400">
-                                      {d.status}
-                                    </span>
+                                    <span className="font-medium text-emerald-400">{d.status}</span>
                                   </div>
                                 ))}
                               </div>
@@ -1568,8 +1573,7 @@ export function TrackOrderPage() {
                                 <button
                                   type="button"
                                   disabled={
-                                    sendingMsgId === ord.id ||
-                                    !(messageDrafts[ord.id] ?? "").trim()
+                                    sendingMsgId === ord.id || !(messageDrafts[ord.id] ?? "").trim()
                                   }
                                   onClick={() => void handleSendMessage(ord.id)}
                                   className="inline-flex shrink-0 items-center gap-1 rounded-lg bg-gold px-3 py-1.5 text-xs font-semibold text-primary-foreground disabled:opacity-50 cursor-pointer"

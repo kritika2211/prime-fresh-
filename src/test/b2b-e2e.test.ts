@@ -138,7 +138,9 @@ describe("Prime Fresh Oil Mills — Full B2B Platform & Admin E2E Acceptance", (
     const salesExec = salesLogin.principal;
     expect(salesExec.roleName).toBe("Sales Executive");
     await expect(requireStaff("staff.manage", salesExec)).rejects.toThrow("do not have permission");
-    await expect(requireStaff("settings.manage", salesExec)).rejects.toThrow("do not have permission");
+    await expect(requireStaff("settings.manage", salesExec)).rejects.toThrow(
+      "do not have permission",
+    );
     await expect(requireStaff("enquiries.manage", salesExec)).resolves.toMatchObject({
       email: "sales@primefreshoilmills.in",
     });
@@ -149,16 +151,23 @@ describe("Prime Fresh Oil Mills — Full B2B Platform & Admin E2E Acceptance", (
     const catalog = await listAdminCatalog();
     const oilsCategory = catalog.categories.find((c) => c.slug === "edible-oils")!;
     const category = await saveAdminCategory(admin, {
-      name: "Seasonal Seeds", description: "Temporary catalogue category", imageUrl: "",
-      sortOrder: 4, isActive: true,
+      name: "Seasonal Seeds",
+      description: "Temporary catalogue category",
+      imageUrl: "",
+      sortOrder: 4,
+      isActive: true,
     });
     await closeAllDbConnections();
-    expect((await listAdminCatalog()).categories.some(row => row.id === category.id)).toBe(true);
+    expect((await listAdminCatalog()).categories.some((row) => row.id === category.id)).toBe(true);
     await deleteAdminCategory(admin, category.id);
     await closeAllDbConnections();
-    expect((await listAdminCatalog()).categories.some(row => row.id === category.id)).toBe(false);
-    await expect(deleteAdminCategory(admin, oilsCategory.id)).rejects.toThrow("Reassign all products");
-    expect((await listAdminCatalog()).categories.some(row => row.id === oilsCategory.id)).toBe(true);
+    expect((await listAdminCatalog()).categories.some((row) => row.id === category.id)).toBe(false);
+    await expect(deleteAdminCategory(admin, oilsCategory.id)).rejects.toThrow(
+      "Reassign all products",
+    );
+    expect((await listAdminCatalog()).categories.some((row) => row.id === oilsCategory.id)).toBe(
+      true,
+    );
 
     const createdProduct = await saveAdminProduct(admin, {
       name: "Kachi Ghani Mustard Oil (Bulk)",
@@ -436,7 +445,11 @@ describe("Prime Fresh Oil Mills — Full B2B Platform & Admin E2E Acceptance", (
     );
     expect(refreshedPublic.faqs).toHaveLength(initialPublic.faqs.length + 1);
     expect(refreshedPublic.faqs.some((f) => f.answer === "Draft for staff review.")).toBe(false);
-    expect(refreshedPublic.faqs.some(f => f.question === "Do you supply bulk mustard oil across India?")).toBe(true);
+    expect(
+      refreshedPublic.faqs.some(
+        (f) => f.question === "Do you supply bulk mustard oil across India?",
+      ),
+    ).toBe(true);
 
     const aboutPage = await getPublicCmsPage("about");
     expect(aboutPage.page?.title).toBe("About Prime Fresh Oil Mills — Jaipur");
@@ -484,28 +497,44 @@ describe("Prime Fresh Oil Mills — Full B2B Platform & Admin E2E Acceptance", (
     expect(directOrder.orderNumber).toMatch(/^PF-ORD-\d{4}-\d{4}$/);
     expect(directOrder.totalPaise).toBe(761250);
     const before = await listAdminOrders();
-    const original = before.find(row => row.id === directOrder.id)!;
+    const original = before.find((row) => row.id === directOrder.id)!;
     await Promise.all([
       reviewAdminOrder(admin, directOrder.id, "Accepted"),
       reviewAdminOrder(admin, directOrder.id, "Accepted"),
     ]);
-    await expect(reviewAdminOrder(admin, directOrder.id, "Ignored")).rejects.toThrow("already reviewed");
+    await expect(reviewAdminOrder(admin, directOrder.id, "Ignored")).rejects.toThrow(
+      "already reviewed",
+    );
     await reviewAdminOrder(admin, order.id, "Ignored");
-    const beforeArchiveCount = (await listAdminCatalog()).categories.find(row => row.id === oilsCategory.id)!.product_count;
+    const beforeArchiveCount = (await listAdminCatalog()).categories.find(
+      (row) => row.id === oilsCategory.id,
+    )!.product_count;
     await toggleAdminProduct(admin, { id: createdProduct.id, archived: true });
-    expect((await listAdminCatalog()).categories.find(row => row.id === oilsCategory.id)!.product_count).toBe(beforeArchiveCount);
-    await expect(deleteAdminCategory(admin, oilsCategory.id)).rejects.toThrow("Reassign all products");
+    expect(
+      (await listAdminCatalog()).categories.find((row) => row.id === oilsCategory.id)!
+        .product_count,
+    ).toBe(beforeArchiveCount);
+    await expect(deleteAdminCategory(admin, oilsCategory.id)).rejects.toThrow(
+      "Reassign all products",
+    );
     await toggleAdminProduct(admin, { id: createdProduct.id, isActive: false });
     expect(await getPublicProductDetail(createdProduct.slug)).toBeNull();
     await deleteAdminProduct(admin, createdProduct.id);
     await closeAllDbConnections();
     const after = await listAdminOrders();
     expect(after).toHaveLength(before.length);
-    const retained = after.find(row => row.id === directOrder.id)!;
-    expect(retained).toMatchObject({ intake_decision: "Accepted", customer_id: original.customer_id,
-      status: original.status, total_paise: original.total_paise, reviewed_by: admin.fullName });
-    expect(retained.items).toEqual(original.items.map(item => ({ ...item, product_id: null })));
-    expect(after.find(row => row.id === order.id)?.intake_decision).toBe("Ignored");
-    expect((await listAdminCatalog()).products.some(product => product.id === createdProduct.id)).toBe(false);
+    const retained = after.find((row) => row.id === directOrder.id)!;
+    expect(retained).toMatchObject({
+      intake_decision: "Accepted",
+      customer_id: original.customer_id,
+      status: original.status,
+      total_paise: original.total_paise,
+      reviewed_by: admin.fullName,
+    });
+    expect(retained.items).toEqual(original.items.map((item) => ({ ...item, product_id: null })));
+    expect(after.find((row) => row.id === order.id)?.intake_decision).toBe("Ignored");
+    expect(
+      (await listAdminCatalog()).products.some((product) => product.id === createdProduct.id),
+    ).toBe(false);
   });
 });

@@ -281,7 +281,10 @@ export async function runInTransaction<T>(
   const current = new Promise<void>((r) => {
     release = r;
   });
-  queues.set(dbPath, prev.then(() => current));
+  queues.set(
+    dbPath,
+    prev.then(() => current),
+  );
 
   await prev;
   try {
@@ -290,7 +293,9 @@ export async function runInTransaction<T>(
       mkdirSync(dirname(dbPath), { recursive: true, mode: 0o700 });
       const rawDb = new native.DatabaseSync(dbPath);
       try {
-        rawDb.exec("PRAGMA foreign_keys = ON; PRAGMA journal_mode = WAL; PRAGMA busy_timeout = 5000;");
+        rawDb.exec(
+          "PRAGMA foreign_keys = ON; PRAGMA journal_mode = WAL; PRAGMA busy_timeout = 5000;",
+        );
         const client: DbClient = {
           exec: async (sql) => {
             rawDb.exec(sql);

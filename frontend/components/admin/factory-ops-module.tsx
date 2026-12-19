@@ -162,7 +162,9 @@ export function FactoryOpsModule({
           email: String(fd.get("email") ?? ""),
           gstin: String(fd.get("gstin") ?? ""),
           address: String(fd.get("address") ?? ""),
-          supplyType: String(fd.get("supplyType") ?? "Raw Seeds") as (typeof SUPPLIER_TYPES)[number],
+          supplyType: String(
+            fd.get("supplyType") ?? "Raw Seeds",
+          ) as (typeof SUPPLIER_TYPES)[number],
           notes: String(fd.get("notes") ?? ""),
         },
       });
@@ -170,7 +172,10 @@ export function FactoryOpsModule({
       if (res.ok) {
         setShowForm(false);
         setEditingSupplier(null);
-        setNotice({ type: "success", text: editingSupplier ? "Supplier updated." : "Supplier saved." });
+        setNotice({
+          type: "success",
+          text: editingSupplier ? "Supplier updated." : "Supplier saved.",
+        });
         void load();
       } else {
         setNotice({ type: "error", text: res.message });
@@ -212,11 +217,20 @@ export function FactoryOpsModule({
             </h3>
             <label className="text-xs font-medium">
               Supplier Name *
-              <input name="name" required defaultValue={editingSupplier?.name ?? ""} className={`${adminInput} mt-1`} />
+              <input
+                name="name"
+                required
+                defaultValue={editingSupplier?.name ?? ""}
+                className={`${adminInput} mt-1`}
+              />
             </label>
             <label className="text-xs font-medium">
               Supplies
-              <select name="supplyType" defaultValue={editingSupplier?.supply_type ?? "Raw Seeds"} className={`${adminInput} mt-1`}>
+              <select
+                name="supplyType"
+                defaultValue={editingSupplier?.supply_type ?? "Raw Seeds"}
+                className={`${adminInput} mt-1`}
+              >
                 {SUPPLIER_TYPES.map((t) => (
                   <option key={t}>{t}</option>
                 ))}
@@ -224,27 +238,52 @@ export function FactoryOpsModule({
             </label>
             <label className="text-xs font-medium">
               Contact Person
-              <input name="contactPerson" defaultValue={editingSupplier?.contact_person ?? ""} className={`${adminInput} mt-1`} />
+              <input
+                name="contactPerson"
+                defaultValue={editingSupplier?.contact_person ?? ""}
+                className={`${adminInput} mt-1`}
+              />
             </label>
             <label className="text-xs font-medium">
               Phone
-              <input name="phone" defaultValue={editingSupplier?.phone ?? ""} className={`${adminInput} mt-1`} />
+              <input
+                name="phone"
+                defaultValue={editingSupplier?.phone ?? ""}
+                className={`${adminInput} mt-1`}
+              />
             </label>
             <label className="text-xs font-medium">
               Email
-              <input name="email" type="email" defaultValue={editingSupplier?.email ?? ""} className={`${adminInput} mt-1`} />
+              <input
+                name="email"
+                type="email"
+                defaultValue={editingSupplier?.email ?? ""}
+                className={`${adminInput} mt-1`}
+              />
             </label>
             <label className="text-xs font-medium">
               GSTIN
-              <input name="gstin" defaultValue={editingSupplier?.gstin ?? ""} className={`${adminInput} mt-1 uppercase`} />
+              <input
+                name="gstin"
+                defaultValue={editingSupplier?.gstin ?? ""}
+                className={`${adminInput} mt-1 uppercase`}
+              />
             </label>
             <label className="text-xs font-medium sm:col-span-2">
               Address
-              <input name="address" defaultValue={editingSupplier?.address ?? ""} className={`${adminInput} mt-1`} />
+              <input
+                name="address"
+                defaultValue={editingSupplier?.address ?? ""}
+                className={`${adminInput} mt-1`}
+              />
             </label>
             <label className="text-xs font-medium sm:col-span-2">
               Notes
-              <input name="notes" defaultValue={editingSupplier?.notes ?? ""} className={`${adminInput} mt-1`} />
+              <input
+                name="notes"
+                defaultValue={editingSupplier?.notes ?? ""}
+                className={`${adminInput} mt-1`}
+              />
             </label>
             <div className="sm:col-span-2 flex gap-2">
               <button type="submit" disabled={busy} className={adminBtnPrimary}>
@@ -276,7 +315,10 @@ export function FactoryOpsModule({
             {suppliers
               .filter((s) => s.is_active)
               .map((s) => (
-                <div key={s.id} className="rounded-xl lg:rounded-2xl border border-border bg-card p-3.5 sm:p-4 lg:p-5 space-y-2">
+                <div
+                  key={s.id}
+                  className="rounded-xl lg:rounded-2xl border border-border bg-card p-3.5 sm:p-4 lg:p-5 space-y-2"
+                >
                   <div className="flex items-start justify-between gap-2">
                     <div className="min-w-0">
                       <p className="font-mono text-xs text-primary">{s.supplier_code}</p>
@@ -625,7 +667,10 @@ export function FactoryOpsModule({
         ) : (
           <div className="space-y-3 lg:space-y-4">
             {purchases.map((p) => (
-              <div key={p.id} className="rounded-xl lg:rounded-2xl border border-border bg-card p-3.5 sm:p-4 lg:p-5 space-y-2.5 lg:space-y-3">
+              <div
+                key={p.id}
+                className="rounded-xl lg:rounded-2xl border border-border bg-card p-3.5 sm:p-4 lg:p-5 space-y-2.5 lg:space-y-3"
+              >
                 <div className="flex flex-wrap items-start justify-between gap-2.5 sm:gap-3">
                   <div>
                     <div className="flex flex-wrap items-center gap-2">
@@ -639,14 +684,18 @@ export function FactoryOpsModule({
                         </span>
                       )}
                     </div>
-                    <h4 className="mt-1 text-base font-semibold text-foreground">{p.supplier_name}</h4>
+                    <h4 className="mt-1 text-base font-semibold text-foreground">
+                      {p.supplier_name}
+                    </h4>
                     <p className="text-xs text-muted-foreground">
                       Date: {formatDateIN(p.purchase_date)}
                       {p.bill_number ? ` · Bill #${p.bill_number}` : ""} · {p.warehouse}
                     </p>
                   </div>
                   <div className="w-full sm:w-auto flex items-baseline justify-between gap-2 border-t border-border/60 pt-2 sm:block sm:border-0 sm:pt-0 sm:text-right">
-                    <p className="text-lg sm:text-xl font-semibold tabular-nums text-foreground">{formatINR(p.total_paise)}</p>
+                    <p className="text-lg sm:text-xl font-semibold tabular-nums text-foreground">
+                      {formatINR(p.total_paise)}
+                    </p>
                     <p className="text-xs text-muted-foreground tabular-nums">
                       Paid: {formatINR(p.paid_paise)} · Balance:{" "}
                       {formatINR(Math.max(0, p.total_paise - p.paid_paise))}
@@ -672,7 +721,10 @@ export function FactoryOpsModule({
                         const res = await deletePurchaseFn({ data: { id: p.id } });
                         setBusy(false);
                         if (res.ok) {
-                          setNotice({ type: "success", text: `Purchase ${p.purchase_number} deleted.` });
+                          setNotice({
+                            type: "success",
+                            text: `Purchase ${p.purchase_number} deleted.`,
+                          });
                           void load();
                         } else {
                           setNotice({ type: "error", text: res.message });
@@ -737,11 +789,7 @@ export function FactoryOpsModule({
           Record daily seed crushing — raw seeds used and finished oil &amp; de-oiled cake produced.
         </p>
         {canManage && (
-          <button
-            type="button"
-            onClick={() => setShowForm((v) => !v)}
-            className={adminBtnPrimary}
-          >
+          <button type="button" onClick={() => setShowForm((v) => !v)} className={adminBtnPrimary}>
             <Factory className="h-4 w-4" /> {showForm ? "Close Form" : "Record Production"}
           </button>
         )}
@@ -891,7 +939,10 @@ export function FactoryOpsModule({
       ) : (
         <div className="space-y-3 lg:space-y-4">
           {batches.map((b) => (
-            <div key={b.id} className="rounded-xl lg:rounded-2xl border border-border bg-card p-3.5 sm:p-4 lg:p-5 space-y-2.5 lg:space-y-3">
+            <div
+              key={b.id}
+              className="rounded-xl lg:rounded-2xl border border-border bg-card p-3.5 sm:p-4 lg:p-5 space-y-2.5 lg:space-y-3"
+            >
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div className="flex flex-wrap items-center gap-2">
                   <span className="font-mono text-sm font-semibold text-primary">

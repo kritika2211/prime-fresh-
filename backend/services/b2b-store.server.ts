@@ -1,3 +1,4 @@
+import { isUuid } from "@backend/utils/query";
 import { publicBusiness } from "@backend/utils/business";
 import {
   DEFAULT_BUSINESS_PROFILE,
@@ -106,9 +107,7 @@ async function hydrateProducts(
 
   const [images, packaging, specs] = await Promise.all([
     db.all<ProductImageRow>("SELECT * FROM product_images ORDER BY sort_order ASC, created_at ASC"),
-    db.all<PackagingVariantRow>(
-      "SELECT * FROM packaging_variants ORDER BY created_at ASC",
-    ),
+    db.all<PackagingVariantRow>("SELECT * FROM packaging_variants ORDER BY created_at ASC"),
     db.all<ProductSpecRow>(
       "SELECT * FROM product_specifications ORDER BY sort_order ASC, created_at ASC",
     ),
@@ -163,7 +162,9 @@ function parsePageRow(row: {
 }): WebsitePageRow {
   let sections: { heading: string; body: string }[] = [];
   try {
-    const parsed = JSON.parse(row.content_json) as { sections?: { heading: string; body: string }[] };
+    const parsed = JSON.parse(row.content_json) as {
+      sections?: { heading: string; body: string }[];
+    };
     if (Array.isArray(parsed.sections)) sections = parsed.sections;
   } catch {
     sections = [];
@@ -191,8 +192,16 @@ function parsePageRow(row: {
 export async function getPublicContact() {
   if (isSupabaseConfigured()) return sbStore.sbGetPublicContact();
   return withB2BDb(async (db) => {
-    const business = await readSetting<BusinessProfile>(db, "business_profile", DEFAULT_BUSINESS_PROFILE);
-    const integrations = await readSetting<IntegrationsConfig>(db, "integrations", DEFAULT_INTEGRATIONS);
+    const business = await readSetting<BusinessProfile>(
+      db,
+      "business_profile",
+      DEFAULT_BUSINESS_PROFILE,
+    );
+    const integrations = await readSetting<IntegrationsConfig>(
+      db,
+      "integrations",
+      DEFAULT_INTEGRATIONS,
+    );
     return publicBusiness(business, integrations.maps.searchUrl);
   });
 }
@@ -730,7 +739,13 @@ export async function getAdminEnquiryDetail(id: string) {
          WHERE f.enquiry_id = ? ORDER BY f.scheduled_at DESC`,
         [id],
       ),
-      db.all<{ id: string; quotation_number: string; status: string; total_paise: number; created_at: string }>(
+      db.all<{
+        id: string;
+        quotation_number: string;
+        status: string;
+        total_paise: number;
+        created_at: string;
+      }>(
         "SELECT id, quotation_number, status, total_paise, created_at FROM quotations WHERE enquiry_id = ? ORDER BY created_at DESC",
         [id],
       ),
@@ -823,7 +838,12 @@ export async function addAdminEnquiryNote(actor: StaffPrincipal, enquiryId: stri
 
 export async function scheduleEnquiryFollowUp(
   actor: StaffPrincipal,
-  input: { enquiryId: string; scheduledAt: string; summary: string; assignedTo?: string | null | undefined },
+  input: {
+    enquiryId: string;
+    scheduledAt: string;
+    summary: string;
+    assignedTo?: string | null | undefined;
+  },
 ) {
   if (isSupabaseConfigured()) return sbStore.sbScheduleFollowUp(actor, input);
   return withB2BDb(async (db) => {
@@ -1092,19 +1112,51 @@ export async function getAdminCustomerDetail(id: string) {
     }>("SELECT * FROM customers WHERE id = ?", [id]);
     if (!customer) throw new Error("Customer not found.");
     const [addresses, enquiries, quotations, orders] = await Promise.all([
-      db.all<{ id: string; address_type: string; line1: string; line2: string; city: string; state: string; postal_code: string; is_default: number }>(
+      db.all<{
+        id: string;
+        address_type: string;
+        line1: string;
+        line2: string;
+        city: string;
+        state: string;
+        postal_code: string;
+        is_default: number;
+      }>(
         "SELECT * FROM customer_addresses WHERE customer_id = ? ORDER BY address_type, is_default DESC",
         [id],
       ),
-      db.all<{ id: string; enquiry_code: string; product_name: string; quantity: number; unit: string; status: string; created_at: string }>(
+      db.all<{
+        id: string;
+        enquiry_code: string;
+        product_name: string;
+        quantity: number;
+        unit: string;
+        status: string;
+        created_at: string;
+      }>(
         "SELECT id, enquiry_code, product_name, quantity, unit, status, created_at FROM enquiries WHERE customer_id = ? ORDER BY created_at DESC",
         [id],
       ),
-      db.all<{ id: string; quotation_number: string; status: string; total_paise: number; validity_date: string; created_at: string }>(
+      db.all<{
+        id: string;
+        quotation_number: string;
+        status: string;
+        total_paise: number;
+        validity_date: string;
+        created_at: string;
+      }>(
         "SELECT id, quotation_number, status, total_paise, validity_date, created_at FROM quotations WHERE customer_id = ? ORDER BY created_at DESC",
         [id],
       ),
-      db.all<{ id: string; order_number: string; status: string; payment_status: string; total_paise: number; paid_paise: number; created_at: string }>(
+      db.all<{
+        id: string;
+        order_number: string;
+        status: string;
+        payment_status: string;
+        total_paise: number;
+        paid_paise: number;
+        created_at: string;
+      }>(
         "SELECT id, order_number, status, payment_status, total_paise, paid_paise, created_at FROM orders WHERE customer_id = ? ORDER BY created_at DESC",
         [id],
       ),
@@ -1209,7 +1261,10 @@ export async function archiveAdminCustomer(actor: StaffPrincipal, id: string) {
 // ADMIN QUOTATIONS & PDF
 // ============================================================================
 
-export async function listAdminQuotations(filters?: { search?: string | undefined; status?: string | undefined }) {
+export async function listAdminQuotations(filters?: {
+  search?: string | undefined;
+  status?: string | undefined;
+}) {
   if (isSupabaseConfigured()) return sbStore.sbListAdminQuotations(filters);
   return withB2BDb(async (db) => {
     const where: string[] = [];
@@ -1293,10 +1348,12 @@ export async function createAdminQuotation(
   const calc = calculateQuotationTotals(input.items, input.discountPaise, input.freightPaise);
 
   return withB2BDb(async (db) => {
-    const customer = await db.get<{ id: string; business_name: string; email: string; phone: string }>(
-      "SELECT id, business_name, email, phone FROM customers WHERE id = ?",
-      [input.customerId],
-    );
+    const customer = await db.get<{
+      id: string;
+      business_name: string;
+      email: string;
+      phone: string;
+    }>("SELECT id, business_name, email, phone FROM customers WHERE id = ?", [input.customerId]);
     if (!customer) throw new Error("Selected customer not found.");
 
     const business = await readSetting<BusinessProfile>(
@@ -1518,7 +1575,13 @@ export async function generateAdminQuotationPdf(actor: StaffPrincipal, quotation
     });
 
     const billingAddress = billingAddr
-      ? [billingAddr.line1, billingAddr.line2, billingAddr.city, billingAddr.state, billingAddr.postal_code]
+      ? [
+          billingAddr.line1,
+          billingAddr.line2,
+          billingAddr.city,
+          billingAddr.state,
+          billingAddr.postal_code,
+        ]
           .filter(Boolean)
           .join(", ")
       : "";
@@ -1569,7 +1632,11 @@ export async function generateAdminQuotationPdf(actor: StaffPrincipal, quotation
 // ADMIN ORDERS
 // ============================================================================
 
-export async function reviewAdminOrder(actor: StaffPrincipal, id: string, decision: "Accepted" | "Ignored") {
+export async function reviewAdminOrder(
+  actor: StaffPrincipal,
+  id: string,
+  decision: "Accepted" | "Ignored",
+) {
   if (isSupabaseConfigured()) return sbStore.sbReviewAdminOrder(actor, id, decision);
   const changed = await withB2BDb(async (db) => {
     const result = await db.run(
@@ -1577,8 +1644,12 @@ export async function reviewAdminOrder(actor: StaffPrincipal, id: string, decisi
       [decision, new Date().toISOString(), actor.fullName, id],
     );
     if (!result.changes) {
-      const current = await db.get<{ intake_decision: string }>("SELECT intake_decision FROM orders WHERE id=?", [id]);
-      if (current?.intake_decision !== decision) throw new Error("Order is missing or already reviewed.");
+      const current = await db.get<{ intake_decision: string }>(
+        "SELECT intake_decision FROM orders WHERE id=?",
+        [id],
+      );
+      if (current?.intake_decision !== decision)
+        throw new Error("Order is missing or already reviewed.");
       return false;
     }
     return true;
@@ -1599,7 +1670,10 @@ export async function reviewAdminOrder(actor: StaffPrincipal, id: string, decisi
   return true;
 }
 
-export async function listAdminOrders(filters?: { search?: string | undefined; status?: string | undefined }) {
+export async function listAdminOrders(filters?: {
+  search?: string | undefined;
+  status?: string | undefined;
+}) {
   if (isSupabaseConfigured()) return sbStore.sbListAdminOrders(filters);
   return withB2BDb(async (db) => {
     const where: string[] = [];
@@ -1680,7 +1754,12 @@ export async function listAdminOrders(filters?: { search?: string | undefined; s
       lr_number: string;
       status: string;
     }>("SELECT id, order_id, dispatch_number, transporter_name, lr_number, status FROM dispatches");
-    const history = await db.all<{entity_id:string; action:string; created_at:string; status:string | null}>(
+    const history = await db.all<{
+      entity_id: string;
+      action: string;
+      created_at: string;
+      status: string | null;
+    }>(
       "SELECT entity_id, action, created_at, json_extract(details_json, '$.status') AS status FROM audit_logs WHERE entity_type='order' ORDER BY created_at",
     );
     const workflowMap = await getBulkOrderWorkflowMapWithDb(
@@ -1692,7 +1771,7 @@ export async function listAdminOrders(filters?: { search?: string | undefined; s
       const wf = workflowMap.get(r.id);
       return {
         ...r,
-        history: history.filter(event => event.entity_id === r.id),
+        history: history.filter((event) => event.entity_id === r.id),
         is_guest_order: !r.customer_auth_user_id,
         billing_address: r.billing_address || wf?.billingAddress || "",
         current_quotation_version:
@@ -2055,10 +2134,12 @@ export async function updateAdminOrderPricing(
 ) {
   if (isSupabaseConfigured()) return sbStore.sbUpdateAdminOrderPricing(actor, input);
   return withB2BDb(async (db) => {
-    const order = await db.get<{ id: string; order_number: string; paid_paise: number; status: OrderStatus }>(
-      "SELECT id, order_number, paid_paise, status FROM orders WHERE id = ?",
-      [input.orderId],
-    );
+    const order = await db.get<{
+      id: string;
+      order_number: string;
+      paid_paise: number;
+      status: OrderStatus;
+    }>("SELECT id, order_number, paid_paise, status FROM orders WHERE id = ?", [input.orderId]);
     if (!order) throw new Error("Order not found.");
 
     const existingItems = await db.all<{
@@ -2068,9 +2149,10 @@ export async function updateAdminOrderPricing(
       packaging: string;
       quantity: number;
       unit: string;
-    }>("SELECT id, product_id, product_name, packaging, quantity, unit FROM order_items WHERE order_id = ?", [
-      input.orderId,
-    ]);
+    }>(
+      "SELECT id, product_id, product_name, packaging, quantity, unit FROM order_items WHERE order_id = ?",
+      [input.orderId],
+    );
     const byId = new Map(existingItems.map((i) => [i.id, i]));
 
     const calcInputs: QuotationLineInput[] = input.items.map((line) => {
@@ -2203,7 +2285,15 @@ export async function saveAdminProduct(
     isFeatured: boolean;
     additionalImages: { imageUrl: string; altText: string }[];
     specifications: { specKey: string; specValue: string; unit: string }[];
-    packagingVariants: { id?: string | undefined; isActive?: boolean | undefined; name: string; packSize: string; unit: string; material: string; notes: string }[];
+    packagingVariants: {
+      id?: string | undefined;
+      isActive?: boolean | undefined;
+      name: string;
+      packSize: string;
+      unit: string;
+      material: string;
+      notes: string;
+    }[];
   },
 ) {
   if (isSupabaseConfigured()) return sbStore.sbSaveAdminProduct(actor, input);
@@ -2301,10 +2391,17 @@ export async function saveAdminProduct(
       );
     }
 
-    await recordAuditLog(db, actor, input.id ? "update_product" : "create_product", "product", productId, {
-      name: input.name.trim(),
-      isActive: input.isActive,
-    });
+    await recordAuditLog(
+      db,
+      actor,
+      input.id ? "update_product" : "create_product",
+      "product",
+      productId,
+      {
+        name: input.name.trim(),
+        isActive: input.isActive,
+      },
+    );
     return { id: productId, slug: baseSlug };
   });
 }
@@ -2320,7 +2417,12 @@ export async function deleteAdminProduct(actor: StaffPrincipal, id: string) {
 
 export async function toggleAdminProduct(
   actor: StaffPrincipal,
-  input: { id: string; isActive?: boolean | undefined; isFeatured?: boolean | undefined; archived?: boolean | undefined },
+  input: {
+    id: string;
+    isActive?: boolean | undefined;
+    isFeatured?: boolean | undefined;
+    archived?: boolean | undefined;
+  },
 ) {
   if (isSupabaseConfigured()) return sbStore.sbToggleAdminProduct(actor, input);
   return withB2BDb(async (db) => {
@@ -2335,7 +2437,9 @@ export async function toggleAdminProduct(
       params.push(input.isFeatured ? 1 : 0);
     }
     if (input.archived !== undefined) {
-      updates.push(input.archived ? "archived_at = CURRENT_TIMESTAMP, is_active = 0" : "archived_at = NULL");
+      updates.push(
+        input.archived ? "archived_at = CURRENT_TIMESTAMP, is_active = 0" : "archived_at = NULL",
+      );
     }
     params.push(input.id);
     await db.run(`UPDATE products SET ${updates.join(", ")} WHERE id = ?`, params);
@@ -2345,7 +2449,14 @@ export async function toggleAdminProduct(
 
 export async function saveAdminCategory(
   actor: StaffPrincipal,
-  input: { id?: string | undefined; name: string; description: string; imageUrl: string; sortOrder: number; isActive: boolean },
+  input: {
+    id?: string | undefined;
+    name: string;
+    description: string;
+    imageUrl: string;
+    sortOrder: number;
+    isActive: boolean;
+  },
 ) {
   if (isSupabaseConfigured()) return sbStore.sbSaveAdminCategory(actor, input);
   return withB2BDb(async (db) => {
@@ -2355,15 +2466,38 @@ export async function saveAdminCategory(
     if (input.id) {
       await db.run(
         "UPDATE product_categories SET name=?, slug=?, description=?, image_url=?, sort_order=?, is_active=?, updated_at=CURRENT_TIMESTAMP WHERE id=?",
-        [input.name.trim(), slug, input.description.trim(), input.imageUrl.trim(), input.sortOrder, input.isActive ? 1 : 0, id],
+        [
+          input.name.trim(),
+          slug,
+          input.description.trim(),
+          input.imageUrl.trim(),
+          input.sortOrder,
+          input.isActive ? 1 : 0,
+          id,
+        ],
       );
     } else {
       await db.run(
         "INSERT INTO product_categories (id, slug, name, description, image_url, sort_order, is_active) VALUES (?, ?, ?, ?, ?, ?, ?)",
-        [id, slug, input.name.trim(), input.description.trim(), input.imageUrl.trim(), input.sortOrder, input.isActive ? 1 : 0],
+        [
+          id,
+          slug,
+          input.name.trim(),
+          input.description.trim(),
+          input.imageUrl.trim(),
+          input.sortOrder,
+          input.isActive ? 1 : 0,
+        ],
       );
     }
-    await recordAuditLog(db, actor, input.id ? "update_category" : "create_category", "category", id, { name: input.name });
+    await recordAuditLog(
+      db,
+      actor,
+      input.id ? "update_category" : "create_category",
+      "category",
+      id,
+      { name: input.name },
+    );
     return { id };
   });
 }
@@ -2371,9 +2505,14 @@ export async function saveAdminCategory(
 export async function deleteAdminCategory(actor: StaffPrincipal, id: string) {
   if (isSupabaseConfigured()) return sbStore.sbDeleteAdminCategory(actor, id);
   return withB2BDb(async (db) => {
-    const count = await db.get<{ n: number }>("SELECT COUNT(*) AS n FROM products WHERE category_id = ?", [id]);
+    const count = await db.get<{ n: number }>(
+      "SELECT COUNT(*) AS n FROM products WHERE category_id = ?",
+      [id],
+    );
     if (Number(count?.n ?? 0) > 0) {
-      throw new Error("Reassign all products, including archived products, before removing this category.");
+      throw new Error(
+        "Reassign all products, including archived products, before removing this category.",
+      );
     }
     await db.run("DELETE FROM product_categories WHERE id = ?", [id]);
     await recordAuditLog(db, actor, "delete_category", "category", id);
@@ -2399,15 +2538,35 @@ export async function saveAdminPackagingVariant(
     if (input.id) {
       await db.run(
         "UPDATE packaging_variants SET product_id=?, name=?, pack_size=?, unit=?, material=?, notes=?, is_active=?, updated_at=CURRENT_TIMESTAMP WHERE id=?",
-        [input.productId, input.name.trim(), input.packSize.trim(), input.unit.trim(), input.material.trim(), input.notes.trim(), input.isActive ? 1 : 0, id],
+        [
+          input.productId,
+          input.name.trim(),
+          input.packSize.trim(),
+          input.unit.trim(),
+          input.material.trim(),
+          input.notes.trim(),
+          input.isActive ? 1 : 0,
+          id,
+        ],
       );
     } else {
       await db.run(
         "INSERT INTO packaging_variants (id, product_id, name, pack_size, unit, material, notes, is_active) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
-        [id, input.productId, input.name.trim(), input.packSize.trim(), input.unit.trim(), input.material.trim(), input.notes.trim(), input.isActive ? 1 : 0],
+        [
+          id,
+          input.productId,
+          input.name.trim(),
+          input.packSize.trim(),
+          input.unit.trim(),
+          input.material.trim(),
+          input.notes.trim(),
+          input.isActive ? 1 : 0,
+        ],
       );
     }
-    await recordAuditLog(db, actor, "save_packaging_variant", "packaging_variant", id, { name: input.name });
+    await recordAuditLog(db, actor, "save_packaging_variant", "packaging_variant", id, {
+      name: input.name,
+    });
     return { id };
   });
 }
@@ -2462,18 +2621,27 @@ export async function getAdminInventory() {
         if (i.item_type === "product") {
           const key = `${i.product_name.trim().toLowerCase()}::${i.unit.trim().toLowerCase()}`;
           const already = appliedReservedByKey.get(key) ?? 0;
-          const totalReserved = computeReservedQuantityForUnit(reservedLines, i.product_name, i.unit);
+          const totalReserved = computeReservedQuantityForUnit(
+            reservedLines,
+            i.product_name,
+            i.unit,
+          );
           reservedQuantity = Math.max(0, Math.round((totalReserved - already) * 1000) / 1000);
           appliedReservedByKey.set(key, already + reservedQuantity);
         }
-        const netAvailableQuantity = Math.max(0, Math.round((quantity - reservedQuantity) * 1000) / 1000);
+        const netAvailableQuantity = Math.max(
+          0,
+          Math.round((quantity - reservedQuantity) * 1000) / 1000,
+        );
         return {
           ...i,
           quantity,
           reservedQuantity,
           netAvailableQuantity,
           reorderLevel: i.reorder_level_milliunits / 1000,
-          isLowStock: i.reorder_level_milliunits > 0 && netAvailableQuantity * 1000 <= i.reorder_level_milliunits,
+          isLowStock:
+            i.reorder_level_milliunits > 0 &&
+            netAvailableQuantity * 1000 <= i.reorder_level_milliunits,
         };
       }),
       movements: movements.map((m) => ({ ...m, delta: m.delta_milliunits / 1000 })),
@@ -2500,7 +2668,8 @@ export async function recordAdminStockMovement(
   if (isSupabaseConfigured()) return sbStore.sbRecordStockMovement(actor, input);
   return withB2BDb(async (db) => {
     const deltaMilli = Math.round(input.quantityDelta * 1000);
-    const reorderMilli = input.reorderLevel !== undefined ? Math.round(input.reorderLevel * 1000) : undefined;
+    const reorderMilli =
+      input.reorderLevel !== undefined ? Math.round(input.reorderLevel * 1000) : undefined;
 
     let inv = await db.get<{ id: string; quantity_milliunits: number }>(
       "SELECT id, quantity_milliunits FROM inventory WHERE warehouse=? AND product_name=? AND item_type=? AND unit=?",
@@ -2679,13 +2848,15 @@ export async function saveAdminDispatch(
     }
 
     if (input.status === "In Transit") {
-      await db.run("UPDATE orders SET status = 'Dispatched', updated_at = CURRENT_TIMESTAMP WHERE id = ?", [
-        input.orderId,
-      ]);
+      await db.run(
+        "UPDATE orders SET status = 'Dispatched', updated_at = CURRENT_TIMESTAMP WHERE id = ?",
+        [input.orderId],
+      );
     } else if (input.status === "Delivered") {
-      await db.run("UPDATE orders SET status = 'Delivered', updated_at = CURRENT_TIMESTAMP WHERE id = ?", [
-        input.orderId,
-      ]);
+      await db.run(
+        "UPDATE orders SET status = 'Delivered', updated_at = CURRENT_TIMESTAMP WHERE id = ?",
+        [input.orderId],
+      );
     }
 
     // Deduct dispatched items from available stock AT MOST ONCE per order (prevent double-counting)
@@ -2735,12 +2906,19 @@ export async function saveAdminDispatch(
       }
     }
 
-    await recordAuditLog(db, actor, input.id ? "update_dispatch" : "create_dispatch", "dispatch", dispatchId, {
-      orderNumber: order.order_number,
-      status: input.status,
-      lrNumber: input.lrNumber,
-      stockDeductedCount,
-    });
+    await recordAuditLog(
+      db,
+      actor,
+      input.id ? "update_dispatch" : "create_dispatch",
+      "dispatch",
+      dispatchId,
+      {
+        orderNumber: order.order_number,
+        status: input.status,
+        lrNumber: input.lrNumber,
+        stockDeductedCount,
+      },
+    );
     return { id: dispatchId, stockDeductedCount };
   }).then(async (res) => {
     const dispatchNote = [
@@ -2850,7 +3028,9 @@ export async function deleteAdminMediaAsset(actor: StaffPrincipal, id: string) {
     );
     if (!asset) throw new Error("Media asset not found.");
     await db.run("DELETE FROM media_assets WHERE id = ?", [id]);
-    await recordAuditLog(db, actor, "delete_media", "media_asset", id, { fileName: asset.file_name });
+    await recordAuditLog(db, actor, "delete_media", "media_asset", id, {
+      fileName: asset.file_name,
+    });
     return asset;
   });
   removeStoredFileIfLocal(row.url);
@@ -2858,7 +3038,15 @@ export async function deleteAdminMediaAsset(actor: StaffPrincipal, id: string) {
 
 export async function saveAdminTestimonial(
   actor: StaffPrincipal,
-  input: { id?: string | undefined; authorName: string; companyName: string; roleTitle: string; quote: string; isPublished: boolean; sortOrder: number },
+  input: {
+    id?: string | undefined;
+    authorName: string;
+    companyName: string;
+    roleTitle: string;
+    quote: string;
+    isPublished: boolean;
+    sortOrder: number;
+  },
 ) {
   if (isSupabaseConfigured()) return sbStore.sbSaveTestimonial(actor, input);
   return withB2BDb(async (db) => {
@@ -2866,12 +3054,28 @@ export async function saveAdminTestimonial(
     if (input.id) {
       await db.run(
         "UPDATE testimonials SET author_name=?, company_name=?, role_title=?, quote=?, is_published=?, sort_order=?, updated_at=CURRENT_TIMESTAMP WHERE id=?",
-        [input.authorName.trim(), input.companyName.trim(), input.roleTitle.trim(), input.quote.trim(), input.isPublished ? 1 : 0, input.sortOrder, id],
+        [
+          input.authorName.trim(),
+          input.companyName.trim(),
+          input.roleTitle.trim(),
+          input.quote.trim(),
+          input.isPublished ? 1 : 0,
+          input.sortOrder,
+          id,
+        ],
       );
     } else {
       await db.run(
         "INSERT INTO testimonials (id, author_name, company_name, role_title, quote, is_published, sort_order) VALUES (?, ?, ?, ?, ?, ?, ?)",
-        [id, input.authorName.trim(), input.companyName.trim(), input.roleTitle.trim(), input.quote.trim(), input.isPublished ? 1 : 0, input.sortOrder],
+        [
+          id,
+          input.authorName.trim(),
+          input.companyName.trim(),
+          input.roleTitle.trim(),
+          input.quote.trim(),
+          input.isPublished ? 1 : 0,
+          input.sortOrder,
+        ],
       );
     }
     await recordAuditLog(db, actor, "save_testimonial", "testimonial", id);
@@ -2889,7 +3093,14 @@ export async function deleteAdminTestimonial(actor: StaffPrincipal, id: string) 
 
 export async function saveAdminFaq(
   actor: StaffPrincipal,
-  input: { id?: string | undefined; question: string; answer: string; category: string; isPublished: boolean; sortOrder: number },
+  input: {
+    id?: string | undefined;
+    question: string;
+    answer: string;
+    category: string;
+    isPublished: boolean;
+    sortOrder: number;
+  },
 ) {
   if (isSupabaseConfigured()) return sbStore.sbSaveFaq(actor, input);
   return withB2BDb(async (db) => {
@@ -2897,12 +3108,26 @@ export async function saveAdminFaq(
     if (input.id) {
       await db.run(
         "UPDATE faqs SET question=?, answer=?, category=?, is_published=?, sort_order=?, updated_at=CURRENT_TIMESTAMP WHERE id=?",
-        [input.question.trim(), input.answer.trim(), input.category.trim() || "General", input.isPublished ? 1 : 0, input.sortOrder, id],
+        [
+          input.question.trim(),
+          input.answer.trim(),
+          input.category.trim() || "General",
+          input.isPublished ? 1 : 0,
+          input.sortOrder,
+          id,
+        ],
       );
     } else {
       await db.run(
         "INSERT INTO faqs (id, question, answer, category, is_published, sort_order) VALUES (?, ?, ?, ?, ?, ?)",
-        [id, input.question.trim(), input.answer.trim(), input.category.trim() || "General", input.isPublished ? 1 : 0, input.sortOrder],
+        [
+          id,
+          input.question.trim(),
+          input.answer.trim(),
+          input.category.trim() || "General",
+          input.isPublished ? 1 : 0,
+          input.sortOrder,
+        ],
       );
     }
     await recordAuditLog(db, actor, "save_faq", "faq", id);
@@ -2974,12 +3199,22 @@ export async function getAdminReports() {
            SUM(CASE WHEN status NOT IN ('Won','Lost') THEN 1 ELSE 0 END) AS open
          FROM enquiries`,
       ),
-      db.all<{ product_name: string; order_count: number; total_quantity: number; total_paise: number }>(
+      db.all<{
+        product_name: string;
+        order_count: number;
+        total_quantity: number;
+        total_paise: number;
+      }>(
         `SELECT product_name, COUNT(DISTINCT order_id) AS order_count,
            SUM(quantity) AS total_quantity, SUM(line_total_paise) AS total_paise
          FROM order_items GROUP BY product_name ORDER BY total_paise DESC`,
       ),
-      db.all<{ business_name: string; order_count: number; total_paise: number; paid_paise: number }>(
+      db.all<{
+        business_name: string;
+        order_count: number;
+        total_paise: number;
+        paid_paise: number;
+      }>(
         `SELECT c.business_name, COUNT(o.id) AS order_count,
            COALESCE(SUM(o.total_paise), 0) AS total_paise,
            COALESCE(SUM(o.paid_paise), 0) AS paid_paise
@@ -3028,7 +3263,12 @@ export async function getAdminReports() {
         open: Number(conversionSummary?.open ?? 0),
         rate:
           Number(conversionSummary?.total ?? 0) > 0
-            ? Number(((Number(conversionSummary?.won ?? 0) / Number(conversionSummary?.total ?? 0)) * 100).toFixed(1))
+            ? Number(
+                (
+                  (Number(conversionSummary?.won ?? 0) / Number(conversionSummary?.total ?? 0)) *
+                  100
+                ).toFixed(1),
+              )
             : 0,
       },
       salesByProduct,
@@ -3120,7 +3360,11 @@ export async function updateAdminStaffMember(
   });
 }
 
-export async function resetAdminStaffPassword(actor: StaffPrincipal, staffId: string, newPassword: string) {
+export async function resetAdminStaffPassword(
+  actor: StaffPrincipal,
+  staffId: string,
+  newPassword: string,
+) {
   if (isSupabaseConfigured()) return sbStore.sbResetStaffPassword(actor, staffId, newPassword);
   const hash = await hashPassword(newPassword);
   return withB2BDb(async (db) => {
@@ -3147,10 +3391,10 @@ export async function updateAdminRolePermissions(
     }
     await db.run("DELETE FROM role_permissions WHERE role_id = ?", [roleId]);
     for (const permId of permissionIds) {
-      await db.run("INSERT OR IGNORE INTO role_permissions (role_id, permission_id) VALUES (?, ?)", [
-        roleId,
-        permId,
-      ]);
+      await db.run(
+        "INSERT OR IGNORE INTO role_permissions (role_id, permission_id) VALUES (?, ?)",
+        [roleId, permId],
+      );
     }
     await recordAuditLog(db, actor, "update_role_permissions", "role", roleId, {
       roleName: role.name,
@@ -3252,7 +3496,8 @@ function mapSqlitePublicQuoteStatus(
 export async function getPublicQuoteByRef(ref: string): Promise<sbStore.PublicQuoteSummary | null> {
   if (isSupabaseConfigured()) return sbStore.sbGetPublicQuoteByRef(ref);
   const clean = ref.trim();
-  if (!clean) return null;
+  // Public links carry the record's random UUID; sequential reference codes are guessable.
+  if (!isUuid(clean)) return null;
 
   return withB2BDb(async (db) => {
     let enquiry = await db.get<Record<string, unknown>>(
@@ -3403,6 +3648,10 @@ export async function respondToPublicQuote(
   const cleanNote = note.trim();
   if (decision === "changes_requested" && cleanNote.length < 3) {
     throw new Error("Please describe the pricing or packaging changes you are requesting.");
+  }
+
+  if (!isUuid(clean)) {
+    throw new Error("No active sent quotation was found for this reference.");
   }
 
   await withB2BDb(async (db) => {

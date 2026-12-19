@@ -1,0 +1,9 @@
+{$SITE_DOMAIN} {
+	encode zstd gzip
+	header Strict-Transport-Security "max-age=31536000"
+	reverse_proxy app:3000 {
+		# The app rate-limits by these headers, so never pass through what a client sent.
+		header_up -CF-Connecting-IP
+		header_up X-Real-IP {remote_host}
+	}
+}

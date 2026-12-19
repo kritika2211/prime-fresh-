@@ -370,7 +370,8 @@ export function EnquiriesModule({
             aria-label="Export enquiries CSV"
             className="inline-flex h-9 shrink-0 items-center justify-center gap-1 rounded-lg border border-white/[0.1] bg-white/[0.045] px-2.5 text-xs font-medium text-foreground transition hover:bg-white/[0.08] cursor-pointer"
           >
-            <Download className="h-3.5 w-3.5" /> <span className="hidden min-[360px]:inline">CSV</span>
+            <Download className="h-3.5 w-3.5" />{" "}
+            <span className="hidden min-[360px]:inline">CSV</span>
           </button>
         </div>
       </div>
@@ -566,14 +567,32 @@ export function EnquiriesModule({
                     {String(detail?.enquiry["enquiry_code"] ?? "")}
                   </p>
                   <h3 className="text-lg sm:text-xl font-semibold text-foreground">
-                    {String(detail?.enquiry["company_name"] || detail?.enquiry["full_name"] || "Enquiry")}
+                    {String(
+                      detail?.enquiry["company_name"] || detail?.enquiry["full_name"] || "Enquiry",
+                    )}
                   </h3>
                   {detail && (
                     <p className="mt-0.5 text-xs text-muted-foreground">
-                      {String(detail.enquiry["full_name"])} · {String(detail.enquiry["delivery_location"])}
+                      {String(detail.enquiry["full_name"])} ·{" "}
+                      {String(detail.enquiry["delivery_location"])}
                     </p>
                   )}
                 </div>
+                {detail && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const link = `${window.location.origin}/quote/${String(detail.enquiry["id"])}`;
+                      navigator.clipboard.writeText(link).then(
+                        () => setNotice({ type: "success", text: "Quote link copied." }),
+                        () => setNotice({ type: "error", text: `Copy this quote link: ${link}` }),
+                      );
+                    }}
+                    className="ml-auto shrink-0 rounded-xl border border-border px-2.5 py-1.5 text-xs font-medium hover:bg-secondary cursor-pointer"
+                  >
+                    Copy quote link
+                  </button>
+                )}
                 <button
                   type="button"
                   aria-label="Close detail"
@@ -702,7 +721,9 @@ export function EnquiriesModule({
                             <button
                               type="button"
                               disabled={busy || !lostReasonDraft.trim()}
-                              onClick={() => void handleStatusChange(enq.id, "Lost", lostReasonDraft)}
+                              onClick={() =>
+                                void handleStatusChange(enq.id, "Lost", lostReasonDraft)
+                              }
                               className={adminBtnPrimary}
                             >
                               Save Reason

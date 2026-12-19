@@ -146,7 +146,8 @@ export async function verifySupabaseConnection(): Promise<{
       connected: false,
       projectHost: "",
       schemaReady: false,
-      message: "Add SUPABASE_URL, VITE_SUPABASE_URL, VITE_SUPABASE_PUBLISHABLE_KEY, and SUPABASE_SECRET_KEY to .env.local.",
+      message:
+        "Add SUPABASE_URL, VITE_SUPABASE_URL, VITE_SUPABASE_PUBLISHABLE_KEY, and SUPABASE_SECRET_KEY to .env.local.",
     };
   }
 

@@ -5,7 +5,8 @@ import { SITE_NAME, canonicalUrl } from "@frontend/utils/seo";
 export const Route = createFileRoute("/notifications")({
   head: () => {
     const title = `Notifications | ${SITE_NAME}`;
-    const description = "View your Prime Fresh Oil Mills order notifications, quotation updates, and dispatch alerts.";
+    const description =
+      "View your Prime Fresh Oil Mills order notifications, quotation updates, and dispatch alerts.";
     const url = canonicalUrl("/notifications");
     return {
       meta: [

@@ -13,7 +13,7 @@ export const Route = createFileRoute("/quote/$id")({
   },
   head: ({ params }) => ({
     meta: [
-      { title: `Quotation ${params.id} | ${SITE_NAME}` },
+      { title: `Your quotation | ${SITE_NAME}` },
       { name: "robots", content: "noindex, nofollow" },
     ],
   }),

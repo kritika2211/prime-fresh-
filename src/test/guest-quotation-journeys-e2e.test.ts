@@ -91,7 +91,7 @@ describe("Prime Fresh Complete B2B Journeys A–E (Guest Checkout, OTP Tracking,
         businessName: "Jaipur Spice & Oil Traders",
         contactPerson: "Ramesh Agarwal",
         phone: "+91 98290 55511",
-        email: "", // Optional email omitted for guest checkout!
+        email: "ramesh@jaipurspice.test",
         gstin: "08ABCDE1234F1Z5",
         billingSameAsDelivery: false,
         billingAddress: "Head Office 12, Johari Bazar, Jaipur, Rajasthan 302003",
@@ -199,7 +199,11 @@ describe("Prime Fresh Complete B2B Journeys A–E (Guest Checkout, OTP Tracking,
     expect(order1Row.status).toBe("Request Received");
     expect(order1Row.billing_address).toContain("Johari Bazar");
     // order_received in-app notification is sent while unconfigured external channels are honestly logged as skipped_not_configured
-    expect(order1Row.notifications.some((n) => n.eventType === "order_received" && n.channel === "in_app" && n.status === "sent")).toBe(true);
+    expect(
+      order1Row.notifications.some(
+        (n) => n.eventType === "order_received" && n.channel === "in_app" && n.status === "sent",
+      ),
+    ).toBe(true);
     const externalNotifs = order1Row.notifications.filter((n) => n.channel !== "in_app");
     expect(externalNotifs.length).toBeGreaterThan(0);
     expect(externalNotifs.every((n) => n.status === "skipped_not_configured")).toBe(true);
@@ -409,12 +413,15 @@ describe("Prime Fresh Complete B2B Journeys A–E (Guest Checkout, OTP Tracking,
     expect(ordersBeforeLink).toHaveLength(0);
 
     // OTP-verified guest order linking
-    const linkOtpReq = await requestLinkMyGuestOrdersOtp("+91 98290 55511", buyer.token);
+    const linkOtpReq = await requestLinkMyGuestOrdersOtp(
+      { email: "ramesh@jaipurspice.test" },
+      buyer.token,
+    );
     expect(linkOtpReq.linkableCount).toBe(1);
     expect(linkOtpReq.devPreviewOtp).toMatch(/^\d{6}$/);
 
     const linkResult = await verifyAndLinkMyGuestOrders(
-      "+91 98290 55511",
+      { email: "ramesh@jaipurspice.test" },
       linkOtpReq.devPreviewOtp!,
       buyer.token,
     );

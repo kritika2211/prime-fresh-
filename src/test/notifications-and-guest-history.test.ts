@@ -179,7 +179,8 @@ describe("Customer Notification Bell, Guest Order History, and Strict Phone Vali
       );
       return Number(row?.n ?? 0);
     });
-    expect(guestACustomerCount).toBe(1);
+    // The second order omits the email, so it cannot be tied to the first buyer record.
+    expect(guestACustomerCount).toBe(2);
 
     // 4. Guest B places a completely separate order -> strict isolation check
     const guestBPhone = "9829099988";
@@ -219,9 +220,9 @@ describe("Customer Notification Bell, Guest Order History, and Strict Phone Vali
     const guestBNotifs = await getMyCustomerNotifications(undefined, guestBToken);
     expect(guestBNotifs.notifications.length).toBe(1);
     expect(guestBNotifs.notifications[0]?.orderNumber).toBe(guestBOrder.orderNumber);
-    expect(
-      guestBNotifs.notifications.some((n) => n.orderNumber === guestAOrder1.orderNumber),
-    ).toBe(false);
+    expect(guestBNotifs.notifications.some((n) => n.orderNumber === guestAOrder1.orderNumber)).toBe(
+      false,
+    );
 
     // Unauthenticated visitor must receive empty notifications (never fake notifications)
     const anonNotifs = await getMyCustomerNotifications(undefined, undefined);

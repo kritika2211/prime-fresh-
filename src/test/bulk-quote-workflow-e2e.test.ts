@@ -73,7 +73,7 @@ describe("Bulk Quote Section -> Admin Quotation -> Customer Request Changes -> R
     expect(saved.delivery_location).toBe("VKI Area, Jaipur, Rajasthan");
 
     // 3. Before admin quotes, customer quote page shows status "new"
-    const beforeQuote = await getPublicQuoteByRef(submission.enquiryCode);
+    const beforeQuote = await getPublicQuoteByRef(submission.enquiryId);
     expect(beforeQuote?.status).toBe("new");
 
     // 4. Admin converts enquiry & sends Quotation #1
@@ -101,14 +101,14 @@ describe("Bulk Quote Section -> Admin Quotation -> Customer Request Changes -> R
     });
     expect(qt1.quotationNumber).toMatch(/^PF-QT-/);
 
-    const quotedView = await getPublicQuoteByRef(submission.enquiryCode);
+    const quotedView = await getPublicQuoteByRef(submission.enquiryId);
     expect(quotedView?.status).toBe("quoted");
     expect(quotedView?.quotationNumber).toBe(qt1.quotationNumber);
     expect(quotedView?.items).toHaveLength(1);
 
     // 5. Customer requests changes on Quotation #1
     const afterChangeReq = await respondToPublicQuote(
-      submission.enquiryCode,
+      submission.enquiryId,
       "changes_requested",
       "Can you offer ₹234/L for 2,000 litres recurring volume?",
     );
@@ -118,9 +118,7 @@ describe("Bulk Quote Section -> Admin Quotation -> Customer Request Changes -> R
     // Verify admin sees the customer's change request note in Enquiry detail
     const enqDetail = await getAdminEnquiryDetail(submission.enquiryId);
     expect(enqDetail.enquiry["status"]).toBe("Negotiation");
-    expect(
-      enqDetail.notes.some((n) => n.note.includes("₹234/L")),
-    ).toBe(true);
+    expect(enqDetail.notes.some((n) => n.note.includes("₹234/L"))).toBe(true);
 
     // 6. Admin prepares & sends revised Quotation #2 at ₹234/L
     const qt2 = await createAdminQuotation(admin, {
@@ -145,14 +143,14 @@ describe("Bulk Quote Section -> Admin Quotation -> Customer Request Changes -> R
       ],
     });
 
-    const revisedView = await getPublicQuoteByRef(submission.enquiryCode);
+    const revisedView = await getPublicQuoteByRef(submission.enquiryId);
     expect(revisedView?.status).toBe("quoted");
     expect(revisedView?.quotationNumber).toBe(qt2.quotationNumber);
     expect(revisedView?.history).toHaveLength(2);
 
     // 7. Customer accepts revised Quotation #2
     const acceptedView = await respondToPublicQuote(
-      submission.enquiryCode,
+      submission.enquiryId,
       "accepted",
       "Approved, please schedule dispatch.",
     );
@@ -200,7 +198,7 @@ describe("Bulk Quote Section -> Admin Quotation -> Customer Request Changes -> R
       ],
     });
     const rejectedView = await respondToPublicQuote(
-      submission2.enquiryCode,
+      submission2.enquiryId,
       "rejected",
       "Postponed purchase to next month",
     );

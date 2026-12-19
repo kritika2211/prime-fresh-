@@ -1,0 +1,13 @@
+.git
+node_modules
+dist
+.output
+.nitro
+.tanstack
+.wrangler
+.enquiries.local
+.env
+.env.*
+.dev.vars
+*.log
+.DS_Store

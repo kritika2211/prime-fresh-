@@ -134,7 +134,7 @@ Configure these in **Cloudflare → Project → Settings → Environment variabl
 | Variable | Visibility | Required | Where to Get It / Purpose |
 |---|---|---|---|
 | `NODE_VERSION` | Build | **Yes** | Set to `22` (required by Vite 8 + Rolldown) |
-| `SITE_URL` | Server | **Yes (once domain live)** | Official HTTPS origin with no trailing slash, e.g. `https://primefreshoilmills.com` (used for clickable links in order notifications) |
+| `SITE_URL` | Server | **Yes (once domain live)** | Official HTTPS origin with no trailing slash, e.g. `https://primefreshoilmill.com` (used for clickable links in order notifications) |
 | `VITE_SITE_URL` | Build + Client | **Yes (once domain live)** | Same official HTTPS origin |
 | `SUPABASE_URL` | Server | **Yes** | Supabase → Project Settings → API (`https://fmjrkcsefixnneqawufz.supabase.co`) |
 | `VITE_SUPABASE_URL` | Build + Client | **Yes** | Same Supabase Project URL |
@@ -149,7 +149,7 @@ Configure these in **Cloudflare → Project → Settings → Environment variabl
 | `WHATSAPP_PHONE_NUMBER_ID` | Server | Optional | Meta WhatsApp Cloud API Phone Number ID *(or set `WHATSAPP_API_URL` for a custom webhook)* |
 | `ADMIN_ALERT_EMAIL` | Server | Optional | Override email for new-order / new-enquiry alerts (otherwise uses Admin → Settings) |
 | `ADMIN_ALERT_WHATSAPP` | Server | Optional | Override WhatsApp number for admin alerts |
-| `ADMIN_ACCESS_KEY` | **Server Secret ONLY** | Optional | Leave unset unless emergency key login is desired (min 32 random chars) |
+| `ADMIN_ACCESS_KEY` | **Server Secret ONLY** | **Yes, to create the first admin** | At least 32 random characters (`openssl rand -hex 32`). The one-time setup screen asks for it; it also enables emergency key login while set |
 
 > **Security Rule:** Never commit `.env` or `.env.local` to GitHub. Never expose `SUPABASE_SECRET_KEY`, `GUEST_SESSION_SECRET`, `RESEND_API_KEY`, `SMS_API_KEY`, or `WHATSAPP_API_TOKEN` with a `VITE_` prefix.
 
@@ -158,7 +158,7 @@ Configure these in **Cloudflare → Project → Settings → Environment variabl
 ## 8. Domain & SSL/HTTPS Setup
 
 1. In Cloudflare Pages, open **Custom domains → Set up a custom domain**.
-2. Enter your root domain (e.g. `primefreshoilmills.com`) and optionally `www.primefreshoilmills.com`.
+2. Enter your root domain (e.g. `primefreshoilmill.com`) and optionally `www.primefreshoilmill.com`.
 3. **DNS Setup:**
    - **Best option (Cloudflare DNS):** Add the domain to Cloudflare DNS and update nameservers at your registrar — Cloudflare automatically creates the proxied `CNAME` record for both root and `www`.
    - **External DNS:** Create the exact `CNAME` record Cloudflare displays pointing to `<your-project>.pages.dev`.
@@ -290,3 +290,27 @@ Pushing the revert commit triggers a clean automatic Cloudflare production build
 3. Push the feature branch and inspect the automatic **Cloudflare Preview URL** before merging.
 4. Merge into `main` (via GitHub Pull Request or fast-forward merge). Cloudflare automatically deploys the verified build to production.
 5. Never alter live database tables destructively — write additive, idempotent SQL migrations in `database/migrations/` and back up Supabase before applying any schema update.
+
+---
+
+## 16. Current Production Setup & Docker
+
+### What runs in Cloudflare (read from the account on 2026-12-19)
+
+- **Pages project `prime-fresh`**, connected to GitHub `kritika2211/prime-fresh-`. **Every push to `main` deploys to production**; other branches create preview deployments.
+- Domains: `primefreshoilmill.com`, `www.primefreshoilmill.com`, `prime-fresh.pages.dev`.
+- DNS zone with the Resend email records, SPF/DKIM/DMARC and Google site verification.
+- No Workers, KV, D1 or R2. The database, auth and file storage are in Supabase.
+- Preview deployments have only the public Supabase variables. They cannot sign in or take orders until server secrets are added for Preview. Point them at a separate Supabase project, not production.
+
+### Docker (alternative to Cloudflare Pages)
+
+Copy `.env.example` to `.env.production`, fill it in, then:
+
+```bash
+docker compose --env-file .env.production up -d --build          # http://127.0.0.1:3000
+SITE_DOMAIN=your-domain docker compose --env-file .env.production --profile tls up -d --build
+```
+
+The second command adds Caddy with automatic HTTPS; the domain's DNS must point at the server. Sign-in cookies require HTTPS (or `localhost`). Run a single app instance: rate limits are held in memory.
+

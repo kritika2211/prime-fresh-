@@ -297,8 +297,7 @@ describe("My Orders, Account Drawer with Logout Confirmation, and Full-Screen No
     const linkBtn = screen.getByRole("button", { name: /Link Guest Orders/i });
     expect(linkBtn).toHaveAttribute("aria-expanded", "false");
     fireEvent.click(linkBtn);
-    expect(screen.getByRole("button", { name: "By Email" })).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "By Mobile (Legacy)" })).toBeInTheDocument();
+    expect(screen.getByRole("textbox", { name: /Email Address/i })).toBeInTheDocument();
 
     // Single Edit Details button opens unified form
     fireEvent.click(screen.getByRole("button", { name: "Edit Details" }));

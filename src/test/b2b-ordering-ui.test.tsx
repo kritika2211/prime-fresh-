@@ -2,11 +2,7 @@ import { act, fireEvent, render, screen, waitFor, within } from "@testing-librar
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { ProductDetail } from "@backend/models/types";
 import type { PricingLogisticsConfig } from "@backend/models/pricing";
-import {
-  CART_STORAGE_KEY,
-  buildPackCartItem,
-  summarizeCartByUnit,
-} from "@frontend/services/cart";
+import { CART_STORAGE_KEY, buildPackCartItem, summarizeCartByUnit } from "@frontend/services/cart";
 
 const {
   submitBulkOrderMock,
@@ -24,11 +20,16 @@ const {
     customer: null,
   })),
   syncCartMock: vi.fn(async () => ({ ok: true, data: { synced: true } })),
-  fetchMyOrdersMock: vi.fn(async (): Promise<{ ok: boolean; data: unknown[]; message?: string }> => ({
+  fetchMyOrdersMock: vi.fn(
+    async (): Promise<{ ok: boolean; data: unknown[]; message?: string }> => ({
+      ok: true,
+      data: [],
+    }),
+  ),
+  confirmMyOrderMock: vi.fn(async () => ({
     ok: true,
-    data: [],
+    data: { confirmed: true, confirmedAt: "2026-12-12T10:00:00Z" },
   })),
-  confirmMyOrderMock: vi.fn(async () => ({ ok: true, data: { confirmed: true, confirmedAt: "2026-12-12T10:00:00Z" } })),
   customerSignInMock: vi.fn(),
   customerSignUpMock: vi.fn(),
   customerSignOutMock: vi.fn(async () => ({ ok: true, data: true })),
@@ -196,7 +197,9 @@ describe("Prime Fresh B2B Storefront Ordering UI", () => {
     fireEvent.change(within(dialog).getByLabelText(/Packaging or unit format/i), {
       target: { value: "bulk:kg" },
     });
-    fireEvent.change(within(dialog).getByLabelText(/Quantity \(kg\)/i), { target: { value: "250" } });
+    fireEvent.change(within(dialog).getByLabelText(/Quantity \(kg\)/i), {
+      target: { value: "250" },
+    });
     fireEvent.click(within(dialog).getByRole("button", { name: /Add to Cart/i }));
     fireEvent.click(within(dialog).getByRole("button", { name: "Close product details" }));
 
@@ -274,7 +277,9 @@ describe("Prime Fresh B2B Storefront Ordering UI", () => {
       target: { value: "Jodhpur, Rajasthan" },
     });
 
-    fireEvent.click(within(drawer).getByRole("checkbox", { name: /I confirm these B2B order details/i }));
+    fireEvent.click(
+      within(drawer).getByRole("checkbox", { name: /I confirm these B2B order details/i }),
+    );
     fireEvent.click(within(drawer).getByRole("button", { name: "Request Bulk Order" }));
 
     await waitFor(() => {
@@ -287,9 +292,9 @@ describe("Prime Fresh B2B Storefront Ordering UI", () => {
     expect(
       (within(drawer).getByLabelText(/Business \/ Company Name/i) as HTMLInputElement).value,
     ).toBe("Marwar Spice Co.");
-    expect(
-      (within(drawer).getByLabelText(/Delivery Location/i) as HTMLInputElement).value,
-    ).toBe("Jodhpur, Rajasthan");
+    expect((within(drawer).getByLabelText(/Delivery Location/i) as HTMLInputElement).value).toBe(
+      "Jodhpur, Rajasthan",
+    );
 
     const firstReqId = submitBulkOrderMock.mock.calls[0]?.[0]?.data?.requestId;
 
@@ -542,7 +547,9 @@ describe("Prime Fresh B2B Storefront Ordering UI", () => {
     fireEvent.change(within(dialog).getByLabelText(/Delivery Location/i), {
       target: { value: "Road 14, VKI Industrial Area, Jaipur" },
     });
-    fireEvent.click(within(dialog).getByRole("checkbox", { name: /I confirm these B2B order details/i }));
+    fireEvent.click(
+      within(dialog).getByRole("checkbox", { name: /I confirm these B2B order details/i }),
+    );
     fireEvent.click(within(dialog).getByRole("button", { name: "Request Bulk Order" }));
 
     await waitFor(() => {

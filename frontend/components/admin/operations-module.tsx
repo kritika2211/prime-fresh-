@@ -1,5 +1,13 @@
 import { useEffect, useState, type FormEvent } from "react";
-import { AlertTriangle, CheckCircle2, ExternalLink, FileText, Plus, Truck, Upload } from "lucide-react";
+import {
+  AlertTriangle,
+  CheckCircle2,
+  ExternalLink,
+  FileText,
+  Plus,
+  Truck,
+  Upload,
+} from "lucide-react";
 import {
   downloadDocumentFn,
   fetchAdminCatalog,
@@ -72,7 +80,9 @@ export function OperationsModule({
   const [inv, setInv] = useState<InventoryData | null>(null);
   const [catalogNames, setCatalogNames] = useState<string[]>([]);
   const [dispatches, setDispatches] = useState<DispatchRow[]>([]);
-  const [orders, setOrders] = useState<{ id: string; order_number: string; customer_name: string }[]>([]);
+  const [orders, setOrders] = useState<
+    { id: string; order_number: string; customer_name: string }[]
+  >([]);
   const [loading, setLoading] = useState(true);
   const [stockFilter, setStockFilter] = useState<StockCategoryFilter>("all");
   const [showStockForm, setShowStockForm] = useState(Boolean(initialOpenForm));
@@ -182,10 +192,7 @@ export function OperationsModule({
       const form = e.currentTarget;
       const fd = new FormData(form);
       const movementType = String(fd.get("movementType") ?? "receipt") as
-        | "receipt"
-        | "adjustment"
-        | "dispatch"
-        | "return";
+        "receipt" | "adjustment" | "dispatch" | "return";
       let qty = Number(fd.get("quantity"));
       if (movementType === "dispatch" && qty > 0) qty = -qty;
       const reorderRaw = String(fd.get("reorderLevel") ?? "").trim();
@@ -217,7 +224,9 @@ export function OperationsModule({
 
     return (
       <div className="space-y-3.5 lg:space-y-5">
-        {notice && <AdminAlert type={notice.type} message={notice.text} onDismiss={() => setNotice(null)} />}
+        {notice && (
+          <AdminAlert type={notice.type} message={notice.text} onDismiss={() => setNotice(null)} />
+        )}
 
         {lowStock.length > 0 && (
           <div className="rounded-2xl border border-amber-500/35 bg-amber-500/10 p-3.5 sm:p-4 text-[13px] text-amber-200 space-y-2.5">
@@ -504,7 +513,9 @@ export function OperationsModule({
                           }
                         >
                           <td className="px-4 py-3">{item.warehouse}</td>
-                          <td className="px-4 py-3 capitalize text-xs text-muted-foreground">{item.item_type}</td>
+                          <td className="px-4 py-3 capitalize text-xs text-muted-foreground">
+                            {item.item_type}
+                          </td>
                           <td className="px-4 py-3 font-medium">{item.product_name}</td>
                           <td className="px-4 py-3 tabular-nums text-muted-foreground">
                             {item.quantity} {item.unit}
@@ -548,9 +559,9 @@ export function OperationsModule({
               {inv.movements.map((m) => (
                 <div key={m.id} className="flex flex-wrap justify-between gap-2 py-2.5">
                   <span>
-                    <strong className="uppercase text-primary">{m.movement_type}</strong> · {m.warehouse} ·{" "}
-                    {m.product_name} ({m.delta > 0 ? `+${m.delta}` : m.delta} {m.unit})
-                    {m.reference ? ` · Ref: ${m.reference}` : ""}
+                    <strong className="uppercase text-primary">{m.movement_type}</strong> ·{" "}
+                    {m.warehouse} · {m.product_name} ({m.delta > 0 ? `+${m.delta}` : m.delta}{" "}
+                    {m.unit}){m.reference ? ` · Ref: ${m.reference}` : ""}
                   </span>
                   <span className="text-muted-foreground">{formatDateIN(m.created_at)}</span>
                 </div>
@@ -565,7 +576,9 @@ export function OperationsModule({
   // DISPATCH / DELIVERIES VIEW
   return (
     <div className="space-y-3.5 lg:space-y-5">
-      {notice && <AdminAlert type={notice.type} message={notice.text} onDismiss={() => setNotice(null)} />}
+      {notice && (
+        <AdminAlert type={notice.type} message={notice.text} onDismiss={() => setNotice(null)} />
+      )}
 
       <div className="flex items-center justify-between gap-3">
         <p className="text-[13px] font-medium text-muted-foreground">
@@ -654,7 +667,11 @@ export function OperationsModule({
               </label>
               <label className="text-xs font-medium">
                 Godown / Warehouse
-                <input name="warehouse" defaultValue="Jaipur Main Mill" className={`${adminInput} mt-1`} />
+                <input
+                  name="warehouse"
+                  defaultValue="Jaipur Main Mill"
+                  className={`${adminInput} mt-1`}
+                />
               </label>
               <label className="text-xs font-medium">
                 Delivery Status
@@ -670,7 +687,11 @@ export function OperationsModule({
               </label>
               <label className="text-xs font-medium">
                 Vehicle Number
-                <input name="vehicleNumber" placeholder="RJ 14 XX 0000" className={`${adminInput} mt-1 uppercase`} />
+                <input
+                  name="vehicleNumber"
+                  placeholder="RJ 14 XX 0000"
+                  className={`${adminInput} mt-1 uppercase`}
+                />
               </label>
               <label className="text-xs font-medium">
                 LR / Bilty Number *
@@ -735,17 +756,22 @@ export function OperationsModule({
       ) : (
         <div className="space-y-3">
           {dispatches.map((d) => (
-            <div key={d.id} className="rounded-xl border border-border bg-card p-3.5 sm:p-4 lg:p-5 flex flex-wrap items-center justify-between gap-3 lg:gap-4">
+            <div
+              key={d.id}
+              className="rounded-xl border border-border bg-card p-3.5 sm:p-4 lg:p-5 flex flex-wrap items-center justify-between gap-3 lg:gap-4"
+            >
               <div className="space-y-1">
                 <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
-                  <span className="font-mono text-sm font-bold text-primary">{d.dispatch_number}</span>
+                  <span className="font-mono text-sm font-bold text-primary">
+                    {d.dispatch_number}
+                  </span>
                   <StatusBadge status={d.status} />
                   <span className="text-xs text-muted-foreground">Order {d.order_number}</span>
                 </div>
                 <p className="font-semibold text-sm">{d.customer_name}</p>
                 <p className="text-xs text-muted-foreground">
-                  Transporter: {d.transporter_name || "—"} · Vehicle: {d.vehicle_number || "—"} · LR:{" "}
-                  {d.lr_number || "—"} · Dispatched: {d.dispatch_date}
+                  Transporter: {d.transporter_name || "—"} · Vehicle: {d.vehicle_number || "—"} ·
+                  LR: {d.lr_number || "—"} · Dispatched: {d.dispatch_date}
                 </p>
                 {d.delivery_confirmed_at && (
                   <p className="text-xs text-emerald-300 font-medium">
@@ -890,7 +916,10 @@ export function OperationsModule({
                       });
                       setBusy(false);
                       if (res.ok) {
-                        setNotice({ type: "success", text: `Delivery confirmed for ${d.dispatch_number}.` });
+                        setNotice({
+                          type: "success",
+                          text: `Delivery confirmed for ${d.dispatch_number}.`,
+                        });
                         void load();
                       }
                     }}

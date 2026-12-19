@@ -110,7 +110,11 @@ export function ProductsModule({
     } else {
       setMainImageUrl(p.main_image_url ?? "");
       setSpecs(
-        p.specifications.map((s) => ({ specKey: s.spec_key, specValue: s.spec_value, unit: s.unit })),
+        p.specifications.map((s) => ({
+          specKey: s.spec_key,
+          specValue: s.spec_value,
+          unit: s.unit,
+        })),
       );
       setPacks(
         p.packaging.map((pk) => ({
@@ -226,8 +230,7 @@ export function ProductsModule({
   if (loading) return <AdminLoading label="Loading products…" />;
   if (!data) return <AdminAlert type="error" message="Unable to load products." />;
 
-  const activeSection =
-    section === "structure" ? structureTab : section;
+  const activeSection = section === "structure" ? structureTab : section;
 
   const structureToggle =
     section === "structure" ? (
@@ -274,7 +277,11 @@ export function ProductsModule({
             </label>
             <label className="text-xs font-medium">
               Image URL
-              <input name="imageUrl" placeholder="/images/quality.jpg" className={`${adminInput} mt-1`} />
+              <input
+                name="imageUrl"
+                placeholder="/images/quality.jpg"
+                className={`${adminInput} mt-1`}
+              />
             </label>
             <label className="text-xs font-medium sm:col-span-2">
               Description
@@ -292,7 +299,11 @@ export function ProductsModule({
               />
             </label>
             <div className="flex items-end">
-              <button type="submit" disabled={busy} className={`${adminBtnPrimary} w-full sm:w-auto`}>
+              <button
+                type="submit"
+                disabled={busy}
+                className={`${adminBtnPrimary} w-full sm:w-auto`}
+              >
                 <Plus className="h-4 w-4" /> Save Category
               </button>
             </div>
@@ -401,14 +412,22 @@ export function ProductsModule({
             </label>
             <label className="text-xs font-medium">
               Material
-              <input name="material" placeholder="Tin / Drum / Bag" className={`${adminInput} mt-1`} />
+              <input
+                name="material"
+                placeholder="Tin / Drum / Bag"
+                className={`${adminInput} mt-1`}
+              />
             </label>
             <label className="text-xs font-medium">
               Notes
               <input name="notes" className={`${adminInput} mt-1`} />
             </label>
             <div className="sm:col-span-3">
-              <button type="submit" disabled={busy} className={`${adminBtnPrimary} w-full sm:w-auto`}>
+              <button
+                type="submit"
+                disabled={busy}
+                className={`${adminBtnPrimary} w-full sm:w-auto`}
+              >
                 <Plus className="h-4 w-4" /> Save Pack Size
               </button>
             </div>
@@ -804,7 +823,6 @@ export function ProductsModule({
             badge={packs.length + specs.length}
             defaultOpen={Boolean(packs.length || specs.length)}
           >
-
             <div className="mt-3 space-y-2.5">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <h4 className="text-xs font-semibold text-muted-foreground uppercase tracking-wider">
@@ -964,7 +982,11 @@ export function ProductsModule({
           </AdminExpandable>
 
           <div className="flex gap-2.5 border-t border-border pt-3">
-            <button type="submit" disabled={busy} className={`${adminBtnPrimary} flex-1 sm:flex-none`}>
+            <button
+              type="submit"
+              disabled={busy}
+              className={`${adminBtnPrimary} flex-1 sm:flex-none`}
+            >
               {busy ? "Saving…" : "Save Product"}
             </button>
             <button

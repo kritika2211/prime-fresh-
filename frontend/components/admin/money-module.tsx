@@ -37,10 +37,7 @@ import {
   downloadBase64File,
 } from "./admin-ui";
 
-type OrderRow = Extract<
-  Awaited<ReturnType<typeof fetchAdminOrders>>,
-  { ok: true }
->["data"][number];
+type OrderRow = Extract<Awaited<ReturnType<typeof fetchAdminOrders>>, { ok: true }>["data"][number];
 type PurchaseRow = Extract<
   Awaited<ReturnType<typeof fetchPurchasesFn>>,
   { ok: true }
@@ -82,8 +79,8 @@ function MigrationNotice() {
         <code className="break-all rounded bg-black/30 px-1.5 py-0.5 text-xs">
           database/migrations/004_factory_operations_and_accounting.sql
         </code>{" "}
-        once in Supabase SQL Editor to enable Supplier Payments, Expenses, Payment History, and
-        GST Tax Invoices.
+        once in Supabase SQL Editor to enable Supplier Payments, Expenses, Payment History, and GST
+        Tax Invoices.
       </p>
     </div>
   );
@@ -280,7 +277,9 @@ export function MoneyModule({
         category: String(fd.get("category") ?? "Other") as (typeof EXPENSE_CATEGORIES)[number],
         description: String(fd.get("description") ?? ""),
         amountPaise: Math.round(rupees * 100),
-        paymentMode: String(fd.get("paymentMode") ?? "Bank Transfer") as (typeof PAYMENT_MODES)[number],
+        paymentMode: String(
+          fd.get("paymentMode") ?? "Bank Transfer",
+        ) as (typeof PAYMENT_MODES)[number],
         referenceNumber: String(fd.get("referenceNumber") ?? ""),
         notes: String(fd.get("notes") ?? ""),
       },
@@ -354,7 +353,9 @@ export function MoneyModule({
         partyName: order.customer_name,
         amountPaise,
         paymentDate: String(fd.get("paymentDate") ?? new Date().toISOString().slice(0, 10)),
-        paymentMode: String(fd.get("paymentMode") ?? "Bank Transfer") as (typeof PAYMENT_MODES)[number],
+        paymentMode: String(
+          fd.get("paymentMode") ?? "Bank Transfer",
+        ) as (typeof PAYMENT_MODES)[number],
         referenceNumber: String(fd.get("referenceNumber") ?? ""),
         notes: reason ? `Refund: ${reason}` : `Refund for ${order.order_number}`,
       },
@@ -376,7 +377,12 @@ export function MoneyModule({
   const refundableOrders = orders.filter((o) => o.paid_paise > 0);
 
   const tabs: { key: MoneyTab; label: string; count: number; highlight?: boolean }[] = [
-    { key: "collect", label: "To Collect", count: toCollectOrders.length, highlight: toCollectOrders.length > 0 },
+    {
+      key: "collect",
+      label: "To Collect",
+      count: toCollectOrders.length,
+      highlight: toCollectOrders.length > 0,
+    },
     { key: "invoices", label: "Invoices", count: invoices.length },
     { key: "expenses", label: "Expenses", count: expenses.length },
     { key: "suppliers", label: "Supplier Bills", count: unpaidPurchases.length },
@@ -386,11 +392,7 @@ export function MoneyModule({
   return (
     <div className="space-y-4 lg:space-y-6">
       {notice && (
-        <AdminAlert
-          type={notice.type}
-          message={notice.text}
-          onDismiss={() => setNotice(null)}
-        />
+        <AdminAlert type={notice.type} message={notice.text} onDismiss={() => setNotice(null)} />
       )}
 
       {/* 4 Headline Financial Figures */}
@@ -435,12 +437,7 @@ export function MoneyModule({
       </div>
 
       {/* Money Tabs */}
-      <AdminSegmentedTabs
-        tabs={tabs}
-        active={tab}
-        onChange={setTab}
-        ariaLabel="Payment sections"
-      />
+      <AdminSegmentedTabs tabs={tabs} active={tab} onChange={setTab} ariaLabel="Payment sections" />
 
       {/* TAB 1: PAYMENTS TO COLLECT */}
       {tab === "collect" &&
@@ -473,7 +470,9 @@ export function MoneyModule({
                         <StatusBadge status={order.payment_status} />
                         <StatusBadge status={order.status} />
                       </div>
-                      <h3 className="mt-1 text-base font-semibold text-foreground">{order.customer_name}</h3>
+                      <h3 className="mt-1 text-base font-semibold text-foreground">
+                        {order.customer_name}
+                      </h3>
                       <p className="text-xs text-muted-foreground">
                         Order Date: {formatDateIN(order.created_at)}
                       </p>
@@ -482,7 +481,8 @@ export function MoneyModule({
                       <div>
                         <p className="text-xs text-muted-foreground">Balance to Collect</p>
                         <p className="text-xs text-muted-foreground sm:hidden tabular-nums">
-                          Total: {formatINR(order.total_paise)} · Paid: {formatINR(order.paid_paise)}
+                          Total: {formatINR(order.total_paise)} · Paid:{" "}
+                          {formatINR(order.paid_paise)}
                         </p>
                       </div>
                       <div className="text-right">
@@ -490,7 +490,8 @@ export function MoneyModule({
                           {formatINR(balancePaise)}
                         </p>
                         <p className="hidden sm:block text-xs text-muted-foreground tabular-nums">
-                          Total: {formatINR(order.total_paise)} · Paid: {formatINR(order.paid_paise)}
+                          Total: {formatINR(order.total_paise)} · Paid:{" "}
+                          {formatINR(order.paid_paise)}
                         </p>
                       </div>
                     </div>
@@ -616,7 +617,10 @@ export function MoneyModule({
               const balancePaise = Math.max(0, p.total_paise - p.paid_paise);
               const isOpen = recordingKey === `pur:${p.id}`;
               return (
-                <div key={p.id} className="rounded-xl lg:rounded-2xl border border-border bg-card p-3.5 sm:p-4 lg:p-5 space-y-3 lg:space-y-4">
+                <div
+                  key={p.id}
+                  className="rounded-xl lg:rounded-2xl border border-border bg-card p-3.5 sm:p-4 lg:p-5 space-y-3 lg:space-y-4"
+                >
                   <div className="flex flex-wrap items-start justify-between gap-2.5 sm:gap-4">
                     <div>
                       <div className="flex flex-wrap items-center gap-2">
@@ -625,7 +629,9 @@ export function MoneyModule({
                         </span>
                         <StatusBadge status={p.payment_status} />
                       </div>
-                      <h3 className="mt-1 text-base font-semibold text-foreground">{p.supplier_name}</h3>
+                      <h3 className="mt-1 text-base font-semibold text-foreground">
+                        {p.supplier_name}
+                      </h3>
                       <p className="text-xs text-muted-foreground">
                         Date: {formatDateIN(p.purchase_date)}
                         {p.bill_number ? ` · Bill #${p.bill_number}` : ""}
@@ -940,9 +946,7 @@ export function MoneyModule({
                 onSubmit={handleCreateInvoice}
                 className="grid gap-3 sm:gap-4 rounded-xl lg:rounded-2xl border border-border bg-card p-3.5 sm:p-5 lg:p-6 sm:grid-cols-3"
               >
-                <h3 className="sm:col-span-3 text-base font-semibold">
-                  Create GST Invoice
-                </h3>
+                <h3 className="sm:col-span-3 text-base font-semibold">Create GST Invoice</h3>
                 {ordersWithoutInvoice.length === 0 ? (
                   <p className="sm:col-span-3 text-sm text-muted-foreground">
                     All active orders already have a GST invoice generated.
@@ -1011,7 +1015,9 @@ export function MoneyModule({
                           </span>
                         )}
                       </div>
-                      <h4 className="mt-1 text-base font-semibold text-foreground">{inv.customer_name}</h4>
+                      <h4 className="mt-1 text-base font-semibold text-foreground">
+                        {inv.customer_name}
+                      </h4>
                       <p className="text-xs text-muted-foreground">
                         Invoice Date: {formatDateIN(inv.invoice_date)}
                         {inv.payment_due_date
@@ -1115,7 +1121,11 @@ export function MoneyModule({
                 </label>
                 <label className="text-xs font-medium">
                   Refund Mode
-                  <select name="paymentMode" defaultValue="Bank Transfer" className={`${adminInput} mt-1`}>
+                  <select
+                    name="paymentMode"
+                    defaultValue="Bank Transfer"
+                    className={`${adminInput} mt-1`}
+                  >
                     {PAYMENT_MODES.map((m) => (
                       <option key={m}>{m}</option>
                     ))}
@@ -1127,7 +1137,11 @@ export function MoneyModule({
                 </label>
                 <label className="text-xs font-medium sm:col-span-3">
                   Reason / Notes
-                  <input name="reason" placeholder="e.g. Cancelled before dispatch / quantity adjustment" className={`${adminInput} mt-1`} />
+                  <input
+                    name="reason"
+                    placeholder="e.g. Cancelled before dispatch / quantity adjustment"
+                    className={`${adminInput} mt-1`}
+                  />
                 </label>
                 <div className="sm:col-span-3 flex gap-2">
                   <button type="submit" disabled={busy} className={adminBtnPrimary}>
@@ -1201,7 +1215,9 @@ export function MoneyModule({
                             disabled={busy}
                             onClick={async () => {
                               setBusy(true);
-                              const res = await downloadPaymentReceiptPdfFn({ data: { id: tx.id } });
+                              const res = await downloadPaymentReceiptPdfFn({
+                                data: { id: tx.id },
+                              });
                               setBusy(false);
                               if (res.ok) {
                                 downloadBase64File(
@@ -1261,14 +1277,18 @@ export function MoneyModule({
                                       : "Paid Out"}
                                 </span>
                               </td>
-                              <td className="px-4 py-3 font-medium text-foreground">{tx.party_name}</td>
+                              <td className="px-4 py-3 font-medium text-foreground">
+                                {tx.party_name}
+                              </td>
                               <td className="px-4 py-3 text-xs text-muted-foreground">
                                 {tx.payment_mode}
                                 {tx.reference_number ? ` · Ref: ${tx.reference_number}` : ""}
                               </td>
                               <td
                                 className={`px-4 py-3 text-right font-semibold tabular-nums ${
-                                  tx.direction === "received" ? "text-emerald-300" : "text-foreground"
+                                  tx.direction === "received"
+                                    ? "text-emerald-300"
+                                    : "text-foreground"
                                 }`}
                               >
                                 {tx.direction === "received" ? "+" : "−"}
@@ -1280,7 +1300,9 @@ export function MoneyModule({
                                   disabled={busy}
                                   onClick={async () => {
                                     setBusy(true);
-                                    const res = await downloadPaymentReceiptPdfFn({ data: { id: tx.id } });
+                                    const res = await downloadPaymentReceiptPdfFn({
+                                      data: { id: tx.id },
+                                    });
                                     setBusy(false);
                                     if (res.ok) {
                                       downloadBase64File(

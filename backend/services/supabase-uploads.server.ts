@@ -57,7 +57,9 @@ export async function sbUploadMediaFile(
   const buffer = decodeBase64(input.base64Data);
   const maxBytes = input.mimeType === "application/pdf" ? MAX_DOC_BYTES : MAX_IMAGE_BYTES;
   if (buffer.length === 0 || buffer.length > maxBytes) {
-    throw new Error(`File size must be between 1 byte and ${Math.round(maxBytes / (1024 * 1024))} MB.`);
+    throw new Error(
+      `File size must be between 1 byte and ${Math.round(maxBytes / (1024 * 1024))} MB.`,
+    );
   }
   if (!verifyMagicBytes(buffer, input.mimeType)) {
     throw new Error("File contents do not match the declared file type.");
@@ -98,7 +100,13 @@ export async function sbUploadMediaFile(
     storagePath: objectPath,
   });
 
-  return { id: inserted.id as string, url, fileName: objectPath, originalName: safeOriginal, sizeBytes: buffer.length };
+  return {
+    id: inserted.id as string,
+    url,
+    fileName: objectPath,
+    originalName: safeOriginal,
+    sizeBytes: buffer.length,
+  };
 }
 
 export async function sbUploadComplianceDocument(

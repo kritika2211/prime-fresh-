@@ -109,6 +109,7 @@ export async function authStatus() {
       authenticated: false,
       principal: null,
       needsBootstrap: false,
+      needsSetupKey: false,
       ownerKeyEnabled: ownerKeyConfigured,
       configError: getSupabaseConfigErrorMessage(),
     };
@@ -124,9 +125,23 @@ export async function authStatus() {
     authenticated: Boolean(principal),
     principal,
     needsBootstrap: profileCount === 0,
+    needsSetupKey: profileCount === 0 && isProductionRuntime(),
     ownerKeyEnabled: ownerKeyConfigured,
     configError: "",
   };
+}
+
+/** Without this, whoever reaches /admin first on a fresh deployment owns it. */
+function assertSetupKey(setupKey: string) {
+  const configured = getServerEnv("ADMIN_ACCESS_KEY");
+  if (!configured || configured.length < 32) {
+    throw new Error(
+      "Set the ADMIN_ACCESS_KEY secret (32+ characters) before creating the first administrator.",
+    );
+  }
+  if (!timingSafeEqual(Buffer.from(sha256(setupKey)), Buffer.from(sha256(configured)))) {
+    throw new Error("Setup key was not accepted.");
+  }
 }
 
 export async function bootstrapSuperAdmin(input: {
@@ -134,7 +149,9 @@ export async function bootstrapSuperAdmin(input: {
   email: string;
   phone: string;
   password: string;
+  setupKey?: string;
 }) {
+  if (isProductionRuntime()) assertSetupKey(input.setupKey ?? "");
   if (isSupabaseConfigured()) {
     const res = await sbBootstrapSuperAdmin(input);
     try {
@@ -180,7 +197,10 @@ export async function bootstrapSuperAdmin(input: {
   });
 
   try {
-    setCookie(SESSION_COOKIE, token, { ...cookieOptions(), maxAge: Math.floor(SESSION_TTL_MS / 1000) });
+    setCookie(SESSION_COOKIE, token, {
+      ...cookieOptions(),
+      maxAge: Math.floor(SESSION_TTL_MS / 1000),
+    });
   } catch {
     // Allowed in unit tests where HTTP request context is absent.
   }
@@ -412,7 +432,10 @@ export async function getCurrentStaffPrincipal(): Promise<StaffPrincipal | null>
   return null;
 }
 
-export async function requireStaff(permission?: PermissionCode, overridePrincipal?: StaffPrincipal): Promise<StaffPrincipal> {
+export async function requireStaff(
+  permission?: PermissionCode,
+  overridePrincipal?: StaffPrincipal,
+): Promise<StaffPrincipal> {
   const principal = overridePrincipal ?? (await getCurrentStaffPrincipal());
   if (!principal) {
     throw new Error("Authentication required. Please sign in.");

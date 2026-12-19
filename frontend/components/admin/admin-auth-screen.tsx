@@ -1,19 +1,17 @@
 import { useState, type FormEvent } from "react";
 import { Eye, EyeOff, KeyRound, Lock, ShieldCheck, UserPlus } from "lucide-react";
-import {
-  ownerKeySignIn,
-  setupInitialSuperAdmin,
-  staffSignIn,
-} from "@backend/routes/admin.routes";
+import { ownerKeySignIn, setupInitialSuperAdmin, staffSignIn } from "@backend/routes/admin.routes";
 import { AdminAlert, adminBtnPrimary, adminInput } from "./admin-ui";
 
 export function AdminAuthScreen({
   needsBootstrap,
+  needsSetupKey,
   ownerKeyEnabled,
   configError = "",
   onSuccess,
 }: {
   needsBootstrap: boolean;
+  needsSetupKey?: boolean | undefined;
   ownerKeyEnabled: boolean;
   configError?: string;
   onSuccess: () => void;
@@ -43,6 +41,7 @@ export function AdminAuthScreen({
           email: String(fd.get("email") ?? ""),
           phone: String(fd.get("phone") ?? ""),
           password,
+          setupKey: String(fd.get("setupKey") ?? ""),
         },
       });
       if (!res.ok) {
@@ -140,6 +139,19 @@ export function AdminAuthScreen({
                   created.
                 </span>
               </div>
+              {needsSetupKey ? (
+                <label className="block text-xs sm:text-sm font-medium">
+                  Setup Key (the ADMIN_ACCESS_KEY secret)
+                  <input
+                    name="setupKey"
+                    type="password"
+                    required
+                    maxLength={512}
+                    autoComplete="off"
+                    className={`${adminInput} mt-1`}
+                  />
+                </label>
+              ) : null}
               <label className="block text-xs sm:text-sm font-medium">
                 Full Name
                 <input name="fullName" required maxLength={120} className={`${adminInput} mt-1`} />
@@ -196,10 +208,16 @@ export function AdminAuthScreen({
                   <button
                     type="button"
                     onClick={() => setShowConfirmPassword((v) => !v)}
-                    aria-label={showConfirmPassword ? "Hide confirm password" : "Show confirm password"}
+                    aria-label={
+                      showConfirmPassword ? "Hide confirm password" : "Show confirm password"
+                    }
                     className="absolute right-2.5 top-1/2 -translate-y-1/2 rounded p-1 text-muted-foreground hover:text-foreground cursor-pointer"
                   >
-                    {showConfirmPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+                    {showConfirmPassword ? (
+                      <EyeOff className="h-4 w-4" />
+                    ) : (
+                      <Eye className="h-4 w-4" />
+                    )}
                   </button>
                 </div>
               </label>
@@ -265,7 +283,11 @@ export function AdminAuthScreen({
                         aria-label={showPassword ? "Hide password" : "Show password"}
                         className="absolute right-1.5 top-1/2 -translate-y-1/2 inline-flex h-9 w-9 items-center justify-center rounded-lg text-muted-foreground hover:text-foreground cursor-pointer"
                       >
-                        {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+                        {showPassword ? (
+                          <EyeOff className="h-4 w-4" />
+                        ) : (
+                          <Eye className="h-4 w-4" />
+                        )}
                       </button>
                     </div>
                   </label>
@@ -292,7 +314,11 @@ export function AdminAuthScreen({
                         aria-label={showAccessKey ? "Hide access key" : "Show access key"}
                         className="absolute right-1.5 top-1/2 -translate-y-1/2 inline-flex h-9 w-9 items-center justify-center rounded-lg text-muted-foreground hover:text-foreground cursor-pointer"
                       >
-                        {showAccessKey ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+                        {showAccessKey ? (
+                          <EyeOff className="h-4 w-4" />
+                        ) : (
+                          <Eye className="h-4 w-4" />
+                        )}
                       </button>
                     </div>
                   </label>

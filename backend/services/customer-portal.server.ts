@@ -1,5 +1,11 @@
+import { escapeLikePattern } from "@backend/utils/query";
 import { createHash, randomBytes, randomInt } from "node:crypto";
-import { deleteCookie, getCookie, setCookie, setResponseHeader } from "@tanstack/react-start/server";
+import {
+  deleteCookie,
+  getCookie,
+  setCookie,
+  setResponseHeader,
+} from "@tanstack/react-start/server";
 import { isProductionRuntime } from "@backend/config/env.server";
 import {
   DEFAULT_BUSINESS_PROFILE,
@@ -80,6 +86,8 @@ import {
 } from "@backend/services/order-workflow.server";
 
 const CUSTOMER_COOKIE = "pf_customer_session";
+// Supabase access tokens expire after about an hour; this renews them for the life of the session.
+const CUSTOMER_REFRESH_COOKIE = "pf_customer_refresh";
 const CUSTOMER_TTL_MS = 14 * 24 * 60 * 60 * 1000;
 
 function sha256(v: string): string {
@@ -95,12 +103,11 @@ function customerCookieOptions() {
   };
 }
 
-function safeSetCookie(value: string) {
+function safeSetCookie(value: string, refreshToken?: string) {
   try {
-    setCookie(CUSTOMER_COOKIE, value, {
-      ...customerCookieOptions(),
-      maxAge: Math.floor(CUSTOMER_TTL_MS / 1000),
-    });
+    const options = { ...customerCookieOptions(), maxAge: Math.floor(CUSTOMER_TTL_MS / 1000) };
+    setCookie(CUSTOMER_COOKIE, value, options);
+    if (refreshToken) setCookie(CUSTOMER_REFRESH_COOKIE, refreshToken, options);
   } catch {
     // Non-HTTP test invocation (direct service call in unit/E2E tests)
   }
@@ -109,6 +116,7 @@ function safeSetCookie(value: string) {
 function safeClearCookie() {
   try {
     deleteCookie(CUSTOMER_COOKIE, customerCookieOptions());
+    deleteCookie(CUSTOMER_REFRESH_COOKIE, customerCookieOptions());
   } catch {
     // Non-HTTP test invocation
   }
@@ -169,7 +177,10 @@ function assertUnitCompatible(
       `Incompatible unit "${unit}" for ${productName}. Edible oils use litres, tins, cans, or drums.`,
     );
   }
-  if ((family === "Seeds" || family === "Cakes") && !(DRY_BULK_UNITS as readonly string[]).includes(u)) {
+  if (
+    (family === "Seeds" || family === "Cakes") &&
+    !(DRY_BULK_UNITS as readonly string[]).includes(u)
+  ) {
     throw new Error(
       `Incompatible unit "${unit}" for ${productName}. Seeds and de-oiled cakes use kg, bags, or tonnes.`,
     );
@@ -183,11 +194,15 @@ function validateOrderPackaging(
 ) {
   const variant = item.packagingVariantId ? variants.get(item.packagingVariantId) : undefined;
   if (item.packagingVariantId && (!variant || variant.product_id !== product.id)) {
-    throw new Error(`The selected packaging for ${product.name} is unavailable. Please update your basket.`);
+    throw new Error(
+      `The selected packaging for ${product.name} is unavailable. Please update your basket.`,
+    );
   }
   const parsed = variant ? parseConfiguredVariant(variant, product.family) : undefined;
   if (parsed && item.unit !== parsed.baseUnit) {
-    throw new Error(`The selected packaging unit for ${product.name} has changed. Please update your basket.`);
+    throw new Error(
+      `The selected packaging unit for ${product.name} has changed. Please update your basket.`,
+    );
   }
   assertUnitCompatible(product.family, item.unit, Boolean(variant), product.name);
   let packSize = item.packSize;
@@ -197,24 +212,32 @@ function validateOrderPackaging(
     }
     if (parsed.packSize !== null) {
       if (item.packSize !== parsed.packSize) {
-        throw new Error(`The selected packaging size for ${product.name} has changed. Please update your basket.`);
+        throw new Error(
+          `The selected packaging size for ${product.name} has changed. Please update your basket.`,
+        );
       }
       packSize = parsed.packSize;
     } else if (item.packSize !== undefined) {
-      throw new Error(`The selected packaging for ${product.name} has changed. Please update your basket.`);
+      throw new Error(
+        `The selected packaging for ${product.name} has changed. Please update your basket.`,
+      );
     }
   }
   if (item.packSize !== undefined && !item.packCount) {
     throw new Error(`Enter the number of packs for ${product.name}.`);
   }
-  const expected = item.packCount && packSize ? item.packCount * packSize : item.packCount ?? item.quantity;
+  const expected =
+    item.packCount && packSize ? item.packCount * packSize : (item.packCount ?? item.quantity);
   const quantity = Math.round(expected * 1000) / 1000;
   if (quantity <= 0 || quantity > 10_000_000 || Math.abs(quantity - item.quantity) > 0.001) {
-    throw new Error(`The quantity for ${product.name} does not match its packaging. Please update your basket.`);
+    throw new Error(
+      `The quantity for ${product.name} does not match its packaging. Please update your basket.`,
+    );
   }
-  const packaging = parsed && item.packCount
-    ? `${item.packCount} ${parsed.displayName}${packSize ? ` × ${packSize} ${parsed.baseUnit}` : ""}`
-    : item.packaging.trim();
+  const packaging =
+    parsed && item.packCount
+      ? `${item.packCount} ${parsed.displayName}${packSize ? ` × ${packSize} ${parsed.baseUnit}` : ""}`
+      : item.packaging.trim();
   return { variant, packSize, quantity, packaging };
 }
 
@@ -240,10 +263,7 @@ function computeExpectedDeliveryDate(days: number | null): string | null {
   return d.toISOString().slice(0, 10);
 }
 
-function composeOrderNotes(
-  input: PublicBulkOrderInput,
-  estimate: OrderPricingEstimate,
-): string {
+function composeOrderNotes(input: PublicBulkOrderInput, estimate: OrderPricingEstimate): string {
   const sections: string[] = [];
   if (input.notes?.trim()) sections.push(input.notes.trim());
   if (input.specialInstructions?.trim()) {
@@ -264,9 +284,7 @@ function composeOrderNotes(
     summaryParts.push("Packaging: To be confirmed");
   }
   if (estimate.transportStatus === "free") {
-    summaryParts.push(
-      `Transportation (${estimate.transportZoneName ?? "Zone"}): Free`,
-    );
+    summaryParts.push(`Transportation (${estimate.transportZoneName ?? "Zone"}): Free`);
   } else if (estimate.transportChargePaise !== null) {
     summaryParts.push(
       `Transportation (${estimate.transportZoneName ?? "Est."}): ${formatINR(estimate.transportChargePaise)}`,
@@ -379,7 +397,25 @@ async function sbReadBusinessProfile(): Promise<BusinessProfile> {
 // CUSTOMER AUTHENTICATION (ISOLATED FROM ADMIN STAFF SESSIONS)
 // ============================================================================
 
-export async function getCurrentCustomer(explicitToken?: string): Promise<CustomerPrincipal | null> {
+/** Trades the refresh cookie for a new Supabase session when the access token has expired. */
+async function refreshSupabaseUserId(): Promise<string | null> {
+  try {
+    const refreshToken = getCookie(CUSTOMER_REFRESH_COOKIE);
+    if (!refreshToken) return null;
+    const { data, error } = await getSupabaseAuthClient().auth.refreshSession({
+      refresh_token: refreshToken,
+    });
+    if (error || !data.session || !data.user) return null;
+    safeSetCookie(data.session.access_token, data.session.refresh_token);
+    return data.user.id;
+  } catch {
+    return null;
+  }
+}
+
+export async function getCurrentCustomer(
+  explicitToken?: string,
+): Promise<CustomerPrincipal | null> {
   safeNoStore();
   const token = explicitToken ?? safeGetCookie();
   if (!token || token.length < 20) return null;
@@ -387,12 +423,14 @@ export async function getCurrentCustomer(explicitToken?: string): Promise<Custom
   if (isSupabaseConfigured()) {
     const sb = getSupabaseAdmin();
     const { data: userData, error: userErr } = await sb.auth.getUser(token);
-    if (userErr || !userData?.user) return null;
+    let userId = userErr ? null : (userData?.user?.id ?? null);
+    if (!userId && !explicitToken) userId = await refreshSupabaseUserId();
+    if (!userId) return null;
 
     const { data: customer, error: custErr } = await sb
       .from("customers")
       .select("id, customer_code, business_name, contact_person, email, phone, gstin, cart_json")
-      .eq("auth_user_id", userData.user.id)
+      .eq("auth_user_id", userId)
       .is("archived_at", null)
       .maybeSingle();
 
@@ -519,11 +557,13 @@ export async function customerSignUp(
       password: input.password,
     });
     if (signInErr || !signInData.session?.access_token) {
-      throw new Error("Account created, but automatic sign-in failed. Please sign in with your password.");
+      throw new Error(
+        "Account created, but automatic sign-in failed. Please sign in with your password.",
+      );
     }
 
     const token = signInData.session.access_token;
-    if (shouldSetCookie) safeSetCookie(token);
+    if (shouldSetCookie) safeSetCookie(token, signInData.session.refresh_token);
 
     try {
       await dispatchCustomerAccountEmail({
@@ -655,7 +695,7 @@ export async function customerSignIn(
     }
 
     const token = signInData.session.access_token;
-    if (shouldSetCookie) safeSetCookie(token);
+    if (shouldSetCookie) safeSetCookie(token, signInData.session.refresh_token);
 
     return {
       token,
@@ -723,7 +763,9 @@ export async function customerSignIn(
   });
 }
 
-async function mintSupabaseCustomerSession(email: string): Promise<{ accessToken: string; userId: string }> {
+async function mintSupabaseCustomerSession(
+  email: string,
+): Promise<{ accessToken: string; refreshToken: string; userId: string }> {
   const sb = getSupabaseAdmin();
   const { data: linkData, error: linkErr } = await sb.auth.admin.generateLink({
     type: "magiclink",
@@ -748,6 +790,7 @@ async function mintSupabaseCustomerSession(email: string): Promise<{ accessToken
       if (!verifyErr && verifyData.session?.access_token && verifyData.user) {
         return {
           accessToken: verifyData.session.access_token,
+          refreshToken: verifyData.session.refresh_token,
           userId: verifyData.user.id,
         };
       }
@@ -764,6 +807,7 @@ async function mintSupabaseCustomerSession(email: string): Promise<{ accessToken
     if (!verifyErr && verifyData.session?.access_token && verifyData.user) {
       return {
         accessToken: verifyData.session.access_token,
+        refreshToken: verifyData.session.refresh_token,
         userId: verifyData.user.id,
       };
     }
@@ -791,8 +835,10 @@ async function findActiveRegisteredBuyerByEmail(email: string): Promise<{
     const sb = getSupabaseAdmin();
     const { data, error } = await sb
       .from("customers")
-      .select("id, customer_code, business_name, contact_person, email, phone, gstin, auth_user_id, cart_json")
-      .ilike("email", normalized)
+      .select(
+        "id, customer_code, business_name, contact_person, email, phone, gstin, auth_user_id, cart_json",
+      )
+      .ilike("email", escapeLikePattern(normalized))
       .not("auth_user_id", "is", null)
       .is("archived_at", null)
       .limit(1)
@@ -862,7 +908,9 @@ export async function requestBuyerAuthOtp(input: BuyerOtpRequestInput) {
   const existingBuyer = await findActiveRegisteredBuyerByEmail(email);
 
   if (input.mode === "signup" && existingBuyer) {
-    throw new Error("An account with this email already exists. Please sign in with Email OTP instead.");
+    throw new Error(
+      "An account with this email already exists. Please sign in with Email OTP instead.",
+    );
   }
   if (input.mode === "signin" && !existingBuyer) {
     throw new Error("No buyer account was found for this email. Please create an account first.");
@@ -894,7 +942,11 @@ export async function requestBuyerAuthOtp(input: BuyerOtpRequestInput) {
 
   // Only fall back to Supabase Auth Email OTP when custom Resend/SMTP is NOT configured at all.
   // If Resend/SMTP IS configured but returned an API error, never mask that error with a mismatched Supabase OTP.
-  if (!deliveredViaProvider && !getNotificationProviderStatus().email.configured && isSupabaseConfigured()) {
+  if (
+    !deliveredViaProvider &&
+    !getNotificationProviderStatus().email.configured &&
+    isSupabaseConfigured()
+  ) {
     try {
       const authClient = getSupabaseAuthClient();
       const { error: sbOtpErr } = await authClient.auth.signInWithOtp({
@@ -930,7 +982,8 @@ export async function requestBuyerAuthOtp(input: BuyerOtpRequestInput) {
     channels,
     providerStatus: getNotificationProviderStatus(),
     // NEVER returned in production — strictly local dev/test when no live email provider is configured
-    devPreviewOtp: !deliveredViaProvider && !isProductionRuntime() && isDevOrTestMode() ? otp : undefined,
+    devPreviewOtp:
+      !deliveredViaProvider && !isProductionRuntime() && isDevOrTestMode() ? otp : undefined,
   };
 }
 
@@ -953,10 +1006,13 @@ export async function verifyBuyerSignUpOtp(
 
   const existingBuyer = await findActiveRegisteredBuyerByEmail(email);
   if (existingBuyer) {
-    throw new Error("An account with this email already exists. Please sign in with Email OTP instead.");
+    throw new Error(
+      "An account with this email already exists. Please sign in with Email OTP instead.",
+    );
   }
 
-  let sbVerifiedSession: { accessToken: string; userId: string } | null = null;
+  let sbVerifiedSession: { accessToken: string; refreshToken: string; userId: string } | null =
+    null;
   let consumedChallengeId: string | null = null;
   const customEmailConfigured = getNotificationProviderStatus().email.configured;
 
@@ -971,6 +1027,7 @@ export async function verifyBuyerSignUpOtp(
     if (!sbErr && sbVerify.session?.access_token && sbVerify.user) {
       sbVerifiedSession = {
         accessToken: sbVerify.session.access_token,
+        refreshToken: sbVerify.session.refresh_token,
         userId: sbVerify.user.id,
       };
     } else {
@@ -990,6 +1047,7 @@ export async function verifyBuyerSignUpOtp(
 
   let customer: CustomerPrincipal;
   let token = "";
+  let refreshToken: string | undefined;
 
   try {
     if (isSupabaseConfigured()) {
@@ -1038,7 +1096,9 @@ export async function verifyBuyerSignUpOtp(
       let custRow: Record<string, unknown> | null = null;
       if (existingByAuth?.id) {
         if (!existingByAuth.archived_at) {
-          throw new Error("An account with this email already exists. Please sign in with Email OTP instead.");
+          throw new Error(
+            "An account with this email already exists. Please sign in with Email OTP instead.",
+          );
         }
         if (normalizeNotificationEmail(String(existingByAuth.email ?? "")) !== email) {
           throw new Error("Could not link buyer profile to this email address.");
@@ -1055,14 +1115,18 @@ export async function verifyBuyerSignUpOtp(
           .from("customers")
           .update({ ...updatePayload, phone_normalized: phoneNormalized })
           .eq("id", existingByAuth.id)
-          .select("id, customer_code, business_name, contact_person, email, phone, gstin, cart_json")
+          .select(
+            "id, customer_code, business_name, contact_person, email, phone, gstin, cart_json",
+          )
           .single();
         if (upd.error && upd.error.message.includes("phone_normalized")) {
           const retry = await sb
             .from("customers")
             .update(updatePayload)
             .eq("id", existingByAuth.id)
-            .select("id, customer_code, business_name, contact_person, email, phone, gstin, cart_json")
+            .select(
+              "id, customer_code, business_name, contact_person, email, phone, gstin, cart_json",
+            )
             .single();
           if (retry.error || !retry.data) {
             throw new Error(friendlyDbError(retry.error?.message, "Could not save buyer profile."));
@@ -1090,20 +1154,26 @@ export async function verifyBuyerSignUpOtp(
         const firstInsert = await sb
           .from("customers")
           .insert({ ...baseInsert, phone_normalized: phoneNormalized })
-          .select("id, customer_code, business_name, contact_person, email, phone, gstin, cart_json")
+          .select(
+            "id, customer_code, business_name, contact_person, email, phone, gstin, cart_json",
+          )
           .single();
         if (firstInsert.error && firstInsert.error.message.includes("phone_normalized")) {
           const retry = await sb
             .from("customers")
             .insert(baseInsert)
-            .select("id, customer_code, business_name, contact_person, email, phone, gstin, cart_json")
+            .select(
+              "id, customer_code, business_name, contact_person, email, phone, gstin, cart_json",
+            )
             .single();
           if (retry.error || !retry.data) {
             throw new Error(friendlyDbError(retry.error?.message, "Could not save buyer profile."));
           }
           custRow = retry.data as Record<string, unknown>;
         } else if (firstInsert.error || !firstInsert.data) {
-          throw new Error(friendlyDbError(firstInsert.error?.message, "Could not save buyer profile."));
+          throw new Error(
+            friendlyDbError(firstInsert.error?.message, "Could not save buyer profile."),
+          );
         } else {
           custRow = firstInsert.data as Record<string, unknown>;
         }
@@ -1113,6 +1183,7 @@ export async function verifyBuyerSignUpOtp(
         sbVerifiedSession = await mintSupabaseCustomerSession(email);
       }
       token = sbVerifiedSession.accessToken;
+      refreshToken = sbVerifiedSession.refreshToken;
       customer = {
         id: String(custRow["id"]),
         customerCode: String(custRow["customer_code"]),
@@ -1121,7 +1192,9 @@ export async function verifyBuyerSignUpOtp(
         email: String(custRow["email"] ?? email),
         phone: String(custRow["phone"] ?? ""),
         gstin: String(custRow["gstin"] ?? ""),
-        cartJson: Array.isArray(custRow["cart_json"]) ? (custRow["cart_json"] as StoredCartEntry[]) : [],
+        cartJson: Array.isArray(custRow["cart_json"])
+          ? (custRow["cart_json"] as StoredCartEntry[])
+          : [],
       };
     } else {
       const created = await withB2BDb(async (db) => {
@@ -1130,7 +1203,9 @@ export async function verifyBuyerSignUpOtp(
           [email],
         );
         if (dup) {
-          throw new Error("An account with this email already exists. Please sign in with Email OTP instead.");
+          throw new Error(
+            "An account with this email already exists. Please sign in with Email OTP instead.",
+          );
         }
 
         const customerId = crypto.randomUUID();
@@ -1191,7 +1266,7 @@ export async function verifyBuyerSignUpOtp(
     throw err;
   }
 
-  if (shouldSetCookie) safeSetCookie(token);
+  if (shouldSetCookie) safeSetCookie(token, refreshToken);
 
   // Safely auto-link any unlinked guest orders matching this newly OTP-verified email
   const linkRes = await linkGuestOrdersByVerifiedEmail(customer.id, email).catch(() => ({
@@ -1246,6 +1321,7 @@ export async function verifyBuyerLoginOtp(
   }
 
   let sbVerifiedToken = "";
+  let refreshToken: string | undefined;
   let consumedChallengeId: string | null = null;
   const customEmailConfigured = getNotificationProviderStatus().email.configured;
 
@@ -1256,8 +1332,13 @@ export async function verifyBuyerLoginOtp(
       token: input.otp.trim(),
       type: "email",
     });
-    if (!sbErr && sbVerify.session?.access_token && sbVerify.user?.id === existingBuyer.authUserId) {
+    if (
+      !sbErr &&
+      sbVerify.session?.access_token &&
+      sbVerify.user?.id === existingBuyer.authUserId
+    ) {
       sbVerifiedToken = sbVerify.session.access_token;
+      refreshToken = sbVerify.session.refresh_token;
     } else {
       consumedChallengeId = await consumeOtpChallenge({
         purpose: "buyer_login",
@@ -1279,6 +1360,7 @@ export async function verifyBuyerLoginOtp(
       if (!token) {
         const minted = await mintSupabaseCustomerSession(email);
         token = minted.accessToken;
+        refreshToken = minted.refreshToken;
       }
     } else {
       token = randomBytes(32).toString("hex");
@@ -1298,7 +1380,7 @@ export async function verifyBuyerLoginOtp(
     throw err;
   }
 
-  if (shouldSetCookie) safeSetCookie(token);
+  if (shouldSetCookie) safeSetCookie(token, refreshToken);
 
   // Safely auto-link any unlinked guest orders placed with this verified email while signed out
   const linkRes = await linkGuestOrdersByVerifiedEmail(existingBuyer.id, email).catch(() => ({
@@ -1370,6 +1452,27 @@ export async function syncCustomerCart(items: unknown[], explicitToken?: string)
 // PUBLIC BULK ORDER SUBMISSION (MULTI-ITEM B2B ORDER REQUEST)
 // ============================================================================
 
+function isSameGuestBuyer(
+  record: Record<string, unknown>,
+  input: PublicBulkOrderInput,
+  email: string,
+  phone: string,
+): boolean {
+  const same = (a: unknown, b: unknown) =>
+    String(a ?? "")
+      .trim()
+      .toLowerCase() ===
+    String(b ?? "")
+      .trim()
+      .toLowerCase();
+  return (
+    same(record["email"], email) &&
+    normalizePhoneDigits(String(record["phone"] ?? "")) === phone &&
+    same(record["business_name"], input.businessName) &&
+    same(record["gstin"], input.gstin)
+  );
+}
+
 export async function submitPublicBulkOrder(
   input: PublicBulkOrderInput,
   options?: { explicitToken?: string; setSessionCookie?: boolean },
@@ -1412,23 +1515,23 @@ export async function submitPublicBulkOrder(
     }
 
     // 2. Validate every product line against real Supabase catalog & compute authoritative server pricing
-    const [productResult, variantResult, business, pricingConfig, stock] =
-      await Promise.all([
-        sb
-          .from("products")
-          .select("id, name, product_categories(slug, name)")
-          .eq("is_active", true)
-          .is("archived_at", null),
-        sb
-          .from("packaging_variants")
-          .select("id, product_id, name, pack_size, unit")
-          .eq("is_active", true),
-        sbReadBusinessProfile(),
-        getPricingLogisticsConfig(),
-        getPublicStockAvailability(),
-      ]);
+    const [productResult, variantResult, business, pricingConfig, stock] = await Promise.all([
+      sb
+        .from("products")
+        .select("id, name, product_categories(slug, name)")
+        .eq("is_active", true)
+        .is("archived_at", null),
+      sb
+        .from("packaging_variants")
+        .select("id, product_id, name, pack_size, unit")
+        .eq("is_active", true),
+      sbReadBusinessProfile(),
+      getPricingLogisticsConfig(),
+      getPublicStockAvailability(),
+    ]);
 
-    if (productResult.error || variantResult.error) throw new Error("Could not verify product availability. Please retry.");
+    if (productResult.error || variantResult.error)
+      throw new Error("Could not verify product availability. Please retry.");
     const activeProducts = productResult.data;
     const productById = new Map<string, { id: string; name: string; family: ProductFamily }>();
     const productByName = new Map<string, { id: string; name: string; family: ProductFamily }>();
@@ -1443,15 +1546,22 @@ export async function submitPublicBulkOrder(
       productByName.set(entry.name.toLowerCase(), entry);
     }
 
-    const variants = new Map((variantResult.data ?? []).map((v) => [String(v.id), v as PackagingVariantRow]));
+    const variants = new Map(
+      (variantResult.data ?? []).map((v) => [String(v.id), v as PackagingVariantRow]),
+    );
 
     const validatedLines = input.items.map((item) => {
-      const matched =
-        item.productId ? productById.get(item.productId) : productByName.get(item.productName.trim().toLowerCase());
+      const matched = item.productId
+        ? productById.get(item.productId)
+        : productByName.get(item.productName.trim().toLowerCase());
       if (!matched) {
         throw new Error(`Product "${item.productName}" is no longer available in the catalog.`);
       }
-      const { variant, packSize, quantity, packaging } = validateOrderPackaging(item, matched, variants);
+      const { variant, packSize, quantity, packaging } = validateOrderPackaging(
+        item,
+        matched,
+        variants,
+      );
       return {
         productId: matched.id,
         productName: matched.name,
@@ -1501,7 +1611,7 @@ export async function submitPublicBulkOrder(
 
     // 3. Resolve customer record securely (never hijack another registered buyer's account)
     let customerId = signedInCustomer?.id ?? "";
-    let signedInNow = Boolean(signedInCustomer);
+    const signedInNow = Boolean(signedInCustomer);
 
     if (signedInCustomer) {
       // Refresh contact details on the buyer's own customer profile.
@@ -1515,67 +1625,27 @@ export async function submitPublicBulkOrder(
           updated_at: new Date().toISOString(),
         })
         .eq("id", signedInCustomer.id);
-    } else if (input.createAccountPassword && input.createAccountPassword.length >= 8) {
-      const created = await customerSignUp(
-        {
-          businessName: input.businessName.trim(),
-          contactPerson: input.contactPerson.trim(),
-          phone: input.phone.trim(),
-          email: normalizedEmail,
-          gstin: input.gstin.trim(),
-          password: input.createAccountPassword,
-        },
-        { setSessionCookie: options?.setSessionCookie !== false },
-      );
-      customerId = created.customer.id;
-      signedInNow = true;
     } else {
-      // Guest submission: deduplicate unowned guest record by normalized phone (Migration 007 indexed, with fallback)
+      // Guest submission. Nothing here proves who is typing, so an existing record is reused only
+      // when every identifying detail already matches, and it is never rewritten.
       let matchedGuestId = "";
-      const phoneLookup = await sb
-        .from("customers")
-        .select("id")
-        .is("auth_user_id", null)
-        .eq("phone_normalized", normalizedPhone)
-        .is("archived_at", null)
-        .order("updated_at", { ascending: false })
-        .limit(1)
-        .maybeSingle();
-
-      if (!phoneLookup.error && phoneLookup.data?.id) {
-        matchedGuestId = String(phoneLookup.data.id);
-      } else if (phoneLookup.error) {
-        // Pre-Migration 007 fallback when phone_normalized column does not exist yet
+      if (normalizedEmail) {
         const { data: guestCandidates } = await sb
           .from("customers")
-          .select("id, phone")
+          .select("id, business_name, email, phone, gstin")
           .is("auth_user_id", null)
           .is("archived_at", null)
+          .eq("email", normalizedEmail)
           .order("updated_at", { ascending: false })
-          .limit(200);
-        const found = ((guestCandidates ?? []) as Record<string, unknown>[]).find(
-          (c) => normalizePhoneDigits(String(c["phone"] ?? "")) === normalizedPhone,
+          .limit(50);
+        const found = ((guestCandidates ?? []) as Record<string, unknown>[]).find((c) =>
+          isSameGuestBuyer(c, input, normalizedEmail, normalizedPhone),
         );
         if (found?.["id"]) matchedGuestId = String(found["id"]);
       }
 
       if (matchedGuestId) {
         customerId = matchedGuestId;
-        const guestUpdatePayload: Record<string, unknown> = {
-          business_name: input.businessName.trim(),
-          contact_person: input.contactPerson.trim(),
-          phone: input.phone.trim(),
-          ...(normalizedEmail ? { email: normalizedEmail } : {}),
-          gstin: (input.gstin ?? "").trim(),
-          updated_at: new Date().toISOString(),
-        };
-        const updRes = await sb
-          .from("customers")
-          .update({ ...guestUpdatePayload, phone_normalized: normalizedPhone })
-          .eq("id", customerId);
-        if (updRes.error) {
-          await sb.from("customers").update(guestUpdatePayload).eq("id", customerId);
-        }
       } else {
         const customerCode = await sbNextSequence("customer", "PF-CUST");
         const baseInsert = {
@@ -1663,11 +1733,7 @@ export async function submitPublicBulkOrder(
 
     if (firstInsert.error && isMigration006MissingError(firstInsert.error.message)) {
       usedBillingFallback = true;
-      const retryInsert = await sb
-        .from("orders")
-        .insert(baseOrderPayload)
-        .select("id")
-        .single();
+      const retryInsert = await sb.from("orders").insert(baseOrderPayload).select("id").single();
       order = retryInsert.data as { id: string } | null;
       orderErr = retryInsert.error;
     } else {
@@ -1735,14 +1801,20 @@ export async function submitPublicBulkOrder(
       throw new Error(friendlyDbError(itemsErr.message, "Could not save order items."));
     }
     if (signedInCustomer) {
-      await sb.from("customers").update({ cart_json: [], updated_at: new Date().toISOString() }).eq("id", signedInCustomer.id);
+      await sb
+        .from("customers")
+        .update({ cart_json: [], updated_at: new Date().toISOString() })
+        .eq("id", signedInCustomer.id);
     }
 
     // Notify factory owner in Admin Home dashboard
     const itemSummary =
       validatedLines.length === 1
         ? `${validatedLines[0]!.productName} (${validatedLines[0]!.quantity} ${validatedLines[0]!.unit})`
-        : `${validatedLines.length} products (${validatedLines.map((l) => l.productName).slice(0, 2).join(", ")}${validatedLines.length > 2 ? "…" : ""})`;
+        : `${validatedLines.length} products (${validatedLines
+            .map((l) => l.productName)
+            .slice(0, 2)
+            .join(", ")}${validatedLines.length > 2 ? "…" : ""})`;
 
     await sb.from("notifications").insert({
       title: `New ${signedInNow ? "Bulk" : "Guest"} Order Request ${orderNumber} — ${input.businessName.trim()}`,
@@ -1777,6 +1849,7 @@ export async function submitPublicBulkOrder(
     if (!signedInNow) {
       issueGuestTrackSessionCookie(input.phone, {
         email: normalizedEmail || undefined,
+        orderId: String(order.id),
         setSessionCookie: options?.setSessionCookie !== false,
       });
     }
@@ -1817,7 +1890,12 @@ export async function submitPublicBulkOrder(
       };
     }
 
-    const dbProducts = await db.all<{ id: string; name: string; cat_slug: string; cat_name: string }>(
+    const dbProducts = await db.all<{
+      id: string;
+      name: string;
+      cat_slug: string;
+      cat_name: string;
+    }>(
       `SELECT p.id, p.name, c.slug AS cat_slug, c.name AS cat_name
        FROM products p JOIN product_categories c ON c.id = p.category_id
        WHERE p.is_active = 1 AND p.archived_at IS NULL`,
@@ -1828,7 +1906,10 @@ export async function submitPublicBulkOrder(
     const variants = new Map(variantRows.map((v) => [v.id, v]));
 
     const byId = new Map(
-      dbProducts.map((p) => [p.id, { id: p.id, name: p.name, family: mapCategoryToFamily(p.cat_slug, p.cat_name) }]),
+      dbProducts.map((p) => [
+        p.id,
+        { id: p.id, name: p.name, family: mapCategoryToFamily(p.cat_slug, p.cat_name) },
+      ]),
     );
     const byName = new Map(
       dbProducts.map((p) => [
@@ -1838,12 +1919,17 @@ export async function submitPublicBulkOrder(
     );
 
     const validatedLines = input.items.map((item) => {
-      const matched =
-        item.productId ? byId.get(item.productId) : byName.get(item.productName.trim().toLowerCase());
+      const matched = item.productId
+        ? byId.get(item.productId)
+        : byName.get(item.productName.trim().toLowerCase());
       if (!matched) {
         throw new Error(`Product "${item.productName}" is no longer available in the catalog.`);
       }
-      const { variant, packSize, quantity, packaging } = validateOrderPackaging(item, matched, variants);
+      const { variant, packSize, quantity, packaging } = validateOrderPackaging(
+        item,
+        matched,
+        variants,
+      );
       return {
         productId: matched.id,
         productName: matched.name,
@@ -1892,75 +1978,35 @@ export async function submitPublicBulkOrder(
     }
 
     let customerId = signedInCustomer?.id ?? "";
-    let signedInNow = Boolean(signedInCustomer);
+    const signedInNow = Boolean(signedInCustomer);
 
     if (signedInCustomer) {
       await db.run(
         `UPDATE customers SET business_name = ?, contact_person = ?, phone = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?`,
-        [input.businessName.trim(), input.contactPerson.trim(), input.phone.trim(), signedInCustomer.id],
-      );
-    } else if (input.createAccountPassword && input.createAccountPassword.length >= 8) {
-      const existingOwned = await db.get<{ id: string }>(
-        "SELECT id FROM customers WHERE LOWER(email) = ? AND auth_user_id IS NOT NULL",
-        [normalizedEmail],
-      );
-      if (existingOwned) {
-        throw new Error("An account with this email already exists. Please sign in instead.");
-      }
-      customerId = crypto.randomUUID();
-      const customerCode = await nextSequenceNumber(db, "customer", "PF-CUST");
-      const pwdHash = await hashPassword(input.createAccountPassword);
-      await db.run(
-        `INSERT INTO customers (
-          id, customer_code, business_name, contact_person, email, phone, gstin, category,
-          notes, auth_user_id, password_hash, cart_json
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, 'Website B2B Buyer', '', ?, ?, '[]')`,
         [
-          customerId,
-          customerCode,
           input.businessName.trim(),
           input.contactPerson.trim(),
-          normalizedEmail,
           input.phone.trim(),
-          input.gstin.trim(),
-          crypto.randomUUID(),
-          pwdHash,
+          signedInCustomer.id,
         ],
       );
-      const token = randomBytes(32).toString("hex");
-      await db.run(
-        "INSERT INTO customer_sessions (token_hash, customer_id, expires_at) VALUES (?, ?, ?)",
-        [sha256(token), customerId, new Date(Date.now() + CUSTOMER_TTL_MS).toISOString()],
-      );
-      if (options?.setSessionCookie !== false) safeSetCookie(token);
-      signedInNow = true;
     } else {
       let guestId = "";
-      const candidates = await db.all<{ id: string; phone: string }>(
-        "SELECT id, phone FROM customers WHERE auth_user_id IS NULL AND archived_at IS NULL ORDER BY updated_at DESC",
-      );
-      const matched = candidates.find((c) => normalizePhoneDigits(c.phone) === normalizedPhone);
-      if (matched) guestId = matched.id;
+      if (normalizedEmail) {
+        const candidates = await db.all<Record<string, unknown>>(
+          `SELECT id, business_name, email, phone, gstin FROM customers
+           WHERE auth_user_id IS NULL AND archived_at IS NULL AND LOWER(email) = ?
+           ORDER BY updated_at DESC`,
+          [normalizedEmail],
+        );
+        const matched = candidates.find((c) =>
+          isSameGuestBuyer(c, input, normalizedEmail, normalizedPhone),
+        );
+        if (matched) guestId = String(matched["id"]);
+      }
 
       if (guestId) {
         customerId = guestId;
-        await db.run(
-          `UPDATE customers
-           SET business_name = ?, contact_person = ?, phone = ?, phone_normalized = ?,
-               email = CASE WHEN ? != '' THEN ? ELSE email END,
-               gstin = ?, updated_at = CURRENT_TIMESTAMP
-           WHERE id = ?`,
-          [
-            input.businessName.trim(),
-            input.contactPerson.trim(),
-            input.phone.trim(),
-            normalizedPhone,
-            normalizedEmail,
-            normalizedEmail,
-            (input.gstin ?? "").trim(),
-            customerId,
-          ],
-        );
       } else {
         customerId = crypto.randomUUID();
         const customerCode = await nextSequenceNumber(db, "customer", "PF-CUST");
@@ -1987,7 +2033,10 @@ export async function submitPublicBulkOrder(
     let business: BusinessProfile = DEFAULT_BUSINESS_PROFILE;
     if (bizRow?.value_json) {
       try {
-        business = { ...DEFAULT_BUSINESS_PROFILE, ...(JSON.parse(bizRow.value_json) as Partial<BusinessProfile>) };
+        business = {
+          ...DEFAULT_BUSINESS_PROFILE,
+          ...(JSON.parse(bizRow.value_json) as Partial<BusinessProfile>),
+        };
       } catch {
         business = DEFAULT_BUSINESS_PROFILE;
       }
@@ -2090,7 +2139,10 @@ export async function submitPublicBulkOrder(
       );
     }
     if (signedInCustomer) {
-      await db.run("UPDATE customers SET cart_json = '[]', updated_at = CURRENT_TIMESTAMP WHERE id = ?", [signedInCustomer.id]);
+      await db.run(
+        "UPDATE customers SET cart_json = '[]', updated_at = CURRENT_TIMESTAMP WHERE id = ?",
+        [signedInCustomer.id],
+      );
     }
 
     await db.run(
@@ -2147,6 +2199,7 @@ export async function submitPublicBulkOrder(
     if (!created.signedInNow) {
       issueGuestTrackSessionCookie(input.phone, {
         email: normalizedEmail || undefined,
+        orderId: created.orderId,
         setSessionCookie: options?.setSessionCookie !== false,
       });
     }
@@ -2418,10 +2471,12 @@ export async function confirmMyOrder(orderId: string, explicitToken?: string) {
   }
 
   return withB2BDb(async (db) => {
-    const order = await db.get<{ id: string; order_number: string; customer_id: string; status: string }>(
-      "SELECT id, order_number, customer_id, status FROM orders WHERE id = ?",
-      [orderId],
-    );
+    const order = await db.get<{
+      id: string;
+      order_number: string;
+      customer_id: string;
+      status: string;
+    }>("SELECT id, order_number, customer_id, status FROM orders WHERE id = ?", [orderId]);
     if (!order || order.customer_id !== customer.id) {
       throw new Error("Order not found.");
     }
@@ -2448,11 +2503,7 @@ const BUYER_CANCELLABLE_STATUSES = new Set<string>([
   "Confirmed",
 ]);
 
-export async function cancelMyOrder(
-  orderId: string,
-  reason?: string,
-  explicitToken?: string,
-) {
+export async function cancelMyOrder(orderId: string, reason?: string, explicitToken?: string) {
   const customer = await getCurrentCustomer(explicitToken);
   if (!customer) {
     throw new Error("Please sign in to cancel your order.");
@@ -2872,6 +2923,23 @@ export async function linkCurrentGuestSessionToMyAccount(
 // CUSTOMER IN-APP NOTIFICATION CENTRE (SCOPED STRICTLY TO VERIFIED OWNER)
 // ============================================================================
 
+async function listGuestSessionNotifications(session: {
+  emailNormalized: string;
+  phoneNormalized: string;
+  orderIds?: string[] | undefined;
+}) {
+  const res = await listCustomerInAppNotifications({
+    emailNormalized: session.emailNormalized || undefined,
+    phoneNormalized: session.emailNormalized ? undefined : session.phoneNormalized || undefined,
+    limit: session.orderIds ? 100 : undefined,
+  });
+  if (!session.orderIds) return res;
+  const notifications = res.notifications.filter(
+    (n) => n.orderId && session.orderIds?.includes(n.orderId),
+  );
+  return { notifications, unreadCount: notifications.filter((n) => !n.isRead).length };
+}
+
 export async function getMyCustomerNotifications(
   explicitCustomerToken?: string,
   explicitGuestToken?: string,
@@ -2898,10 +2966,7 @@ export async function getMyCustomerNotifications(
 
   const guestSession = getVerifiedGuestSessionFromCookie(explicitGuestToken);
   if (guestSession) {
-    const res = await listCustomerInAppNotifications({
-      emailNormalized: guestSession.emailNormalized || undefined,
-      phoneNormalized: guestSession.emailNormalized ? undefined : guestSession.phoneNormalized || undefined,
-    });
+    const res = await listGuestSessionNotifications(guestSession);
     return {
       authenticated: true,
       mode: "guest",
@@ -2934,11 +2999,24 @@ export async function markMyCustomerNotificationsRead(
 
   const guestSession = getVerifiedGuestSessionFromCookie(explicitGuestToken);
   if (guestSession) {
-    return markCustomerInAppNotificationsRead({
+    const identity = {
       emailNormalized: guestSession.emailNormalized || undefined,
-      phoneNormalized: guestSession.emailNormalized ? undefined : guestSession.phoneNormalized || undefined,
-      notificationId,
-    });
+      phoneNormalized: guestSession.emailNormalized
+        ? undefined
+        : guestSession.phoneNormalized || undefined,
+    };
+    if (!guestSession.orderIds) {
+      return markCustomerInAppNotificationsRead({ ...identity, notificationId });
+    }
+    const visible = (await listGuestSessionNotifications(guestSession)).notifications.filter(
+      (n) => !n.isRead && (!notificationId || n.id === notificationId),
+    );
+    let updated = 0;
+    for (const n of visible) {
+      const res = await markCustomerInAppNotificationsRead({ ...identity, notificationId: n.id });
+      updated += res.updated;
+    }
+    return { updated };
   }
 
   return { updated: 0 };

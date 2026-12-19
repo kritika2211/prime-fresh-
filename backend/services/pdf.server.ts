@@ -92,7 +92,14 @@ function wrapText(text: string, maxChars: number): string[] {
 export function generateQuotationPdfBytes(data: PdfQuotationData): Uint8Array {
   const ops: string[] = [];
 
-  const drawRect = (x: number, y: number, w: number, h: number, fillRgb?: [number, number, number], strokeRgb?: [number, number, number]) => {
+  const drawRect = (
+    x: number,
+    y: number,
+    w: number,
+    h: number,
+    fillRgb?: [number, number, number],
+    strokeRgb?: [number, number, number],
+  ) => {
     ops.push("q");
     if (fillRgb) ops.push(`${fillRgb[0]} ${fillRgb[1]} ${fillRgb[2]} rg`);
     if (strokeRgb) ops.push(`${strokeRgb[0]} ${strokeRgb[1]} ${strokeRgb[2]} RG 0.6 w`);
@@ -109,10 +116,18 @@ export function generateQuotationPdfBytes(data: PdfQuotationData): Uint8Array {
     const size = opts?.size ?? 9.5;
     const font = opts?.bold ? "/F2" : "/F1";
     const [r, g, b] = opts?.rgb ?? [0.12, 0.14, 0.12];
-    ops.push(`BT ${font} ${size} Tf ${r} ${g} ${b} rg 1 0 0 1 ${x} ${y} Tm (${escPdf(text)}) Tj ET`);
+    ops.push(
+      `BT ${font} ${size} Tf ${r} ${g} ${b} rg 1 0 0 1 ${x} ${y} Tm (${escPdf(text)}) Tj ET`,
+    );
   };
 
-  const drawLine = (x1: number, y1: number, x2: number, y2: number, rgb: [number, number, number] = [0.82, 0.81, 0.77]) => {
+  const drawLine = (
+    x1: number,
+    y1: number,
+    x2: number,
+    y2: number,
+    rgb: [number, number, number] = [0.82, 0.81, 0.77],
+  ) => {
     ops.push(`q ${rgb[0]} ${rgb[1]} ${rgb[2]} RG 0.7 w ${x1} ${y1} m ${x2} ${y2} l S Q`);
   };
 
@@ -122,24 +137,21 @@ export function generateQuotationPdfBytes(data: PdfQuotationData): Uint8Array {
   drawRect(0, 744, 595, 4, [0.76, 0.59, 0.22]);
 
   drawText(42, 806, data.business.legalName, { size: 19, bold: true, rgb: [0.98, 0.97, 0.94] });
-  drawText(
-    42,
-    788,
-    `${data.business.addressLine1} ${data.business.addressLine2}`,
-    { size: 8.5, rgb: [0.84, 0.86, 0.82] },
-  );
+  drawText(42, 788, `${data.business.addressLine1} ${data.business.addressLine2}`, {
+    size: 8.5,
+    rgb: [0.84, 0.86, 0.82],
+  });
   drawText(
     42,
     774,
     `${data.business.city}, ${data.business.state}, ${data.business.country} | Phone: ${data.business.phone} | Email: ${data.business.email}`,
     { size: 8.5, rgb: [0.84, 0.86, 0.82] },
   );
-  drawText(
-    42,
-    759,
-    `GSTIN: ${data.business.gstin}   |   FSSAI Reg. No.: ${data.business.fssai}`,
-    { size: 8.5, bold: true, rgb: [0.91, 0.77, 0.42] },
-  );
+  drawText(42, 759, `GSTIN: ${data.business.gstin}   |   FSSAI Reg. No.: ${data.business.fssai}`, {
+    size: 8.5,
+    bold: true,
+    rgb: [0.91, 0.77, 0.42],
+  });
 
   // Right title badge
   const isInvoice = data.documentKind === "invoice";
@@ -184,13 +196,21 @@ export function generateQuotationPdfBytes(data: PdfQuotationData): Uint8Array {
   );
   drawText(52, y - 25, data.customer.businessName, { size: 11, bold: true });
   drawText(52, y - 39, `Attn: ${data.customer.contactPerson}`, { size: 9 });
-  drawText(52, y - 51, `Phone: ${data.customer.phone}${data.customer.email ? ` | ${data.customer.email}` : ""}`, { size: 8.2 });
+  drawText(
+    52,
+    y - 51,
+    `Phone: ${data.customer.phone}${data.customer.email ? ` | ${data.customer.email}` : ""}`,
+    { size: 8.2 },
+  );
   if (data.customer.gstin) {
     drawText(52, y - 63, `GSTIN: ${data.customer.gstin}`, { size: 8.5, bold: true });
   }
   const addrLines = wrapText(data.customer.billingAddress || "Address on file", 42).slice(0, 2);
   addrLines.forEach((line, i) => {
-    drawText(52, y - (data.customer.gstin ? 75 : 64) - i * 10, line, { size: 8, rgb: [0.32, 0.34, 0.32] });
+    drawText(52, y - (data.customer.gstin ? 75 : 64) - i * 10, line, {
+      size: 8,
+      rgb: [0.32, 0.34, 0.32],
+    });
   });
 
   drawText(
@@ -259,7 +279,10 @@ export function generateQuotationPdfBytes(data: PdfQuotationData): Uint8Array {
     drawText(50, y + 4, String(idx + 1), { size: 9 });
     drawText(68, y + 6, item.productName.slice(0, 34), { size: 9.2, bold: true });
     if (item.packaging) {
-      drawText(68, y - 5, `Pack: ${item.packaging.slice(0, 36)}`, { size: 7.8, rgb: [0.4, 0.42, 0.4] });
+      drawText(68, y - 5, `Pack: ${item.packaging.slice(0, 36)}`, {
+        size: 7.8,
+        rgb: [0.4, 0.42, 0.4],
+      });
     }
     drawText(268, y + 4, `${item.quantity} ${item.unit}`, { size: 8.8 });
     drawText(334, y + 4, money(item.unitPricePaise), { size: 8.8 });
@@ -286,11 +309,22 @@ export function generateQuotationPdfBytes(data: PdfQuotationData): Uint8Array {
   }
   drawLine(336, sy + 6, 543, sy + 6, [0.76, 0.59, 0.22]);
   drawText(338, sy - 10, "GRAND TOTAL", { size: 10.5, bold: true, rgb: [0.11, 0.21, 0.15] });
-  drawText(456, sy - 10, money(data.totalPaise), { size: 10.5, bold: true, rgb: [0.11, 0.21, 0.15] });
+  drawText(456, sy - 10, money(data.totalPaise), {
+    size: 10.5,
+    bold: true,
+    rgb: [0.11, 0.21, 0.15],
+  });
 
   // Terms, Bank Details (when configured) & Notes on Left
-  drawText(42, y - 6, "PAYMENT & COMMERCIAL TERMS", { size: 8.5, bold: true, rgb: [0.16, 0.31, 0.21] });
-  const termLines = wrapText(data.paymentTerms || "As per mutual commercial agreement.", 50).slice(0, 3);
+  drawText(42, y - 6, "PAYMENT & COMMERCIAL TERMS", {
+    size: 8.5,
+    bold: true,
+    rgb: [0.16, 0.31, 0.21],
+  });
+  const termLines = wrapText(data.paymentTerms || "As per mutual commercial agreement.", 50).slice(
+    0,
+    3,
+  );
   termLines.forEach((line, i) => {
     drawText(42, y - 20 - i * 11, line, { size: 8.3 });
   });
@@ -316,7 +350,11 @@ export function generateQuotationPdfBytes(data: PdfQuotationData): Uint8Array {
     leftCursorY -= 18 + bankLines.length * 10;
   }
   if (data.notes && leftCursorY > 140) {
-    drawText(42, leftCursorY, "ADDITIONAL NOTES", { size: 8.2, bold: true, rgb: [0.16, 0.31, 0.21] });
+    drawText(42, leftCursorY, "ADDITIONAL NOTES", {
+      size: 8.2,
+      bold: true,
+      rgb: [0.16, 0.31, 0.21],
+    });
     wrapText(data.notes, 50)
       .slice(0, 2)
       .forEach((line, i) => {
@@ -326,7 +364,11 @@ export function generateQuotationPdfBytes(data: PdfQuotationData): Uint8Array {
 
   // Authorized Signature Block
   drawLine(42, 118, 553, 118, [0.82, 0.81, 0.77]);
-  drawText(42, 102, "For " + data.business.legalName, { size: 9.5, bold: true, rgb: [0.11, 0.21, 0.15] });
+  drawText(42, 102, "For " + data.business.legalName, {
+    size: 9.5,
+    bold: true,
+    rgb: [0.11, 0.21, 0.15],
+  });
   drawText(42, 62, "____________________________________", { size: 9, rgb: [0.55, 0.55, 0.55] });
   drawText(42, 48, "Authorized Signatory", { size: 8.5, bold: true });
 
@@ -429,7 +471,9 @@ export function generatePaymentReceiptPdfBytes(data: PdfPaymentReceiptData): Uin
     const size = opts?.size ?? 9.5;
     const font = opts?.bold ? "/F2" : "/F1";
     const [r, g, b] = opts?.rgb ?? [0.12, 0.14, 0.12];
-    ops.push(`BT ${font} ${size} Tf ${r} ${g} ${b} rg 1 0 0 1 ${x} ${y} Tm (${escPdf(text)}) Tj ET`);
+    ops.push(
+      `BT ${font} ${size} Tf ${r} ${g} ${b} rg 1 0 0 1 ${x} ${y} Tm (${escPdf(text)}) Tj ET`,
+    );
   };
   const drawLine = (
     x1: number,
@@ -503,7 +547,9 @@ export function generatePaymentReceiptPdfBytes(data: PdfPaymentReceiptData): Uin
     ["Payment Mode", data.paymentMode],
     ["Transaction / UTR Ref.", data.referenceNumber || "Not specified"],
     ...(data.orderNumber ? [["Linked Customer Order", data.orderNumber] as [string, string]] : []),
-    ...(data.purchaseNumber ? [["Linked Purchase Bill", data.purchaseNumber] as [string, string]] : []),
+    ...(data.purchaseNumber
+      ? [["Linked Purchase Bill", data.purchaseNumber] as [string, string]]
+      : []),
   ];
 
   let y = 576;
@@ -598,7 +644,9 @@ export function generateDeliveryChallanPdfBytes(data: PdfDeliveryChallanData): U
     const size = opts?.size ?? 9.5;
     const font = opts?.bold ? "/F2" : "/F1";
     const [r, g, b] = opts?.rgb ?? [0.12, 0.14, 0.12];
-    ops.push(`BT ${font} ${size} Tf ${r} ${g} ${b} rg 1 0 0 1 ${x} ${y} Tm (${escPdf(text)}) Tj ET`);
+    ops.push(
+      `BT ${font} ${size} Tf ${r} ${g} ${b} rg 1 0 0 1 ${x} ${y} Tm (${escPdf(text)}) Tj ET`,
+    );
   };
   const drawLine = (
     x1: number,
@@ -701,11 +749,16 @@ export function generateDeliveryChallanPdfBytes(data: PdfDeliveryChallanData): U
 
   // Warehouse + Notes
   y = Math.min(y - 14, 240);
-  drawText(42, y, `Dispatched From: ${data.warehouse}${data.expectedArrival ? `   |   Expected Arrival: ${data.expectedArrival}` : ""}`, {
-    size: 8.8,
-    bold: true,
-    rgb: [0.16, 0.31, 0.21],
-  });
+  drawText(
+    42,
+    y,
+    `Dispatched From: ${data.warehouse}${data.expectedArrival ? `   |   Expected Arrival: ${data.expectedArrival}` : ""}`,
+    {
+      size: 8.8,
+      bold: true,
+      rgb: [0.16, 0.31, 0.21],
+    },
+  );
   if (data.deliveryNotes) {
     wrapText(`Delivery Notes: ${data.deliveryNotes}`, 86)
       .slice(0, 3)
@@ -783,7 +836,9 @@ export function generateProductCataloguePdfBytes(data: PdfProductCatalogueData):
     const size = opts?.size ?? 9.5;
     const font = opts?.bold ? "/F2" : "/F1";
     const [r, g, b] = opts?.rgb ?? [0.12, 0.14, 0.12];
-    ops.push(`BT ${font} ${size} Tf ${r} ${g} ${b} rg 1 0 0 1 ${x} ${y} Tm (${escPdf(text)}) Tj ET`);
+    ops.push(
+      `BT ${font} ${size} Tf ${r} ${g} ${b} rg 1 0 0 1 ${x} ${y} Tm (${escPdf(text)}) Tj ET`,
+    );
   };
   const drawLine = (
     x1: number,
