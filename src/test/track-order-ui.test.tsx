@@ -397,5 +397,13 @@ describe("TrackOrderPage — Email OTP Verification & Quotation Approval UI", ()
         data: { orderId: orderB.id, body: "Please deliver before 5 PM" },
       });
     });
+
+    // Clicking Close inside the expanded order collapses the accordion cleanly
+    fireEvent.click(screen.getByRole("button", { name: /^Close$/i }));
+
+    await waitFor(() => {
+      expect(screen.queryByRole("heading", { name: "PF-ORD-2026-0102" })).not.toBeInTheDocument();
+      expect(screen.queryByPlaceholderText(/Message Prime Fresh/i)).not.toBeInTheDocument();
+    });
   });
 });
