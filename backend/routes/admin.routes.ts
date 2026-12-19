@@ -16,6 +16,20 @@ import {
 } from "@backend/models/types";
 import { pricingLogisticsConfigSchema } from "@backend/models/pricing";
 
+function extractErrorMessage(err: unknown): string {
+  if (err instanceof Error && err.message) return err.message;
+  if (
+    err &&
+    typeof err === "object" &&
+    "message" in err &&
+    typeof (err as { message?: unknown }).message === "string" &&
+    (err as { message: string }).message.trim()
+  ) {
+    return (err as { message: string }).message.trim();
+  }
+  return "Operation failed. Please try again.";
+}
+
 async function wrap<T>(
   fn: () => Promise<T>,
 ): Promise<{ ok: true; data: T } | { ok: false; message: string }> {
@@ -25,7 +39,7 @@ async function wrap<T>(
   } catch (err) {
     return {
       ok: false,
-      message: err instanceof Error ? err.message : "Operation failed. Please try again.",
+      message: extractErrorMessage(err),
     };
   }
 }

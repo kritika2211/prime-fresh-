@@ -501,15 +501,14 @@ describe("Prime Fresh Admin Panel — Mobile-First Redesign UI", () => {
       expect(screen.getByText("Balance Due")).toBeInTheDocument();
     });
 
-    // Bell icon opens Notifications inbox & Mark all read updates badge
+    // Bell icon opens Notifications inbox & automatically marks unread notifications as read
     fireEvent.click(screen.getAllByRole("button", { name: /Notifications \(1 unread\)/i })[0]!);
     await waitFor(() => {
       expect(screen.getByText("New Order PF-ORD-2026-0001")).toBeInTheDocument();
-    });
-    fireEvent.click(screen.getByRole("button", { name: /Mark all read/i }));
-    await waitFor(() => {
       expect(markNotificationsReadMock).toHaveBeenCalledTimes(1);
     });
+    // Notification remains accessible in history after being marked read
+    expect(screen.getByText("New Order PF-ORD-2026-0001")).toBeInTheDocument();
   });
 
   it("enforces valid order status transitions and humanizes activity labels", () => {

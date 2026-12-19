@@ -221,6 +221,10 @@ export function OrdersModule({
   const [creating, setCreating] = useState(Boolean(initialOpenForm));
   const [selectedOrderId, setSelectedOrderId] = useState<string | null>(highlightOrderId ?? null);
   const [busy, setBusy] = useState(false);
+  const [reviewingState, setReviewingState] = useState<{
+    orderId: string;
+    decision: "Accepted" | "Ignored";
+  } | null>(null);
   const [notice, setNotice] = useState<{ type: "success" | "error"; text: string } | null>(null);
 
   const [pricingOrderId, setPricingOrderId] = useState<string | null>(null);
@@ -515,18 +519,36 @@ export function OrdersModule({
   }
 
   async function handleReviewOrder(order: OrderRow, decision: "Accepted" | "Ignored") {
+    if (reviewingState || busy) return;
     setBusy(true);
+    setReviewingState({ orderId: order.id, decision });
+    setNotice(null);
     try {
       const result = await reviewAdminOrderFn({
         data: { id: order.id, decision },
       });
-      setNotice(
-        result.ok
-          ? { type: "success", text: `${decision === "Accepted" ? "Accepted" : "Ignored"} ${order.order_number}.` }
-          : { type: "error", text: result.message },
-      );
-      await loadAll();
+      if (result.ok) {
+        setNotice({
+          type: "success",
+          text: `${decision === "Accepted" ? "Accepted" : "Ignored"} ${order.order_number}.`,
+        });
+        await loadAll();
+      } else {
+        setNotice({
+          type: "error",
+          text: result.message || `Could not ${decision === "Accepted" ? "accept" : "ignore"} ${order.order_number}.`,
+        });
+      }
+    } catch (err) {
+      setNotice({
+        type: "error",
+        text:
+          err instanceof Error && err.message
+            ? err.message
+            : `Could not ${decision === "Accepted" ? "accept" : "ignore"} ${order.order_number}. Please try again.`,
+      });
     } finally {
+      setReviewingState(null);
       setBusy(false);
     }
   }
@@ -668,7 +690,7 @@ export function OrdersModule({
     ].sort((a, b) => Date.parse(a.at) - Date.parse(b.at));
 
     return (
-      <div className="space-y-4">
+      <div className="space-y-3">
         {notice && (
           <AdminAlert
             type={notice.type}
@@ -686,25 +708,25 @@ export function OrdersModule({
               setPricingOrderId(null);
               setPricingDraft(null);
             }}
-            className={adminBtnCompact}
+            className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-white/[0.1] bg-white/[0.045] px-2.5 text-xs font-medium text-foreground transition hover:border-white/[0.18] cursor-pointer"
           >
-            <ArrowLeft className="h-4 w-4" />{" "}
+            <ArrowLeft className="h-3.5 w-3.5" />{" "}
             {initialFilter === "history" ? "Order History" : "All Orders"}
           </button>
-          <div className="flex items-center gap-2">
-            <span className="font-mono text-[13px] font-bold text-primary">{o.order_number}</span>
+          <div className="flex items-center gap-1.5">
+            <span className="font-mono text-xs font-bold text-primary">{o.order_number}</span>
             <StatusBadge status={o.status} />
           </div>
         </div>
 
         {/* Card 1: Order Summary, Stepper & Primary Action */}
-        <div className="admin-card rounded-2xl p-4 sm:p-5 space-y-4">
-          <div className="flex items-start justify-between gap-2.5">
+        <div className="admin-card rounded-xl p-3 sm:p-4 space-y-3">
+          <div className="flex items-start justify-between gap-2">
             <div className="min-w-0">
-              <h2 className="text-lg font-semibold leading-snug text-foreground">
+              <h2 className="text-base font-semibold leading-snug text-foreground truncate">
                 {o.customer_name}
               </h2>
-              <p className="mt-0.5 text-[13px] text-muted-foreground">
+              <p className="mt-0.5 text-xs text-muted-foreground">
                 {formatDateIN(o.created_at)}
                 {o.quotation_number ? ` · ${o.quotation_number}` : ""}
               </p>
@@ -712,7 +734,7 @@ export function OrdersModule({
             {o.pricing_confirmed ? (
               <StatusBadge status={o.payment_status} />
             ) : (
-              <span className="shrink-0 rounded-full border border-amber-400/30 bg-amber-500/12 px-2.5 py-0.5 text-xs font-semibold text-amber-200">
+              <span className="shrink-0 rounded-full border border-amber-400/30 bg-amber-500/12 px-2 py-0.5 text-[11px] font-semibold text-amber-200">
                 Needs Quote
               </span>
             )}
@@ -720,14 +742,14 @@ export function OrdersModule({
 
           <OrderProgressStepper status={o.status} />
 
-          {/* Clean Payment Summary (Non-Cramped) */}
+          {/* Compact Payment Summary */}
           {o.pricing_confirmed && (
-            <div className="border-t border-border/70 pt-3.5 space-y-3">
-              <div className="flex items-center justify-between gap-3">
+            <div className="border-t border-border/70 pt-2.5 space-y-2">
+              <div className="flex items-center justify-between gap-2">
                 <div>
-                  <p className="text-xs font-medium text-muted-foreground">Balance Due</p>
+                  <p className="text-[11px] font-medium text-muted-foreground">Balance Due</p>
                   <p
-                    className={`mt-0.5 text-xl font-semibold tabular-nums ${
+                    className={`text-lg font-semibold tabular-nums leading-tight ${
                       balancePaise === 0 ? "text-emerald-300" : "text-primary"
                     }`}
                   >
@@ -738,116 +760,116 @@ export function OrdersModule({
                   <button
                     type="button"
                     onClick={() => onRecordPayment(o.id)}
-                    className={adminBtnCompact}
+                    className="inline-flex h-8 items-center gap-1 rounded-lg border border-white/[0.1] bg-white/[0.045] px-2.5 text-xs font-medium text-foreground transition hover:border-white/[0.18] cursor-pointer"
                   >
                     <IndianRupee className="h-3.5 w-3.5 text-primary" /> Record Payment
                   </button>
                 )}
               </div>
-              <div className="grid grid-cols-2 gap-3 border-t border-border/50 pt-2.5 text-[13px] tabular-nums">
-                <div>
-                  <span className="text-muted-foreground">Order Total</span>
-                  <p className="font-semibold text-foreground">{formatINR(o.total_paise)}</p>
-                </div>
-                <div className="text-right">
-                  <span className="text-muted-foreground">Paid</span>
-                  <p className="font-semibold text-emerald-300">{formatINR(o.paid_paise)}</p>
-                </div>
+              <div className="flex items-center justify-between border-t border-border/50 pt-2 text-xs tabular-nums">
+                <span className="text-muted-foreground">
+                  Total: <strong className="text-foreground">{formatINR(o.total_paise)}</strong>
+                </span>
+                <span className="text-muted-foreground">
+                  Paid: <strong className="text-emerald-300">{formatINR(o.paid_paise)}</strong>
+                </span>
               </div>
             </div>
           )}
 
           {/* Contextual Primary Step */}
           {canManage && !o.intake_decision && (
-            <div className="rounded-xl border border-primary/25 bg-primary/[0.06] p-3.5 space-y-3">
-              <p className="text-[13px] font-medium text-foreground">
-                Accept this order to quote rates and start processing.
-              </p>
-              <div className="grid grid-cols-2 gap-2.5">
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-primary/25 bg-primary/[0.06] p-2.5">
+              <p className="text-xs font-medium text-foreground">New order review</p>
+              <div className="flex items-center gap-2">
                 <button
                   type="button"
                   disabled={busy}
                   onClick={() => void handleReviewOrder(o, "Accepted")}
-                  className={adminBtnPrimary}
+                  className="inline-flex h-8 items-center justify-center rounded-lg bg-primary px-3 text-xs font-semibold text-primary-foreground transition hover:brightness-105 disabled:opacity-50 cursor-pointer"
                 >
-                  Accept Order
+                  {reviewingState?.orderId === o.id && reviewingState.decision === "Accepted"
+                    ? "Accepting…"
+                    : "Accept Order"}
                 </button>
                 <button
                   type="button"
                   disabled={busy}
                   onClick={() => void handleReviewOrder(o, "Ignored")}
-                  className={adminBtnSecondary}
+                  className="inline-flex h-8 items-center justify-center rounded-lg border border-white/[0.12] bg-white/[0.05] px-3 text-xs font-medium text-foreground transition hover:bg-white/[0.09] disabled:opacity-50 cursor-pointer"
                 >
-                  Ignore
+                  {reviewingState?.orderId === o.id && reviewingState.decision === "Ignored"
+                    ? "Ignoring…"
+                    : "Ignore"}
                 </button>
               </div>
             </div>
           )}
 
           {nextStepHint && o.intake_decision && o.intake_decision !== "Ignored" && canManage && (
-            <div className="rounded-xl border border-primary/25 bg-primary/[0.06] p-3.5 space-y-3">
-              <p className="text-[13px] text-foreground/95">{nextStepHint}</p>
-              <div className="flex flex-wrap gap-2">
-                {(!o.pricing_confirmed || o.current_quotation_version === 0) && !isPricingOpen && (
-                  <button
-                    type="button"
-                    onClick={() => openPricingEditor(o, true)}
-                    className={`${adminBtnPrimary} flex-1 sm:flex-none`}
-                  >
-                    <IndianRupee className="h-4 w-4" /> Send Price Quote
-                  </button>
-                )}
-                {o.status === "Awaiting Customer Confirmation" && !o.customer_confirmed_at && (
-                  <button
-                    type="button"
-                    disabled={busy}
-                    onClick={() => void handleStatusUpdate(o, "Confirmed", true)}
-                    className={`${adminBtnPrimary} flex-1 sm:flex-none`}
-                  >
-                    <CheckCircle2 className="h-4 w-4" /> Mark Buyer Confirmed
-                  </button>
-                )}
-                {(o.status === "Confirmed" ||
-                  o.status === "Processing" ||
-                  o.status === "Ready for Dispatch") && (
-                  <button
-                    type="button"
-                    onClick={() => onOpenDispatch(o.id)}
-                    className={`${adminBtnPrimary} flex-1 sm:flex-none`}
-                  >
-                    <Truck className="h-4 w-4" /> Dispatch Order
-                  </button>
-                )}
-                {(o.status === "Confirmed" || o.status === "Processing") && (
-                  <button
-                    type="button"
-                    disabled={busy}
-                    onClick={() => void handleStatusUpdate(o, "Ready for Dispatch")}
-                    className={`${adminBtnSecondary} flex-1 sm:flex-none`}
-                  >
-                    Mark Ready
-                  </button>
-                )}
-                {o.status === "Dispatched" && (
-                  <button
-                    type="button"
-                    disabled={busy}
-                    onClick={() => void handleStatusUpdate(o, "Delivered")}
-                    className={`${adminBtnPrimary} flex-1 sm:flex-none`}
-                  >
-                    <CheckCircle2 className="h-4 w-4" /> Mark Delivered
-                  </button>
-                )}
-              </div>
+            <div className="flex flex-wrap items-center gap-2 rounded-lg border border-primary/25 bg-primary/[0.06] p-2.5">
+              {(!o.pricing_confirmed || o.current_quotation_version === 0) && !isPricingOpen && (
+                <button
+                  type="button"
+                  onClick={() => openPricingEditor(o, true)}
+                  className="inline-flex h-8 items-center gap-1 rounded-lg bg-primary px-3 text-xs font-semibold text-primary-foreground transition hover:brightness-105 cursor-pointer"
+                >
+                  <IndianRupee className="h-3.5 w-3.5" /> Send Price Quote
+                </button>
+              )}
+              {o.status === "Awaiting Customer Confirmation" && !o.customer_confirmed_at && (
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={() => void handleStatusUpdate(o, "Confirmed", true)}
+                  className="inline-flex h-8 items-center gap-1 rounded-lg bg-primary px-3 text-xs font-semibold text-primary-foreground transition hover:brightness-105 disabled:opacity-50 cursor-pointer"
+                >
+                  <CheckCircle2 className="h-3.5 w-3.5" /> Mark Buyer Confirmed
+                </button>
+              )}
+              {(o.status === "Confirmed" ||
+                o.status === "Processing" ||
+                o.status === "Ready for Dispatch") && (
+                <button
+                  type="button"
+                  onClick={() => onOpenDispatch(o.id)}
+                  className="inline-flex h-8 items-center gap-1 rounded-lg bg-primary px-3 text-xs font-semibold text-primary-foreground transition hover:brightness-105 cursor-pointer"
+                >
+                  <Truck className="h-3.5 w-3.5" /> Dispatch Order
+                </button>
+              )}
+              {(o.status === "Confirmed" || o.status === "Processing") && (
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={() => void handleStatusUpdate(o, "Ready for Dispatch")}
+                  className="inline-flex h-8 items-center rounded-lg border border-white/[0.12] bg-white/[0.05] px-3 text-xs font-medium text-foreground transition hover:bg-white/[0.09] disabled:opacity-50 cursor-pointer"
+                >
+                  Mark Ready
+                </button>
+              )}
+              {o.status === "Dispatched" && (
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={() => void handleStatusUpdate(o, "Delivered")}
+                  className="inline-flex h-8 items-center gap-1 rounded-lg bg-primary px-3 text-xs font-semibold text-primary-foreground transition hover:brightness-105 disabled:opacity-50 cursor-pointer"
+                >
+                  <CheckCircle2 className="h-3.5 w-3.5" /> Mark Delivered
+                </button>
+              )}
             </div>
           )}
 
           {/* Quick Contact Row */}
           {(o.customer_phone || waNumber || o.customer_email) && (
-            <div className="flex flex-wrap gap-2 border-t border-border/70 pt-3">
+            <div className="flex flex-wrap gap-1.5 border-t border-border/70 pt-2.5">
               {o.customer_phone && (
-                <a href={`tel:${o.customer_phone}`} className={`${adminBtnCompact} flex-1 sm:flex-none`}>
-                  <Phone className="h-3.5 w-3.5" /> Call
+                <a
+                  href={`tel:${o.customer_phone}`}
+                  className="inline-flex h-8 items-center gap-1 rounded-lg border border-white/[0.1] bg-white/[0.04] px-2.5 text-xs font-medium text-foreground hover:border-white/[0.18]"
+                >
+                  <Phone className="h-3 w-3" /> Call
                 </a>
               )}
               {waNumber && (
@@ -857,7 +879,7 @@ export function OrdersModule({
                   )}`}
                   target="_blank"
                   rel="noopener noreferrer"
-                  className={`${adminBtnCompact} flex-1 sm:flex-none`}
+                  className="inline-flex h-8 items-center gap-1 rounded-lg border border-white/[0.1] bg-white/[0.04] px-2.5 text-xs font-medium text-foreground hover:border-white/[0.18]"
                 >
                   WhatsApp
                 </a>
@@ -865,9 +887,9 @@ export function OrdersModule({
               {o.customer_email && (
                 <a
                   href={`mailto:${o.customer_email}`}
-                  className={`${adminBtnCompact} flex-1 sm:flex-none`}
+                  className="inline-flex h-8 items-center gap-1 rounded-lg border border-white/[0.1] bg-white/[0.04] px-2.5 text-xs font-medium text-foreground hover:border-white/[0.18]"
                 >
-                  <Mail className="h-3.5 w-3.5" /> Email
+                  <Mail className="h-3 w-3" /> Email
                 </a>
               )}
             </div>
@@ -1566,7 +1588,7 @@ export function OrdersModule({
 
   // ORDERS LIST / ORDER HISTORY VIEW
   return (
-    <div className="space-y-4">
+    <div className="space-y-3">
       {notice && (
         <AdminAlert
           type={notice.type}
@@ -1575,11 +1597,12 @@ export function OrdersModule({
         />
       )}
 
-      {/* Filter Pills + Search & New Order */}
-      <div className="space-y-2.5">
+      {/* Compact Filter Pills + Search & New Order */}
+      <div className="space-y-2">
         {!historyOnly && (
           <AdminSegmentedTabs
             ariaLabel="Order status filter"
+            variant="chips"
             active={filterGroup}
             onChange={setFilterGroup}
             tabs={[
@@ -1605,40 +1628,40 @@ export function OrdersModule({
           />
         )}
 
-        <div className="flex items-center gap-2">
+        <div className="flex items-center gap-1.5">
           <div className="relative min-w-0 flex-1">
-            <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
+            <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground" />
             <input
               type="search"
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
               placeholder="Search orders…"
-              className={`${adminInput} pl-9`}
+              className="w-full min-w-0 h-9 rounded-lg border border-input bg-[#0D0C0A] pl-8 pr-3 text-xs sm:text-sm text-foreground placeholder:text-muted-foreground/55 outline-none transition focus:border-primary/70 focus:ring-2 focus:ring-primary/20"
             />
           </div>
           <button
             type="button"
             aria-label="Filter by date"
             onClick={() => setShowDateFilter((v) => !v)}
-            className={`${adminBtnSecondary} shrink-0 px-3 ${
-              dateFilter ? "!border-primary/50 !text-primary" : ""
+            className={`inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border bg-white/[0.045] text-foreground transition hover:bg-white/[0.08] cursor-pointer ${
+              dateFilter ? "border-primary/50 text-primary" : "border-white/[0.1]"
             }`}
           >
-            <Calendar className="h-4 w-4" />
+            <Calendar className="h-3.5 w-3.5" />
           </button>
           {canManage && filterGroup !== "history" && (
             <button
               type="button"
               onClick={() => setCreating((v) => !v)}
-              className={`${adminBtnPrimary} shrink-0`}
+              className="inline-flex h-9 shrink-0 items-center justify-center gap-1 rounded-lg bg-primary px-3 text-xs font-semibold text-primary-foreground transition hover:brightness-105 cursor-pointer"
             >
               {creating ? (
                 <>
-                  <X className="h-4 w-4" /> Close
+                  <X className="h-3.5 w-3.5" /> Close
                 </>
               ) : (
                 <>
-                  <Plus className="h-4 w-4" /> <span className="sm:hidden">New</span>
+                  <Plus className="h-3.5 w-3.5" /> <span className="sm:hidden">New</span>
                   <span className="hidden sm:inline">Add Order</span>
                 </>
               )}
@@ -1885,7 +1908,7 @@ export function OrdersModule({
           }
         />
       ) : (
-        <div className="space-y-3">
+        <div className="space-y-2">
           {pagedRows.map((o) => {
             const balancePaise = Math.max(0, o.total_paise - o.paid_paise);
             const itemsSummary = o.items
@@ -1919,46 +1942,46 @@ export function OrdersModule({
                     setSelectedOrderId(o.id);
                   }
                 }}
-                className="admin-card-interactive rounded-2xl p-4 space-y-2.5 cursor-pointer"
+                className="admin-card-interactive rounded-xl p-3 space-y-1.5 cursor-pointer"
               >
                 {/* Row 1: Order # & Date | Status + Chevron */}
                 <div className="flex items-center justify-between gap-2">
-                  <div className="flex min-w-0 items-center gap-2">
+                  <div className="flex min-w-0 items-center gap-1.5">
                     <span className="font-mono text-xs font-bold text-primary">
                       {o.order_number}
                     </span>
-                    <span className="truncate text-xs text-muted-foreground">
-                      {formatDateIN(o.created_at)}
+                    <span className="truncate text-[11px] text-muted-foreground">
+                      · {formatDateIN(o.created_at)}
                     </span>
                   </div>
-                  <div className="flex shrink-0 items-center gap-1.5">
+                  <div className="flex shrink-0 items-center gap-1">
                     <StatusBadge status={o.status} />
-                    <ChevronRight className="h-4 w-4 text-muted-foreground" />
+                    <ChevronRight className="h-3.5 w-3.5 text-muted-foreground" />
                   </div>
                 </div>
 
                 {/* Row 2: Customer Name | Amount */}
-                <div className="flex items-baseline justify-between gap-3">
-                  <h3 className="min-w-0 truncate text-[15px] font-semibold text-foreground">
+                <div className="flex items-baseline justify-between gap-2">
+                  <h3 className="min-w-0 truncate text-sm font-semibold text-foreground">
                     {o.customer_name}
                   </h3>
                   {o.pricing_confirmed ? (
-                    <span className="shrink-0 text-[15px] font-semibold tabular-nums text-foreground">
+                    <span className="shrink-0 text-sm font-semibold tabular-nums text-foreground">
                       {formatINR(o.total_paise)}
                     </span>
                   ) : (
-                    <span className="shrink-0 text-xs font-semibold text-amber-300">
+                    <span className="shrink-0 text-[11px] font-semibold text-amber-300">
                       Needs Quote
                     </span>
                   )}
                 </div>
 
                 {/* Row 3: Items Summary & Payment Pill */}
-                <div className="flex flex-wrap items-center justify-between gap-2 text-[13px] text-muted-foreground">
-                  <p className="min-w-0 flex-1 line-clamp-1">{itemsSummary || "No items"}</p>
+                <div className="flex items-center justify-between gap-2 text-xs text-muted-foreground">
+                  <p className="min-w-0 flex-1 truncate">{itemsSummary || "No items"}</p>
                   {o.pricing_confirmed && (
                     <span
-                      className={`shrink-0 text-xs font-semibold tabular-nums ${
+                      className={`shrink-0 text-[11px] font-semibold tabular-nums ${
                         balancePaise === 0 ? "text-emerald-300" : "text-primary"
                       }`}
                     >
@@ -1967,12 +1990,12 @@ export function OrdersModule({
                   )}
                 </div>
 
-                {/* Row 4: Contextual Quick Actions (only when immediate action applies) */}
+                {/* Row 4: Compact Quick Actions */}
                 {hasQuickActions && (
                   <div
                     onClick={(e) => e.stopPropagation()}
                     onKeyDown={(e) => e.stopPropagation()}
-                    className="flex flex-wrap items-center gap-2 border-t border-border/70 pt-3"
+                    className="flex flex-wrap items-center gap-1.5 border-t border-border/60 pt-2"
                   >
                     {needsIntake && (
                       <>
@@ -1980,17 +2003,23 @@ export function OrdersModule({
                           type="button"
                           disabled={busy}
                           onClick={() => void handleReviewOrder(o, "Accepted")}
-                          className={`${adminBtnPrimary} flex-1 sm:flex-none`}
+                          className="inline-flex h-8 flex-1 sm:flex-none items-center justify-center rounded-lg bg-primary px-3 text-xs font-semibold text-primary-foreground transition hover:brightness-105 disabled:opacity-50 cursor-pointer"
                         >
-                          Accept
+                          {reviewingState?.orderId === o.id &&
+                          reviewingState.decision === "Accepted"
+                            ? "Accepting…"
+                            : "Accept"}
                         </button>
                         <button
                           type="button"
                           disabled={busy}
                           onClick={() => void handleReviewOrder(o, "Ignored")}
-                          className={`${adminBtnSecondary} flex-1 sm:flex-none`}
+                          className="inline-flex h-8 flex-1 sm:flex-none items-center justify-center rounded-lg border border-white/[0.12] bg-white/[0.045] px-3 text-xs font-medium text-foreground transition hover:bg-white/[0.08] disabled:opacity-50 cursor-pointer"
                         >
-                          Ignore
+                          {reviewingState?.orderId === o.id &&
+                          reviewingState.decision === "Ignored"
+                            ? "Ignoring…"
+                            : "Ignore"}
                         </button>
                       </>
                     )}
@@ -2002,9 +2031,9 @@ export function OrdersModule({
                           setSelectedOrderId(o.id);
                           openPricingEditor(o, true);
                         }}
-                        className={adminBtnPrimary}
+                        className="inline-flex h-8 items-center gap-1 rounded-lg bg-primary px-3 text-xs font-semibold text-primary-foreground transition hover:brightness-105 cursor-pointer"
                       >
-                        <IndianRupee className="h-3.5 w-3.5" /> Send Quote
+                        <IndianRupee className="h-3 w-3" /> Send Quote
                       </button>
                     )}
 
@@ -2012,9 +2041,9 @@ export function OrdersModule({
                       <button
                         type="button"
                         onClick={() => onOpenDispatch(o.id)}
-                        className={adminBtnCompact}
+                        className="inline-flex h-8 items-center gap-1 rounded-lg border border-white/[0.1] bg-white/[0.045] px-2.5 text-xs font-medium text-foreground transition hover:bg-white/[0.08] cursor-pointer"
                       >
-                        <Truck className="h-3.5 w-3.5 text-primary" /> Dispatch
+                        <Truck className="h-3 w-3 text-primary" /> Dispatch
                       </button>
                     )}
 
@@ -2023,9 +2052,9 @@ export function OrdersModule({
                         type="button"
                         disabled={busy}
                         onClick={() => void handleStatusUpdate(o, "Delivered")}
-                        className={adminBtnCompact}
+                        className="inline-flex h-8 items-center gap-1 rounded-lg border border-white/[0.1] bg-white/[0.045] px-2.5 text-xs font-medium text-foreground transition hover:bg-white/[0.08] disabled:opacity-50 cursor-pointer"
                       >
-                        <CheckCircle2 className="h-3.5 w-3.5 text-emerald-400" /> Mark Delivered
+                        <CheckCircle2 className="h-3 w-3 text-emerald-400" /> Mark Delivered
                       </button>
                     )}
                   </div>

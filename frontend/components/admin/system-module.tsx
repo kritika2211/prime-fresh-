@@ -1,5 +1,5 @@
 import { businessSettingsSchema, type StaffPrincipal } from "@backend/models/types";
-import { useEffect, useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import {
   Bell,
   CheckCheck,
@@ -106,9 +106,41 @@ export function SystemModule({
     setLoading(false);
   }
 
+  const autoMarkedReadRef = useRef(false);
+
   useEffect(() => {
+    autoMarkedReadRef.current = false;
     void load();
   }, [section]);
+
+  useEffect(() => {
+    if (
+      section !== "audit" ||
+      auditTab !== "inbox" ||
+      loading ||
+      inboxData.unreadNotifications <= 0 ||
+      autoMarkedReadRef.current
+    ) {
+      return;
+    }
+    autoMarkedReadRef.current = true;
+    void (async () => {
+      try {
+        const res = await markNotificationsReadFn();
+        if (res.ok) {
+          setInboxData((prev) => ({
+            notifications: prev.notifications.map((n) => ({ ...n, is_read: 1 })),
+            unreadNotifications: 0,
+          }));
+          onNotificationsRead?.();
+        } else {
+          autoMarkedReadRef.current = false;
+        }
+      } catch {
+        autoMarkedReadRef.current = false;
+      }
+    })();
+  }, [section, auditTab, loading, inboxData.unreadNotifications]);
 
   if (loading) return <AdminLoading label={`Loading ${section === "audit" ? "notifications" : section}…`} />;
 

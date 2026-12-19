@@ -1458,24 +1458,124 @@ export async function sbGenerateQuotationPdf(actor: StaffPrincipal, quotationId:
   };
 }
 
-export async function sbReviewAdminOrder(actor: StaffPrincipal, id: string, decision: "Accepted" | "Ignored") {
-  const sb = getSupabaseAdmin();
-  const { data, error } = await sb.from("orders")
-    .update({ intake_decision: decision, reviewed_by: actor.fullName, reviewed_at: new Date().toISOString() })
-    .eq("id", id).is("intake_decision", null).select("id").maybeSingle();
-  if (error) throw error;
-  if (!data) {
-    const { data: current, error: readError } = await sb.from("orders").select("intake_decision").eq("id", id).maybeSingle();
-    if (readError) throw readError;
-    if (current?.intake_decision !== decision) throw new Error("Order is missing or already reviewed.");
-    return true;
+function isMissingOrdersReviewColumnError(err: unknown): boolean {
+  if (!err || typeof err !== "object") return false;
+  const code = String((err as { code?: unknown }).code ?? "");
+  const message = String((err as { message?: unknown }).message ?? "").toLowerCase();
+  if (code === "42703" || code === "PGRST204") {
+    return (
+      message.includes("intake_decision") ||
+      message.includes("reviewed_by") ||
+      message.includes("reviewed_at")
+    );
   }
-  if (decision === "Accepted") {
-    await notifyOrderEvent(id, "order_accepted");
+  return (
+    (message.includes("does not exist") || message.includes("schema cache")) &&
+    (message.includes("intake_decision") ||
+      message.includes("reviewed_by") ||
+      message.includes("reviewed_at"))
+  );
+}
+
+export async function sbReviewAdminOrder(
+  actor: StaffPrincipal,
+  id: string,
+  decision: "Accepted" | "Ignored",
+) {
+  const sb = getSupabaseAdmin();
+  const reviewedAt = new Date().toISOString();
+  const { data, error } = await sb
+    .from("orders")
+    .update({ intake_decision: decision, reviewed_by: actor.fullName, reviewed_at: reviewedAt })
+    .eq("id", id)
+    .is("intake_decision", null)
+    .select("id")
+    .maybeSingle();
+
+  let newlyReviewed = Boolean(data);
+
+  if (error) {
+    if (isMissingOrdersReviewColumnError(error)) {
+      // Fallback when migration 008 (intake_decision columns on orders) is not yet applied in Supabase:
+      // verify order exists and persist the review decision in audit_logs (hydrated in sbListAdminOrders).
+      const { data: orderRow, error: orderErr } = await sb
+        .from("orders")
+        .select("id")
+        .eq("id", id)
+        .maybeSingle();
+      if (orderErr) throw new Error(orderErr.message || "Could not verify order.");
+      if (!orderRow) throw new Error("Order not found.");
+
+      const { data: existingLogs, error: logErr } = await sb
+        .from("audit_logs")
+        .select("details_json")
+        .eq("entity_type", "order")
+        .eq("entity_id", id)
+        .eq("action", "order_reviewed")
+        .order("created_at", { ascending: false })
+        .limit(1);
+      if (logErr) throw new Error(logErr.message || "Could not check order review history.");
+
+      const prevDecision =
+        existingLogs && existingLogs[0]
+          ? ((existingLogs[0].details_json as Record<string, unknown> | null)?.["intake_decision"] as
+              | "Accepted"
+              | "Ignored"
+              | undefined)
+          : undefined;
+      if (prevDecision) {
+        if (prevDecision !== decision) {
+          throw new Error("Order is missing or already reviewed.");
+        }
+        return true;
+      }
+
+      await sbRecordAuditLog(actor, "order_reviewed", "order", id, {
+        intake_decision: decision,
+        reviewed_by: actor.fullName,
+        reviewed_at: reviewedAt,
+      });
+      newlyReviewed = true;
+    } else {
+      throw new Error(error.message || "Could not update order review status.");
+    }
+  } else if (!data) {
+    const { data: current, error: readError } = await sb
+      .from("orders")
+      .select("intake_decision")
+      .eq("id", id)
+      .maybeSingle();
+    if (readError) throw new Error(readError.message || "Could not verify order review status.");
+    if (current?.intake_decision !== decision) {
+      throw new Error("Order is missing or already reviewed.");
+    }
+    return true;
   } else {
-    await notifyOrderEvent(id, "order_cancelled", {
-      note: "This order request could not be accepted by the mill desk. Please reach out if you would like to submit a revised requirement.",
-    });
+    await sbRecordAuditLog(
+      actor,
+      decision === "Accepted" ? "order_accepted" : "order_ignored",
+      "order",
+      id,
+      {
+        intake_decision: decision,
+        reviewed_by: actor.fullName,
+        reviewed_at: reviewedAt,
+      },
+    ).catch(() => {});
+  }
+
+  if (newlyReviewed) {
+    try {
+      if (decision === "Accepted") {
+        await notifyOrderEvent(id, "order_accepted");
+      } else {
+        await notifyOrderEvent(id, "order_cancelled", {
+          note: "This order request could not be accepted by the mill desk. Please reach out if you would like to submit a revised requirement.",
+        });
+      }
+    } catch (notifyErr) {
+      console.error("[sbReviewAdminOrder] Notification dispatch failed after review:", notifyErr);
+    }
   }
   return true;
 }
@@ -1512,6 +1612,33 @@ export async function sbListAdminOrders(filters?: {
   const audit = orderIds.length ? await sb.from("audit_logs").select("entity_id, action, created_at, details_json").eq("entity_type","order").in("entity_id",orderIds).order("created_at") : {data:[],error:null};
   if (audit.error) throw new Error(audit.error.message);
   const history = (audit.data ?? []).map(entry => ({entity_id:String(entry.entity_id), action:String(entry.action), created_at:String(entry.created_at), status:typeof entry.details_json?.status === "string" ? entry.details_json.status as string : null}));
+  const reviewFallbackMap = new Map<
+    string,
+    { intake_decision: "Accepted" | "Ignored"; reviewed_at: string; reviewed_by: string }
+  >();
+  for (const entry of audit.data ?? []) {
+    if (entry.action === "order_reviewed" || entry.action === "order_accepted" || entry.action === "order_ignored") {
+      const details = (entry.details_json ?? {}) as Record<string, unknown>;
+      const rawDecision = details["intake_decision"];
+      const dec =
+        rawDecision === "Accepted" || rawDecision === "Ignored"
+          ? rawDecision
+          : entry.action === "order_accepted"
+            ? "Accepted"
+            : entry.action === "order_ignored"
+              ? "Ignored"
+              : null;
+      if (dec) {
+        const rawReviewedAt = details["reviewed_at"];
+        const rawReviewedBy = details["reviewed_by"];
+        reviewFallbackMap.set(String(entry.entity_id), {
+          intake_decision: dec,
+          reviewed_at: typeof rawReviewedAt === "string" ? rawReviewedAt : String(entry.created_at),
+          reviewed_by: typeof rawReviewedBy === "string" ? rawReviewedBy : "Admin",
+        });
+      }
+    }
+  }
   const search = filters?.search?.trim().toLowerCase() ?? "";
 
   return orderRows
@@ -1527,6 +1654,11 @@ export async function sbListAdminOrders(filters?: {
       const qt = r["quotations"] as { quotation_number?: string } | null;
       const id = String(r["id"]);
       const wf = workflowMap.get(id);
+      const reviewFallback = reviewFallbackMap.get(id);
+      const intakeDecision =
+        ((r["intake_decision"] as "Accepted" | "Ignored" | null) ?? null) ||
+        reviewFallback?.intake_decision ||
+        null;
       return {
         history: history.filter(event => event.entity_id === id),
         id,
@@ -1538,9 +1670,9 @@ export async function sbListAdminOrders(filters?: {
         customer_email: cust?.email ?? "",
         customer_gstin: cust?.gstin ?? "",
         is_guest_order: !cust?.auth_user_id,
-        intake_decision: (r["intake_decision"] as "Accepted" | "Ignored" | null) ?? null,
-        reviewed_at: (r["reviewed_at"] as string | null) ?? null,
-        reviewed_by: (r["reviewed_by"] as string | null) ?? null,
+        intake_decision: intakeDecision,
+        reviewed_at: (r["reviewed_at"] as string | null) ?? reviewFallback?.reviewed_at ?? null,
+        reviewed_by: (r["reviewed_by"] as string | null) ?? reviewFallback?.reviewed_by ?? null,
         quotation_id: (r["quotation_id"] as string | null) ?? null,
         quotation_number: qt?.quotation_number ?? null,
         status: r["status"] as OrderStatus,
@@ -2977,7 +3109,8 @@ export async function sbGetAdminAuditLogs() {
 
 export async function sbMarkNotificationsRead(actor: StaffPrincipal) {
   const sb = getSupabaseAdmin();
-  await sb.from("notifications").update({ is_read: true }).eq("is_read", false);
+  const { error } = await sb.from("notifications").update({ is_read: true }).eq("is_read", false);
+  if (error) throw new Error(error.message || "Could not update notification read status.");
   await sbRecordAuditLog(actor, "mark_notifications_read", "notification", "all");
 }
 

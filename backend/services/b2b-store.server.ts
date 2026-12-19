@@ -1584,12 +1584,16 @@ export async function reviewAdminOrder(actor: StaffPrincipal, id: string, decisi
     return true;
   });
   if (changed) {
-    if (decision === "Accepted") {
-      await notifyOrderEvent(id, "order_accepted");
-    } else {
-      await notifyOrderEvent(id, "order_cancelled", {
-        note: "This order request could not be accepted by the mill desk. Please reach out if you would like to submit a revised requirement.",
-      });
+    try {
+      if (decision === "Accepted") {
+        await notifyOrderEvent(id, "order_accepted");
+      } else {
+        await notifyOrderEvent(id, "order_cancelled", {
+          note: "This order request could not be accepted by the mill desk. Please reach out if you would like to submit a revised requirement.",
+        });
+      }
+    } catch (notifyErr) {
+      console.error("[reviewAdminOrder] Notification dispatch failed after review:", notifyErr);
     }
   }
   return true;

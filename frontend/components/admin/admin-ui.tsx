@@ -308,7 +308,7 @@ export function AdminSegmentedTabs<T extends string>({
               role="tab"
               aria-selected={isActive}
               onClick={() => onChange(tab.key)}
-              className={`inline-flex min-h-9 items-center justify-center gap-1.5 rounded-full border px-3.5 py-1.5 text-[13px] font-semibold leading-tight transition cursor-pointer ${
+              className={`inline-flex min-h-8 items-center justify-center gap-1 rounded-full border px-2.5 py-1 text-xs font-semibold leading-tight transition cursor-pointer ${
                 isActive
                   ? "border-primary/45 bg-primary/18 text-primary"
                   : "border-white/[0.09] bg-card text-muted-foreground hover:border-white/[0.16] hover:text-foreground"

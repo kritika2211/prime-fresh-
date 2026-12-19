@@ -1312,7 +1312,10 @@ export function AdminPage() {
               <SystemModule
                 section="audit"
                 principal={principal}
-                onNotificationsRead={() => setBadgeRefreshKey((k) => k + 1)}
+                onNotificationsRead={() => {
+                  setBadgeCounts((prev) => ({ ...prev, notifications: 0 }));
+                  setBadgeRefreshKey((k) => k + 1);
+                }}
                 onNavigateEntity={(entityType, entityId) => {
                   if (entityType === "order" && canAccess("orders")) {
                     openView("orders", { orderId: entityId });
