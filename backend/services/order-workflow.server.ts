@@ -1732,7 +1732,7 @@ export async function consumeOtpChallenge(params: {
   phoneNormalized?: string | undefined;
   emailNormalized?: string | undefined;
   otp: string;
-}): Promise<void> {
+}): Promise<string> {
   const emailNormalized = normalizeNotificationEmail(params.emailNormalized);
   const phoneNormalized = normalizePhoneDigits(params.phoneNormalized ?? "");
   const identifier = buildOtpIdentifier({ emailNormalized, phoneNormalized });
@@ -1755,8 +1755,7 @@ export async function consumeOtpChallenge(params: {
       ? await baseQuery.eq("email_normalized", emailNormalized).maybeSingle()
       : await baseQuery.eq("phone_normalized", phoneNormalized).maybeSingle();
 
-    if (!error) {
-      if (!data) throw new Error("No active verification code found. Please request a new OTP.");
+    if (!error && data) {
       const row = data as OtpChallengeRow;
       if (row.verified_at) {
         throw new Error("This verification code has already been used. Please request a new OTP.");
@@ -1784,10 +1783,10 @@ export async function consumeOtpChallenge(params: {
       if (updErr || !updatedRow) {
         throw new Error("This verification code has already been used. Please request a new OTP.");
       }
-      return;
+      return row.id;
     }
 
-    if (isMigration009OtpMissingError(error.message)) {
+    if (!error || isMigration009OtpMissingError(error.message)) {
       const rows = await readSbOtpFallback();
       const candidates = rows
         .filter((r) => {
@@ -1815,13 +1814,13 @@ export async function consumeOtpChallenge(params: {
       }
       row.verified_at = nowIso;
       await writeSbOtpFallback(rows);
-      return;
+      return row.id;
     }
 
     throw new Error(error.message);
   }
 
-  await withB2BDb(async (db) => {
+  return withB2BDb(async (db) => {
     const row = emailNormalized
       ? await db.get<OtpChallengeRow>(
           `SELECT * FROM guest_otp_challenges
@@ -1856,7 +1855,62 @@ export async function consumeOtpChallenge(params: {
     if (!upd.changes) {
       throw new Error("This verification code has already been used. Please request a new OTP.");
     }
+    return row.id;
   });
+}
+
+/**
+ * Releases a previously consumed OTP challenge if a downstream account/session step fails,
+ * preventing a valid code from being permanently burned by a transient server error.
+ * Strictly scoped to the exact challenge ID, purpose, and normalized email, and only
+ * releases unexpired challenges.
+ */
+export async function releaseOtpChallenge(params: {
+  challengeId: string | null | undefined;
+  purpose: OtpPurpose;
+  emailNormalized: string;
+}): Promise<void> {
+  const { challengeId, purpose } = params;
+  const emailNormalized = normalizeNotificationEmail(params.emailNormalized);
+  if (!challengeId || !emailNormalized) return;
+  const nowIso = new Date().toISOString();
+  try {
+    if (isSupabaseConfigured()) {
+      const sb = getSupabaseAdmin();
+      const { error } = await sb
+        .from("guest_otp_challenges")
+        .update({ verified_at: null })
+        .eq("id", challengeId)
+        .eq("purpose", purpose)
+        .eq("email_normalized", emailNormalized)
+        .gt("expires_at", nowIso);
+      if (error) {
+        const rows = await readSbOtpFallback();
+        const row = rows.find(
+          (r) =>
+            r.id === challengeId &&
+            r.purpose === purpose &&
+            normalizeNotificationEmail(r.email_normalized) === emailNormalized &&
+            Date.parse(r.expires_at) > Date.now(),
+        );
+        if (row) {
+          row.verified_at = null;
+          await writeSbOtpFallback(rows);
+        }
+      }
+      return;
+    }
+    await withB2BDb(async (db) => {
+      await db.run(
+        `UPDATE guest_otp_challenges
+         SET verified_at = NULL
+         WHERE id = ? AND purpose = ? AND email_normalized = ? AND expires_at > ?`,
+        [challengeId, purpose, emailNormalized, nowIso],
+      );
+    });
+  } catch {
+    // Best-effort rollback
+  }
 }
 
 // ============================================================================

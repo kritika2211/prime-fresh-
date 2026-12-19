@@ -72,6 +72,7 @@ import {
   linkVerifiedGuestSessionToCustomer,
   normalizePhoneDigits,
   notifyOrderEvent,
+  releaseOtpChallenge,
   requestLinkGuestOrdersOtp,
   respondToOrderQuotation,
   saveOrderBillingAddressFallback,
@@ -729,21 +730,47 @@ async function mintSupabaseCustomerSession(email: string): Promise<{ accessToken
     email,
   });
   const hashedToken = linkData?.properties?.hashed_token;
-  if (linkErr || !hashedToken) {
+  const emailOtp = linkData?.properties?.email_otp;
+  if (linkErr || (!hashedToken && !emailOtp)) {
     throw new Error(linkErr?.message || "Could not create buyer login session. Please try again.");
   }
+
   const authClient = getSupabaseAuthClient();
-  const { data: verifyData, error: verifyErr } = await authClient.auth.verifyOtp({
-    token_hash: hashedToken,
-    type: "magiclink",
-  });
-  if (verifyErr || !verifyData.session?.access_token || !verifyData.user) {
-    throw new Error(verifyErr?.message || "Could not establish buyer session. Please try again.");
+  let lastErrorMsg = "";
+
+  // Try modern GoTrue token_hash types ("email" and "magiclink"), then email_otp fallback
+  if (hashedToken) {
+    for (const otpType of ["magiclink", "email"] as const) {
+      const { data: verifyData, error: verifyErr } = await authClient.auth.verifyOtp({
+        token_hash: hashedToken,
+        type: otpType,
+      });
+      if (!verifyErr && verifyData.session?.access_token && verifyData.user) {
+        return {
+          accessToken: verifyData.session.access_token,
+          userId: verifyData.user.id,
+        };
+      }
+      if (verifyErr?.message) lastErrorMsg = verifyErr.message;
+    }
   }
-  return {
-    accessToken: verifyData.session.access_token,
-    userId: verifyData.user.id,
-  };
+
+  if (emailOtp) {
+    const { data: verifyData, error: verifyErr } = await authClient.auth.verifyOtp({
+      email,
+      token: emailOtp,
+      type: "email",
+    });
+    if (!verifyErr && verifyData.session?.access_token && verifyData.user) {
+      return {
+        accessToken: verifyData.session.access_token,
+        userId: verifyData.user.id,
+      };
+    }
+    if (verifyErr?.message) lastErrorMsg = verifyErr.message;
+  }
+
+  throw new Error(lastErrorMsg || "Could not establish buyer session. Please try again.");
 }
 
 async function findActiveRegisteredBuyerByEmail(email: string): Promise<{
@@ -865,8 +892,9 @@ export async function requestBuyerAuthOtp(input: BuyerOtpRequestInput) {
     errorMessage: string;
   }[] = [...dispatchResult.channels];
 
-  // If custom Resend/SMTP is not configured but Supabase Auth IS configured, also trigger Supabase Auth Email OTP
-  if (!deliveredViaProvider && isSupabaseConfigured()) {
+  // Only fall back to Supabase Auth Email OTP when custom Resend/SMTP is NOT configured at all.
+  // If Resend/SMTP IS configured but returned an API error, never mask that error with a mismatched Supabase OTP.
+  if (!deliveredViaProvider && !getNotificationProviderStatus().email.configured && isSupabaseConfigured()) {
     try {
       const authClient = getSupabaseAuthClient();
       const { error: sbOtpErr } = await authClient.auth.signInWithOtp({
@@ -929,6 +957,7 @@ export async function verifyBuyerSignUpOtp(
   }
 
   let sbVerifiedSession: { accessToken: string; userId: string } | null = null;
+  let consumedChallengeId: string | null = null;
   const customEmailConfigured = getNotificationProviderStatus().email.configured;
 
   if (isSupabaseConfigured() && !customEmailConfigured) {
@@ -945,14 +974,14 @@ export async function verifyBuyerSignUpOtp(
         userId: sbVerify.user.id,
       };
     } else {
-      await consumeOtpChallenge({
+      consumedChallengeId = await consumeOtpChallenge({
         purpose: "buyer_signup",
         emailNormalized: email,
         otp: input.otp.trim(),
       });
     }
   } else {
-    await consumeOtpChallenge({
+    consumedChallengeId = await consumeOtpChallenge({
       purpose: "buyer_signup",
       emailNormalized: email,
       otp: input.otp.trim(),
@@ -962,143 +991,204 @@ export async function verifyBuyerSignUpOtp(
   let customer: CustomerPrincipal;
   let token = "";
 
-  if (isSupabaseConfigured()) {
-    const sb = getSupabaseAdmin();
-    let authUserId = sbVerifiedSession?.userId ?? "";
+  try {
+    if (isSupabaseConfigured()) {
+      const sb = getSupabaseAdmin();
+      let authUserId = sbVerifiedSession?.userId ?? "";
 
-    if (!authUserId) {
-      const { data: createdAuth, error: authErr } = await sb.auth.admin.createUser({
-        email,
-        email_confirm: true,
-        user_metadata: {
-          account_type: "customer",
-          business_name: input.businessName.trim(),
-          contact_person: input.contactPerson.trim(),
-        },
-      });
-      if (authErr || !createdAuth.user) {
-        const msg = authErr?.message || "Could not create buyer account.";
-        if (/already been registered|already exists/i.test(msg)) {
-          // Existing auth user without a linked customer record — mint session and reuse auth_user_id
-          const minted = await mintSupabaseCustomerSession(email);
-          sbVerifiedSession = minted;
-          authUserId = minted.userId;
+      if (!authUserId) {
+        const { data: createdAuth, error: authErr } = await sb.auth.admin.createUser({
+          email,
+          email_confirm: true,
+          user_metadata: {
+            account_type: "customer",
+            business_name: input.businessName.trim(),
+            contact_person: input.contactPerson.trim(),
+          },
+        });
+        if (authErr || !createdAuth.user) {
+          const msg = authErr?.message || "Could not create buyer account.";
+          const code = (authErr as { code?: string } | null)?.code ?? "";
+          if (
+            /already\s+(been\s+)?registered|already\s+exists|email_exists/i.test(msg) ||
+            code === "email_exists"
+          ) {
+            // Existing auth user without an active customer record — mint session and reuse auth_user_id
+            const minted = await mintSupabaseCustomerSession(email);
+            sbVerifiedSession = minted;
+            authUserId = minted.userId;
+          } else {
+            throw new Error(msg);
+          }
         } else {
-          throw new Error(msg);
+          authUserId = createdAuth.user.id;
         }
-      } else {
-        authUserId = createdAuth.user.id;
-      }
-    }
-
-    const customerCode = await sbNextSequence("customer", "PF-CUST");
-    const phoneNormalized = normalizePhoneDigits(input.phone);
-    const baseInsert = {
-      customer_code: customerCode,
-      auth_user_id: authUserId,
-      business_name: input.businessName.trim(),
-      contact_person: input.contactPerson.trim(),
-      email,
-      phone: input.phone.trim(),
-      gstin: (input.gstin || "").trim().toUpperCase(),
-      category: "Website B2B Buyer",
-      notes: "",
-      cart_json: [],
-    };
-    let custRow: Record<string, unknown> | null = null;
-    const firstInsert = await sb
-      .from("customers")
-      .insert({ ...baseInsert, phone_normalized: phoneNormalized })
-      .select("id, customer_code, business_name, contact_person, email, phone, gstin, cart_json")
-      .single();
-    if (firstInsert.error && firstInsert.error.message.includes("phone_normalized")) {
-      const retry = await sb
-        .from("customers")
-        .insert(baseInsert)
-        .select("id, customer_code, business_name, contact_person, email, phone, gstin, cart_json")
-        .single();
-      if (retry.error || !retry.data) {
-        throw new Error(friendlyDbError(retry.error?.message, "Could not save buyer profile."));
-      }
-      custRow = retry.data as Record<string, unknown>;
-    } else if (firstInsert.error || !firstInsert.data) {
-      throw new Error(friendlyDbError(firstInsert.error?.message, "Could not save buyer profile."));
-    } else {
-      custRow = firstInsert.data as Record<string, unknown>;
-    }
-
-    if (!sbVerifiedSession) {
-      sbVerifiedSession = await mintSupabaseCustomerSession(email);
-    }
-    token = sbVerifiedSession.accessToken;
-    customer = {
-      id: String(custRow["id"]),
-      customerCode: String(custRow["customer_code"]),
-      businessName: String(custRow["business_name"]),
-      contactPerson: String(custRow["contact_person"]),
-      email: String(custRow["email"] ?? email),
-      phone: String(custRow["phone"] ?? ""),
-      gstin: String(custRow["gstin"] ?? ""),
-      cartJson: [],
-    };
-  } else {
-    const created = await withB2BDb(async (db) => {
-      const dup = await db.get<{ id: string }>(
-        "SELECT id FROM customers WHERE LOWER(TRIM(email)) = ? AND auth_user_id IS NOT NULL AND archived_at IS NULL",
-        [email],
-      );
-      if (dup) {
-        throw new Error("An account with this email already exists. Please sign in with Email OTP instead.");
       }
 
-      const customerId = crypto.randomUUID();
-      const authUserId = crypto.randomUUID();
-      const customerCode = await nextSequenceNumber(db, "customer", "PF-CUST");
-      // Passwordless OTP account gets a random unguessable password hash
-      const pwdHash = await hashPassword(randomBytes(24).toString("hex"));
       const phoneNormalized = normalizePhoneDigits(input.phone);
 
-      await db.run(
-        `INSERT INTO customers (
-          id, customer_code, business_name, contact_person, email, phone, phone_normalized, gstin, category,
-          notes, auth_user_id, password_hash, cart_json
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'Website B2B Buyer', '', ?, ?, '[]')`,
-        [
-          customerId,
-          customerCode,
-          input.businessName.trim(),
-          input.contactPerson.trim(),
-          email,
-          input.phone.trim(),
-          phoneNormalized,
-          (input.gstin || "").trim().toUpperCase(),
-          authUserId,
-          pwdHash,
-        ],
-      );
+      // If an archived customer row for this same email already holds this auth_user_id, reactivate it.
+      // Never overwrite an active customer row or another email's record.
+      const { data: existingByAuth } = await sb
+        .from("customers")
+        .select("id, customer_code, email, archived_at")
+        .eq("auth_user_id", authUserId)
+        .maybeSingle();
 
-      const sessionToken = randomBytes(32).toString("hex");
-      await db.run(
-        "INSERT INTO customer_sessions (token_hash, customer_id, expires_at) VALUES (?, ?, ?)",
-        [sha256(sessionToken), customerId, new Date(Date.now() + CUSTOMER_TTL_MS).toISOString()],
-      );
-
-      return {
-        token: sessionToken,
-        customer: {
-          id: customerId,
-          customerCode,
-          businessName: input.businessName.trim(),
-          contactPerson: input.contactPerson.trim(),
+      let custRow: Record<string, unknown> | null = null;
+      if (existingByAuth?.id) {
+        if (!existingByAuth.archived_at) {
+          throw new Error("An account with this email already exists. Please sign in with Email OTP instead.");
+        }
+        if (normalizeNotificationEmail(String(existingByAuth.email ?? "")) !== email) {
+          throw new Error("Could not link buyer profile to this email address.");
+        }
+        const updatePayload = {
+          business_name: input.businessName.trim(),
+          contact_person: input.contactPerson.trim(),
           email,
           phone: input.phone.trim(),
           gstin: (input.gstin || "").trim().toUpperCase(),
-          cartJson: [] as StoredCartEntry[],
-        },
+          archived_at: null,
+        };
+        const upd = await sb
+          .from("customers")
+          .update({ ...updatePayload, phone_normalized: phoneNormalized })
+          .eq("id", existingByAuth.id)
+          .select("id, customer_code, business_name, contact_person, email, phone, gstin, cart_json")
+          .single();
+        if (upd.error && upd.error.message.includes("phone_normalized")) {
+          const retry = await sb
+            .from("customers")
+            .update(updatePayload)
+            .eq("id", existingByAuth.id)
+            .select("id, customer_code, business_name, contact_person, email, phone, gstin, cart_json")
+            .single();
+          if (retry.error || !retry.data) {
+            throw new Error(friendlyDbError(retry.error?.message, "Could not save buyer profile."));
+          }
+          custRow = retry.data as Record<string, unknown>;
+        } else if (upd.error || !upd.data) {
+          throw new Error(friendlyDbError(upd.error?.message, "Could not save buyer profile."));
+        } else {
+          custRow = upd.data as Record<string, unknown>;
+        }
+      } else {
+        const customerCode = await sbNextSequence("customer", "PF-CUST");
+        const baseInsert = {
+          customer_code: customerCode,
+          auth_user_id: authUserId,
+          business_name: input.businessName.trim(),
+          contact_person: input.contactPerson.trim(),
+          email,
+          phone: input.phone.trim(),
+          gstin: (input.gstin || "").trim().toUpperCase(),
+          category: "Website B2B Buyer",
+          notes: "",
+          cart_json: [],
+        };
+        const firstInsert = await sb
+          .from("customers")
+          .insert({ ...baseInsert, phone_normalized: phoneNormalized })
+          .select("id, customer_code, business_name, contact_person, email, phone, gstin, cart_json")
+          .single();
+        if (firstInsert.error && firstInsert.error.message.includes("phone_normalized")) {
+          const retry = await sb
+            .from("customers")
+            .insert(baseInsert)
+            .select("id, customer_code, business_name, contact_person, email, phone, gstin, cart_json")
+            .single();
+          if (retry.error || !retry.data) {
+            throw new Error(friendlyDbError(retry.error?.message, "Could not save buyer profile."));
+          }
+          custRow = retry.data as Record<string, unknown>;
+        } else if (firstInsert.error || !firstInsert.data) {
+          throw new Error(friendlyDbError(firstInsert.error?.message, "Could not save buyer profile."));
+        } else {
+          custRow = firstInsert.data as Record<string, unknown>;
+        }
+      }
+
+      if (!sbVerifiedSession) {
+        sbVerifiedSession = await mintSupabaseCustomerSession(email);
+      }
+      token = sbVerifiedSession.accessToken;
+      customer = {
+        id: String(custRow["id"]),
+        customerCode: String(custRow["customer_code"]),
+        businessName: String(custRow["business_name"]),
+        contactPerson: String(custRow["contact_person"]),
+        email: String(custRow["email"] ?? email),
+        phone: String(custRow["phone"] ?? ""),
+        gstin: String(custRow["gstin"] ?? ""),
+        cartJson: Array.isArray(custRow["cart_json"]) ? (custRow["cart_json"] as StoredCartEntry[]) : [],
       };
+    } else {
+      const created = await withB2BDb(async (db) => {
+        const dup = await db.get<{ id: string }>(
+          "SELECT id FROM customers WHERE LOWER(TRIM(email)) = ? AND auth_user_id IS NOT NULL AND archived_at IS NULL",
+          [email],
+        );
+        if (dup) {
+          throw new Error("An account with this email already exists. Please sign in with Email OTP instead.");
+        }
+
+        const customerId = crypto.randomUUID();
+        const authUserId = crypto.randomUUID();
+        const customerCode = await nextSequenceNumber(db, "customer", "PF-CUST");
+        // Passwordless OTP account gets a random unguessable password hash
+        const pwdHash = await hashPassword(randomBytes(24).toString("hex"));
+        const phoneNormalized = normalizePhoneDigits(input.phone);
+
+        await db.run(
+          `INSERT INTO customers (
+            id, customer_code, business_name, contact_person, email, phone, phone_normalized, gstin, category,
+            notes, auth_user_id, password_hash, cart_json
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'Website B2B Buyer', '', ?, ?, '[]')`,
+          [
+            customerId,
+            customerCode,
+            input.businessName.trim(),
+            input.contactPerson.trim(),
+            email,
+            input.phone.trim(),
+            phoneNormalized,
+            (input.gstin || "").trim().toUpperCase(),
+            authUserId,
+            pwdHash,
+          ],
+        );
+
+        const sessionToken = randomBytes(32).toString("hex");
+        await db.run(
+          "INSERT INTO customer_sessions (token_hash, customer_id, expires_at) VALUES (?, ?, ?)",
+          [sha256(sessionToken), customerId, new Date(Date.now() + CUSTOMER_TTL_MS).toISOString()],
+        );
+
+        return {
+          token: sessionToken,
+          customer: {
+            id: customerId,
+            customerCode,
+            businessName: input.businessName.trim(),
+            contactPerson: input.contactPerson.trim(),
+            email,
+            phone: input.phone.trim(),
+            gstin: (input.gstin || "").trim().toUpperCase(),
+            cartJson: [] as StoredCartEntry[],
+          },
+        };
+      });
+      token = created.token;
+      customer = created.customer;
+    }
+  } catch (err) {
+    await releaseOtpChallenge({
+      challengeId: consumedChallengeId,
+      purpose: "buyer_signup",
+      emailNormalized: email,
     });
-    token = created.token;
-    customer = created.customer;
+    throw err;
   }
 
   if (shouldSetCookie) safeSetCookie(token);
@@ -1156,6 +1246,7 @@ export async function verifyBuyerLoginOtp(
   }
 
   let sbVerifiedToken = "";
+  let consumedChallengeId: string | null = null;
   const customEmailConfigured = getNotificationProviderStatus().email.configured;
 
   if (isSupabaseConfigured() && !customEmailConfigured) {
@@ -1168,14 +1259,14 @@ export async function verifyBuyerLoginOtp(
     if (!sbErr && sbVerify.session?.access_token && sbVerify.user?.id === existingBuyer.authUserId) {
       sbVerifiedToken = sbVerify.session.access_token;
     } else {
-      await consumeOtpChallenge({
+      consumedChallengeId = await consumeOtpChallenge({
         purpose: "buyer_login",
         emailNormalized: email,
         otp: input.otp.trim(),
       });
     }
   } else {
-    await consumeOtpChallenge({
+    consumedChallengeId = await consumeOtpChallenge({
       purpose: "buyer_login",
       emailNormalized: email,
       otp: input.otp.trim(),
@@ -1183,19 +1274,28 @@ export async function verifyBuyerLoginOtp(
   }
 
   let token = sbVerifiedToken;
-  if (isSupabaseConfigured()) {
-    if (!token) {
-      const minted = await mintSupabaseCustomerSession(email);
-      token = minted.accessToken;
+  try {
+    if (isSupabaseConfigured()) {
+      if (!token) {
+        const minted = await mintSupabaseCustomerSession(email);
+        token = minted.accessToken;
+      }
+    } else {
+      token = randomBytes(32).toString("hex");
+      await withB2BDb(async (db) => {
+        await db.run(
+          "INSERT INTO customer_sessions (token_hash, customer_id, expires_at) VALUES (?, ?, ?)",
+          [sha256(token), existingBuyer.id, new Date(Date.now() + CUSTOMER_TTL_MS).toISOString()],
+        );
+      });
     }
-  } else {
-    token = randomBytes(32).toString("hex");
-    await withB2BDb(async (db) => {
-      await db.run(
-        "INSERT INTO customer_sessions (token_hash, customer_id, expires_at) VALUES (?, ?, ?)",
-        [sha256(token), existingBuyer.id, new Date(Date.now() + CUSTOMER_TTL_MS).toISOString()],
-      );
+  } catch (err) {
+    await releaseOtpChallenge({
+      challengeId: consumedChallengeId,
+      purpose: "buyer_login",
+      emailNormalized: email,
     });
+    throw err;
   }
 
   if (shouldSetCookie) safeSetCookie(token);
@@ -1279,7 +1379,7 @@ export async function submitPublicBulkOrder(
   }
 
   const normalizedEmail = (input.email ?? "").trim().toLowerCase();
-  const normalizedPhone = normalizePhoneDigits(input.phone);
+  const normalizedPhone = normalizePhoneDigits(input.phone ?? "");
   if (normalizedPhone.length !== 10) {
     throw new Error("Enter a valid 10-digit mobile number.");
   }

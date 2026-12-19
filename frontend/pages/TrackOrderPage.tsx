@@ -362,6 +362,12 @@ export function TrackOrderPage() {
         );
         await loadTrackedOrders();
       }
+    } catch (err) {
+      setLinkErr(
+        err instanceof Error && err.message
+          ? err.message
+          : "Verification failed. Please check the 6-digit OTP and try again.",
+      );
     } finally {
       setLinkBusy(false);
     }
@@ -390,6 +396,12 @@ export function TrackOrderPage() {
       });
       setLinkOtpCode("");
       setLinkOtpStage("otp");
+    } catch (err) {
+      setLinkErr(
+        err instanceof Error && err.message
+          ? err.message
+          : "Could not send verification OTP. Please try again.",
+      );
     } finally {
       setLinkBusy(false);
     }
@@ -443,6 +455,12 @@ export function TrackOrderPage() {
         );
         await loadTrackedOrders();
       }
+    } catch (err) {
+      setLinkErr(
+        err instanceof Error && err.message
+          ? err.message
+          : "Verification failed. Please check the 6-digit OTP and try again.",
+      );
     } finally {
       setLinkBusy(false);
     }

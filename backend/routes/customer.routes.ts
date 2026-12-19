@@ -18,6 +18,14 @@ import {
   respondOrderQuotationSchema,
 } from "@backend/models/types";
 
+function parseInput<S extends z.ZodTypeAny>(schema: S, raw: unknown): z.output<S> {
+  const parsed = schema.safeParse(raw);
+  if (!parsed.success) {
+    throw new Error(parsed.error.issues[0]?.message || "Please check the entered details and try again.");
+  }
+  return parsed.data;
+}
+
 async function wrap<T>(
   fn: () => Promise<T>,
 ): Promise<{ ok: true; data: T } | { ok: false; message: string }> {
@@ -38,9 +46,10 @@ export const getCustomerAuthStateFn = createServerFn({ method: "GET" }).handler(
 });
 
 export const requestBuyerAuthOtpFn = createServerFn({ method: "POST" })
-  .validator(buyerOtpRequestSchema)
+  .validator((raw: z.input<typeof buyerOtpRequestSchema>) => raw)
   .handler(async ({ data }) =>
     wrap(async () => {
+      const valid = parseInput(buyerOtpRequestSchema, data);
       const [{ customerController }, { enforceRateLimit }] = await Promise.all([
         import("@backend/controllers/customer.controller"),
         import("@backend/middlewares/rate-limit.server"),
@@ -51,14 +60,15 @@ export const requestBuyerAuthOtpFn = createServerFn({ method: "POST" })
         windowMs: 15 * 60_000,
         message: "Too many verification code requests. Please wait 15 minutes and try again.",
       });
-      return customerController.requestAuthOtp(data);
+      return customerController.requestAuthOtp(valid);
     }),
   );
 
 export const verifyBuyerSignUpOtpFn = createServerFn({ method: "POST" })
-  .validator(buyerSignUpOtpVerifySchema)
+  .validator((raw: z.input<typeof buyerSignUpOtpVerifySchema>) => raw)
   .handler(async ({ data }) =>
     wrap(async () => {
+      const valid = parseInput(buyerSignUpOtpVerifySchema, data);
       const [{ customerController }, { enforceRateLimit }] = await Promise.all([
         import("@backend/controllers/customer.controller"),
         import("@backend/middlewares/rate-limit.server"),
@@ -69,14 +79,15 @@ export const verifyBuyerSignUpOtpFn = createServerFn({ method: "POST" })
         windowMs: 15 * 60_000,
         message: "Too many verification attempts. Please wait a few minutes and try again.",
       });
-      return customerController.verifySignUpOtp(data);
+      return customerController.verifySignUpOtp(valid);
     }),
   );
 
 export const verifyBuyerLoginOtpFn = createServerFn({ method: "POST" })
-  .validator(buyerLoginOtpVerifySchema)
+  .validator((raw: z.input<typeof buyerLoginOtpVerifySchema>) => raw)
   .handler(async ({ data }) =>
     wrap(async () => {
+      const valid = parseInput(buyerLoginOtpVerifySchema, data);
       const [{ customerController }, { enforceRateLimit }] = await Promise.all([
         import("@backend/controllers/customer.controller"),
         import("@backend/middlewares/rate-limit.server"),
@@ -87,7 +98,7 @@ export const verifyBuyerLoginOtpFn = createServerFn({ method: "POST" })
         windowMs: 15 * 60_000,
         message: "Too many sign-in attempts. Please wait 15 minutes and try again.",
       });
-      return customerController.verifyLoginOtp(data);
+      return customerController.verifyLoginOtp(valid);
     }),
   );
 
@@ -260,20 +271,22 @@ export const deleteMyAddressFn = createServerFn({ method: "POST" })
   );
 
 export const requestLinkGuestOrdersOtpFn = createServerFn({ method: "POST" })
-  .validator(guestLinkOtpRequestSchema)
+  .validator((raw: z.input<typeof guestLinkOtpRequestSchema>) => raw)
   .handler(async ({ data }) =>
     wrap(async () => {
+      const valid = parseInput(guestLinkOtpRequestSchema, data);
       const { customerController } = await import("@backend/controllers/customer.controller");
-      return customerController.requestLinkMyGuestOrdersOtp(data);
+      return customerController.requestLinkMyGuestOrdersOtp(valid);
     }),
   );
 
 export const verifyAndLinkGuestOrdersFn = createServerFn({ method: "POST" })
-  .validator(guestLinkOtpVerifySchema)
+  .validator((raw: z.input<typeof guestLinkOtpVerifySchema>) => raw)
   .handler(async ({ data }) =>
     wrap(async () => {
+      const valid = parseInput(guestLinkOtpVerifySchema, data);
       const { customerController } = await import("@backend/controllers/customer.controller");
-      return customerController.verifyAndLinkMyGuestOrders(data);
+      return customerController.verifyAndLinkMyGuestOrders(valid);
     }),
   );
 
@@ -289,9 +302,10 @@ export const linkCurrentGuestSessionFn = createServerFn({ method: "POST" }).hand
 // ============================================================================
 
 export const requestGuestOrderOtpFn = createServerFn({ method: "POST" })
-  .validator(guestOtpRequestSchema)
+  .validator((raw: z.input<typeof guestOtpRequestSchema>) => raw)
   .handler(async ({ data }) =>
     wrap(async () => {
+      const valid = parseInput(guestOtpRequestSchema, data);
       const [{ customerController }, { enforceRateLimit }] = await Promise.all([
         import("@backend/controllers/customer.controller"),
         import("@backend/middlewares/rate-limit.server"),
@@ -302,14 +316,15 @@ export const requestGuestOrderOtpFn = createServerFn({ method: "POST" })
         windowMs: 10 * 60_000,
         message: "Too many OTP requests. Please wait 10 minutes before requesting another code.",
       });
-      return customerController.requestGuestOrderOtp(data);
+      return customerController.requestGuestOrderOtp(valid);
     }),
   );
 
 export const verifyGuestOrderOtpFn = createServerFn({ method: "POST" })
-  .validator(guestOtpVerifySchema)
+  .validator((raw: z.input<typeof guestOtpVerifySchema>) => raw)
   .handler(async ({ data }) =>
     wrap(async () => {
+      const valid = parseInput(guestOtpVerifySchema, data);
       const [{ customerController }, { enforceRateLimit }] = await Promise.all([
         import("@backend/controllers/customer.controller"),
         import("@backend/middlewares/rate-limit.server"),
@@ -320,7 +335,7 @@ export const verifyGuestOrderOtpFn = createServerFn({ method: "POST" })
         windowMs: 10 * 60_000,
         message: "Too many OTP verification attempts. Please wait a few minutes and request a new OTP.",
       });
-      return customerController.verifyGuestOrderOtp(data);
+      return customerController.verifyGuestOrderOtp(valid);
     }),
   );
 

@@ -245,22 +245,41 @@ export function MyOrdersDrawer({
       setError("Enter your business email address.");
       return;
     }
-    setBusy(true);
-    const res = await requestBuyerAuthOtpFn({
-      data: { email: cleanEmail, mode: authMode },
-    });
-    setBusy(false);
-    if (!res.ok) {
-      setError(res.message);
-      return;
+    if (authMode === "signup") {
+      if (!signUpDetails.businessName.trim()) {
+        setError("Enter your business or company name.");
+        return;
+      }
+      if (signUpDetails.contactPerson.trim().length < 2) {
+        setError("Enter your full name (at least 2 characters).");
+        return;
+      }
     }
-    setAuthOtpMeta({
-      maskedEmail: res.data.maskedEmail,
-      deliveredViaProvider: res.data.deliveredViaProvider,
-      devPreviewOtp: res.data.devPreviewOtp,
-    });
-    setAuthOtpCode("");
-    setAuthOtpStage("verify");
+    setBusy(true);
+    try {
+      const res = await requestBuyerAuthOtpFn({
+        data: { email: cleanEmail, mode: authMode },
+      });
+      if (!res.ok) {
+        setError(res.message);
+        return;
+      }
+      setAuthOtpMeta({
+        maskedEmail: res.data.maskedEmail,
+        deliveredViaProvider: res.data.deliveredViaProvider,
+        devPreviewOtp: res.data.devPreviewOtp,
+      });
+      setAuthOtpCode("");
+      setAuthOtpStage("verify");
+    } catch (err) {
+      setError(
+        err instanceof Error && err.message
+          ? err.message
+          : "Could not send verification code. Please try again.",
+      );
+    } finally {
+      setBusy(false);
+    }
   }
 
   async function handleVerifyAuthOtp(e: FormEvent) {
@@ -268,11 +287,38 @@ export function MyOrdersDrawer({
     setError("");
     setNotice("");
     setBusy(true);
-    if (authMode === "signin") {
-      const res = await verifyBuyerLoginOtpFn({
-        data: { email: authEmail.trim(), otp: authOtpCode.trim() },
+    try {
+      if (authMode === "signin") {
+        const res = await verifyBuyerLoginOtpFn({
+          data: { email: authEmail.trim(), otp: authOtpCode.trim() },
+        });
+        if (!res.ok) {
+          setError(res.message);
+          return;
+        }
+        setAuthOtpStage("input");
+        setAuthOtpCode("");
+        setAuthOtpMeta(null);
+        if (res.data.linkedGuestOrdersCount > 0) {
+          setNotice(
+            `Signed in! Linked ${res.data.linkedGuestOrdersCount} guest order(s) matching your verified email.`,
+          );
+        }
+        onAuthChange(res.data.customer);
+        onNotificationsChanged?.();
+        return;
+      }
+
+      const res = await verifyBuyerSignUpOtpFn({
+        data: {
+          email: authEmail.trim(),
+          otp: authOtpCode.trim(),
+          businessName: signUpDetails.businessName.trim(),
+          contactPerson: signUpDetails.contactPerson.trim(),
+          phone: signUpDetails.phone.trim(),
+          gstin: signUpDetails.gstin.trim().toUpperCase(),
+        },
       });
-      setBusy(false);
       if (!res.ok) {
         setError(res.message);
         return;
@@ -282,41 +328,22 @@ export function MyOrdersDrawer({
       setAuthOtpMeta(null);
       if (res.data.linkedGuestOrdersCount > 0) {
         setNotice(
-          `Signed in! Linked ${res.data.linkedGuestOrdersCount} guest order(s) matching your verified email.`,
+          `Account created! Linked ${res.data.linkedGuestOrdersCount} previous guest order(s) to your account.`,
         );
+      } else {
+        setNotice("Account verified and created! Welcome to Prime Fresh.");
       }
       onAuthChange(res.data.customer);
       onNotificationsChanged?.();
-      return;
-    }
-
-    const res = await verifyBuyerSignUpOtpFn({
-      data: {
-        email: authEmail.trim(),
-        otp: authOtpCode.trim(),
-        businessName: signUpDetails.businessName.trim(),
-        contactPerson: signUpDetails.contactPerson.trim(),
-        phone: signUpDetails.phone.trim(),
-        gstin: signUpDetails.gstin.trim().toUpperCase(),
-      },
-    });
-    setBusy(false);
-    if (!res.ok) {
-      setError(res.message);
-      return;
-    }
-    setAuthOtpStage("input");
-    setAuthOtpCode("");
-    setAuthOtpMeta(null);
-    if (res.data.linkedGuestOrdersCount > 0) {
-      setNotice(
-        `Account created! Linked ${res.data.linkedGuestOrdersCount} previous guest order(s) to your account.`,
+    } catch (err) {
+      setError(
+        err instanceof Error && err.message
+          ? err.message
+          : "Verification failed. Please check the 6-digit OTP and try again.",
       );
-    } else {
-      setNotice("Account verified and created! Welcome to Prime Fresh.");
+    } finally {
+      setBusy(false);
     }
-    onAuthChange(res.data.customer);
-    onNotificationsChanged?.();
   }
 
   async function handleSignIn(e: FormEvent<HTMLFormElement>) {
@@ -524,25 +551,34 @@ export function MyOrdersDrawer({
     setBusy(true);
     setError("");
     setNotice("");
-    const payload =
-      linkBy === "email"
-        ? { email: linkEmail.trim() }
-        : { phone: linkPhone.trim() };
-    const res = await requestLinkGuestOrdersOtpFn({ data: payload });
-    setBusy(false);
-    if (!res.ok) {
-      setError(res.message);
-      return;
+    try {
+      const payload =
+        linkBy === "email"
+          ? { email: linkEmail.trim() }
+          : { phone: linkPhone.trim() };
+      const res = await requestLinkGuestOrdersOtpFn({ data: payload });
+      if (!res.ok) {
+        setError(res.message);
+        return;
+      }
+      setLinkOtpMeta({
+        linkableCount: res.data.linkableCount,
+        maskedEmail: res.data.maskedEmail,
+        maskedPhone: res.data.maskedPhone,
+        deliveredViaProvider: res.data.deliveredViaProvider,
+        devPreviewOtp: res.data.devPreviewOtp,
+      });
+      setLinkStage("otp");
+      setLinkOtp("");
+    } catch (err) {
+      setError(
+        err instanceof Error && err.message
+          ? err.message
+          : "Could not send verification OTP. Please try again.",
+      );
+    } finally {
+      setBusy(false);
     }
-    setLinkOtpMeta({
-      linkableCount: res.data.linkableCount,
-      maskedEmail: res.data.maskedEmail,
-      maskedPhone: res.data.maskedPhone,
-      deliveredViaProvider: res.data.deliveredViaProvider,
-      devPreviewOtp: res.data.devPreviewOtp,
-    });
-    setLinkStage("otp");
-    setLinkOtp("");
   }
 
   async function handleVerifyLinkOtp(e: FormEvent) {
@@ -550,27 +586,36 @@ export function MyOrdersDrawer({
     setBusy(true);
     setError("");
     setNotice("");
-    const payload =
-      linkBy === "email"
-        ? { email: linkEmail.trim(), otp: linkOtp.trim() }
-        : { phone: linkPhone.trim(), otp: linkOtp.trim() };
-    const res = await verifyAndLinkGuestOrdersFn({
-      data: payload,
-    });
-    setBusy(false);
-    if (!res.ok) {
-      setError(res.message);
-      return;
+    try {
+      const payload =
+        linkBy === "email"
+          ? { email: linkEmail.trim(), otp: linkOtp.trim() }
+          : { phone: linkPhone.trim(), otp: linkOtp.trim() };
+      const res = await verifyAndLinkGuestOrdersFn({
+        data: payload,
+      });
+      if (!res.ok) {
+        setError(res.message);
+        return;
+      }
+      setLinkStage("contact");
+      setLinkOtp("");
+      setLinkOtpMeta(null);
+      setNotice(
+        `Linked ${res.data.linkedOrderCount} guest order(s) (${res.data.linkedOrderNumbers.join(", ")}) to your account!`,
+      );
+      setActiveTab("orders");
+      onNotificationsChanged?.();
+      void loadDashboardData();
+    } catch (err) {
+      setError(
+        err instanceof Error && err.message
+          ? err.message
+          : "Verification failed. Please check the 6-digit OTP and try again.",
+      );
+    } finally {
+      setBusy(false);
     }
-    setLinkStage("contact");
-    setLinkOtp("");
-    setLinkOtpMeta(null);
-    setNotice(
-      `Linked ${res.data.linkedOrderCount} guest order(s) (${res.data.linkedOrderNumbers.join(", ")}) to your account!`,
-    );
-    setActiveTab("orders");
-    onNotificationsChanged?.();
-    void loadDashboardData();
   }
 
   return (
@@ -956,7 +1001,7 @@ export function MyOrdersDrawer({
                     </button>
                   </div>
 
-                  {error && !guestVerified && (
+                  {error && (
                     <p
                       role="alert"
                       className="rounded-lg border border-destructive/40 bg-destructive/10 px-3.5 py-2.5 text-xs text-destructive"
