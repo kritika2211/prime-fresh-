@@ -101,8 +101,8 @@ describe("My Orders / Buyer Account & Registered Buyer Dashboard", () => {
           taxPaise: 75000,
           freightPaise: 50000,
           totalPaise: 1625000,
-          deliveryAddress: "Sitapura, Jaipur",
-          billingAddress: "Sitapura, Jaipur",
+          deliveryAddress: "Plot 12, Sitapura, Jaipur, Rajasthan, Jaipur, Rajasthan, 302022, 302022",
+          billingAddress: "Plot 12, Sitapura, Jaipur, Rajasthan, 302022",
           notes: "",
           createdAt: "2026-12-19T05:00:00.000Z",
           items: [
@@ -197,6 +197,12 @@ describe("My Orders / Buyer Account & Registered Buyer Dashboard", () => {
     fireEvent.click(viewOrderBtn);
     expect(screen.getByText(/Formal Quotation v1/i)).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Hide Order" })).toBeInTheDocument();
+    // Compact Delivery Location without repeated city/state/PIN; full addresses tucked in details
+    expect(screen.getByText(/Delivery Location:/i)).toBeInTheDocument();
+    expect(
+      screen.getAllByText("Plot 12, Sitapura, Jaipur, Rajasthan, 302022").length,
+    ).toBeGreaterThanOrEqual(1);
+    expect(screen.getByText(/Full delivery & billing address/i)).toBeInTheDocument();
 
     // Addresses tab empty state + Add Address
     fireEvent.click(screen.getByRole("button", { name: /Addresses \(0\)/i }));

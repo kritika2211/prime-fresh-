@@ -74,6 +74,28 @@ const REV_BADGE: Record<string, string> = {
   Superseded: "border-border bg-muted/40 text-muted-foreground",
 };
 
+/**
+ * Formats an order address into a concise single-line location without repeating
+ * city, state, or PIN segments that already appear earlier in the address string.
+ */
+function formatCompactAddress(raw: string | null | undefined): string {
+  if (!raw) return "—";
+  const parts = raw
+    .split(/[,\n]+/)
+    .map((p) => p.trim())
+    .filter(Boolean);
+  const kept: string[] = [];
+  for (const part of parts) {
+    const lower = part.toLowerCase();
+    const alreadyCovered = kept.some((existing) => {
+      const exLower = existing.toLowerCase();
+      return exLower === lower || exLower.includes(lower);
+    });
+    if (!alreadyCovered) kept.push(part);
+  }
+  return kept.join(", ") || "—";
+}
+
 type BuyerTab = "orders" | "addresses" | "profile";
 
 export function MyOrdersDrawer({
@@ -776,9 +798,10 @@ export function MyOrdersDrawer({
                           </span>
                           {ord.deliveryAddress && (
                             <span className="inline-flex items-center gap-1 text-[11px] text-muted-foreground">
-                              <MapPin className="h-3 w-3 text-primary" />
-                              {ord.deliveryAddress.slice(0, 48)}
-                              {ord.deliveryAddress.length > 48 ? "…" : ""}
+                              <MapPin className="h-3 w-3 shrink-0 text-primary" />
+                              <span className="truncate max-w-[220px]">
+                                {formatCompactAddress(ord.deliveryAddress)}
+                              </span>
                             </span>
                           )}
                         </div>
@@ -1843,16 +1866,33 @@ export function MyOrdersDrawer({
                                   </p>
                                 )}
 
-                                {/* Delivery & Billing Addresses */}
-                                <div className="grid gap-1.5 text-[11px] text-muted-foreground sm:grid-cols-2">
-                                  <p>
-                                    <strong className="text-foreground">Delivery:</strong>{" "}
-                                    {order.deliveryAddress || "—"}
+                                {/* Compact Delivery Location (full delivery & billing expandable only if needed) */}
+                                <div className="space-y-1 text-[11px] text-muted-foreground/85">
+                                  <p className="truncate">
+                                    <span className="font-medium text-foreground">
+                                      Delivery Location:
+                                    </span>{" "}
+                                    {formatCompactAddress(order.deliveryAddress)}
                                   </p>
-                                  <p>
-                                    <strong className="text-foreground">Billing:</strong>{" "}
-                                    {order.billingAddress || order.deliveryAddress || "—"}
-                                  </p>
+                                  {(order.deliveryAddress || order.billingAddress) && (
+                                    <details className="text-[11px] text-muted-foreground/80">
+                                      <summary className="cursor-pointer select-none text-primary/90 hover:underline">
+                                        Full delivery &amp; billing address
+                                      </summary>
+                                      <div className="mt-1 space-y-1 rounded-md border border-border/60 bg-card/50 px-2.5 py-2">
+                                        <p>
+                                          <strong className="text-foreground">Delivery:</strong>{" "}
+                                          {formatCompactAddress(order.deliveryAddress)}
+                                        </p>
+                                        <p>
+                                          <strong className="text-foreground">Billing:</strong>{" "}
+                                          {formatCompactAddress(
+                                            order.billingAddress || order.deliveryAddress,
+                                          )}
+                                        </p>
+                                      </div>
+                                    </details>
+                                  )}
                                 </div>
 
                                 {/* Dispatch updates */}
