@@ -54,6 +54,9 @@ vi.mock("@backend/routes/customer.routes", () => ({
   updateMyProfileFn: vi.fn(async () => ({ ok: true, data: {} })),
   respondMyOrderQuotationFn: vi.fn(async () => ({ ok: true, data: {} })),
   addMyOrderMessageFn: vi.fn(async () => ({ ok: true, data: {} })),
+  requestBuyerAuthOtpFn: vi.fn(async () => ({ ok: true, data: {} })),
+  verifyBuyerLoginOtpFn: vi.fn(async () => ({ ok: true, data: {} })),
+  verifyBuyerSignUpOtpFn: vi.fn(async () => ({ ok: true, data: {} })),
   requestLinkGuestOrdersOtpFn: vi.fn(async () => ({ ok: true, data: {} })),
   verifyAndLinkGuestOrdersFn: vi.fn(async () => ({ ok: true, data: {} })),
 }));

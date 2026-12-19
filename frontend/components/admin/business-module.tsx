@@ -1,5 +1,5 @@
 import { useEffect, useState, type FormEvent } from "react";
-import { Download, FileText, Lock, ShieldCheck, Trash2, Upload } from "lucide-react";
+import { Download, FileText, Lock, Plus, ShieldCheck, Trash2, Upload } from "lucide-react";
 import {
   deleteDocumentFn,
   downloadDocumentFn,
@@ -29,7 +29,9 @@ import {
   AdminAlert,
   AdminEmpty,
   AdminLoading,
+  AdminSegmentedTabs,
   StatusBadge,
+  adminBtnCompact,
   adminBtnDanger,
   adminBtnPrimary,
   adminBtnSecondary,
@@ -81,6 +83,7 @@ export function BusinessModule({
   const [reportTab, setReportTab] = useState<"sales" | "payments" | "stock" | "costs">(
     focusPayments ? "payments" : "sales",
   );
+  const [showUploadForm, setShowUploadForm] = useState(false);
 
   const canManageDocs = hasPermission(principal.permissions, "documents.manage");
 
@@ -159,28 +162,35 @@ export function BusinessModule({
     }
 
     return (
-      <div className="space-y-6">
+      <div className="space-y-4 lg:space-y-6">
         {notice && <AdminAlert type={notice.type} message={notice.text} onDismiss={() => setNotice(null)} />}
 
-        <div className="rounded-xl border border-border bg-card p-5 flex flex-wrap items-center justify-between gap-4">
-          <div className="flex items-center gap-3">
-            <ShieldCheck className="h-6 w-6 text-primary" />
-            <div className="text-sm">
-              <p className="font-semibold">Registered Compliance Numbers</p>
-              <p className="text-xs text-muted-foreground">
+        <div className="rounded-2xl border border-border bg-card p-3.5 sm:p-4 flex flex-col sm:flex-row sm:flex-wrap sm:items-center justify-between gap-3">
+          <div className="flex items-start sm:items-center gap-3 min-w-0">
+            <ShieldCheck className="h-5 w-5 shrink-0 text-primary mt-0.5 sm:mt-0" />
+            <div className="min-w-0 text-sm">
+              <p className="font-semibold">Compliance Numbers</p>
+              <p className="text-xs text-muted-foreground break-words">
                 GSTIN: <span className="font-mono font-semibold text-foreground">08ABKFP4312R1ZN</span> ·
                 FSSAI: <span className="font-mono font-semibold text-foreground">22226067009835</span>
               </p>
             </div>
           </div>
-          <span className="text-xs text-muted-foreground">
-            Confidential documents are stored outside public web roots and streamed via authenticated endpoints.
-          </span>
+          {canManageDocs && (
+            <button
+              type="button"
+              onClick={() => setShowUploadForm((v) => !v)}
+              className={`${adminBtnPrimary} w-full sm:w-auto`}
+            >
+              <Plus className="h-3.5 w-3.5" />
+              {showUploadForm ? "Close Form" : "Upload Document"}
+            </button>
+          )}
         </div>
 
-        {canManageDocs && (
-          <form onSubmit={handleUpload} className="rounded-xl border border-border bg-card p-5 grid gap-4 sm:grid-cols-3">
-            <h3 className="sm:col-span-3 text-base font-semibold">Upload Compliance Document / Datasheet</h3>
+        {canManageDocs && (showUploadForm || docs.length === 0) && (
+          <form onSubmit={handleUpload} className="rounded-2xl border border-border bg-card p-3.5 sm:p-5 grid gap-3 sm:gap-4 sm:grid-cols-3">
+            <h3 className="sm:col-span-3 text-base font-semibold">Upload Document or Datasheet</h3>
             <label className="text-xs font-medium">
               Document Title *
               <input name="title" required placeholder="e.g. FSSAI Registration Certificate" className={`${adminInput} mt-1`} />
@@ -232,23 +242,23 @@ export function BusinessModule({
         ) : (
           <div className="space-y-3">
             {docs.map((doc) => (
-              <div key={doc.id} className="rounded-xl border border-border bg-card p-4 flex flex-wrap items-center justify-between gap-4">
-                <div className="flex items-start gap-3">
+              <div key={doc.id} className="rounded-xl border border-border bg-card p-3.5 sm:p-4 flex flex-wrap items-center justify-between gap-3 sm:gap-4">
+                <div className="flex min-w-0 items-start gap-3">
                   {doc.is_confidential ? (
-                    <Lock className="h-5 w-5 text-amber-400 mt-0.5" />
+                    <Lock className="h-5 w-5 shrink-0 text-amber-400 mt-0.5" />
                   ) : (
-                    <FileText className="h-5 w-5 text-primary mt-0.5" />
+                    <FileText className="h-5 w-5 shrink-0 text-primary mt-0.5" />
                   )}
-                  <div>
+                  <div className="min-w-0">
                     <p className="font-semibold text-sm">{doc.title}</p>
-                    <p className="text-xs text-muted-foreground">
+                    <p className="text-xs text-muted-foreground break-all sm:break-normal">
                       {doc.category} · {doc.file_name} ·{" "}
                       {doc.is_confidential ? "Confidential (Restricted)" : "Public Website"} ·{" "}
                       {formatDateIN(doc.created_at)}
                     </p>
                   </div>
                 </div>
-                <div className="flex gap-2">
+                <div className="flex w-full sm:w-auto justify-end gap-2">
                   <button
                     type="button"
                     onClick={async () => {
@@ -342,18 +352,18 @@ export function BusinessModule({
     .sort((a, b) => b.totalPaise - a.totalPaise || b.quantity - a.quantity);
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-4 lg:space-y-6">
       {/* Executive Performance Summary */}
-      <div className="grid gap-3.5 sm:grid-cols-2 xl:grid-cols-4">
+      <div className="grid grid-cols-2 gap-3 xl:grid-cols-4">
         {[
-          ["Total Sales Recorded", formatINR(totalSalesPaise)],
-          ["Payments to Collect", formatINR(totalOutstandingPaise)],
+          ["Total Sales", formatINR(totalSalesPaise)],
+          ["To Collect", formatINR(totalOutstandingPaise)],
           ["Total Orders", orders.length],
-          ["Enquiry Conversion", `${reports.conversionSummary.rate}%`],
+          ["Conversion", `${reports.conversionSummary.rate}%`],
         ].map(([label, val]) => (
-          <div key={String(label)} className="admin-card rounded-xl px-4 py-3.5">
-            <p className="text-xs font-medium text-muted-foreground">{label}</p>
-            <p className="mt-2 text-2xl font-semibold tracking-tight tabular-nums text-foreground">
+          <div key={String(label)} className="admin-card min-w-0 overflow-hidden rounded-2xl px-3.5 py-3.5">
+            <p className="text-[13px] font-medium text-muted-foreground">{label}</p>
+            <p className="mt-1.5 whitespace-nowrap text-[15px] min-[375px]:text-lg sm:text-xl lg:text-2xl font-semibold tracking-tight tabular-nums text-foreground">
               {val}
             </p>
           </div>
@@ -361,29 +371,17 @@ export function BusinessModule({
       </div>
 
       {/* Simple Report Switcher — show ONE focused report at a time */}
-      <div className="flex flex-wrap gap-2">
-        {(
-          [
-            ["sales", "Sales"],
-            ["payments", "Pending Payments"],
-            ["stock", "Stock"],
-            ["costs", "Purchases & Expenses"],
-          ] as const
-        ).map(([key, label]) => (
-          <button
-            key={key}
-            type="button"
-            onClick={() => setReportTab(key)}
-            className={`rounded-lg border px-3.5 py-2 text-sm font-medium transition cursor-pointer ${
-              reportTab === key
-                ? "border-primary/40 bg-primary/15 text-primary"
-                : "border-border bg-card text-muted-foreground hover:text-foreground"
-            }`}
-          >
-            {label}
-          </button>
-        ))}
-      </div>
+      <AdminSegmentedTabs
+        active={reportTab}
+        onChange={setReportTab}
+        ariaLabel="Report sections"
+        tabs={[
+          { key: "sales", label: "Sales" },
+          { key: "payments", label: "Pending Dues" },
+          { key: "stock", label: "Stock" },
+          { key: "costs", label: "Costs" },
+        ]}
+      />
 
       {/* TAB: SALES */}
       {reportTab === "sales" && (
@@ -410,30 +408,48 @@ export function BusinessModule({
           {monthlySalesRows.length === 0 ? (
             <p className="text-xs text-muted-foreground">No sales orders recorded yet.</p>
           ) : (
-            <table className="responsive-table w-full text-left text-xs">
-              <thead className="border-b border-border text-muted-foreground">
-                <tr>
-                  <th className="py-2">Month</th>
-                  <th className="py-2 text-right">Orders</th>
-                  <th className="py-2 text-right">Sales</th>
-                  <th className="py-2 text-right">Received</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-border">
+            <>
+              <div className="divide-y divide-border/70 lg:hidden">
                 {monthlySalesRows.map((r) => (
-                  <tr key={r.month}>
-                    <td data-label="Month" className="py-2 font-medium text-foreground">{r.month}</td>
-                    <td data-label="Orders" className="py-2 text-right tabular-nums">{r.orders}</td>
-                    <td data-label="Sales" className="py-2 text-right font-semibold tabular-nums">
+                  <div key={r.month} className="flex items-center justify-between gap-3 py-2.5 first:pt-0 last:pb-0">
+                    <div className="min-w-0">
+                      <p className="text-sm font-semibold text-foreground">{r.month}</p>
+                      <p className="text-xs text-muted-foreground">
+                        {r.orders} {r.orders === 1 ? "order" : "orders"} · Received{" "}
+                        <span className="text-emerald-300 tabular-nums">{formatINR(r.paidPaise)}</span>
+                      </p>
+                    </div>
+                    <p className="shrink-0 whitespace-nowrap text-sm font-semibold tabular-nums text-foreground">
                       {formatINR(r.totalPaise)}
-                    </td>
-                    <td data-label="Received" className="py-2 text-right tabular-nums text-emerald-300">
-                      {formatINR(r.paidPaise)}
-                    </td>
-                  </tr>
+                    </p>
+                  </div>
                 ))}
-              </tbody>
-            </table>
+              </div>
+              <table className="hidden lg:table w-full text-left text-xs">
+                <thead className="border-b border-border text-muted-foreground">
+                  <tr>
+                    <th className="py-2">Month</th>
+                    <th className="py-2 text-right">Orders</th>
+                    <th className="py-2 text-right">Sales</th>
+                    <th className="py-2 text-right">Received</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-border">
+                  {monthlySalesRows.map((r) => (
+                    <tr key={r.month}>
+                      <td className="py-2 font-medium text-foreground">{r.month}</td>
+                      <td className="py-2 text-right tabular-nums">{r.orders}</td>
+                      <td className="py-2 text-right font-semibold tabular-nums">
+                        {formatINR(r.totalPaise)}
+                      </td>
+                      <td className="py-2 text-right tabular-nums text-emerald-300">
+                        {formatINR(r.paidPaise)}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </>
           )}
         </ReportCard>
 
@@ -458,28 +474,48 @@ export function BusinessModule({
           {productsSoldRows.length === 0 ? (
             <p className="text-xs text-muted-foreground">No products sold yet.</p>
           ) : (
-            <table className="responsive-table w-full text-left text-xs">
-              <thead className="border-b border-border text-muted-foreground">
-                <tr>
-                  <th className="py-2">Product</th>
-                  <th className="py-2 text-right">Qty Sold</th>
-                  <th className="py-2 text-right">Sales Value</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-border">
+            <>
+              <div className="divide-y divide-border/70 lg:hidden">
                 {productsSoldRows.map((r) => (
-                  <tr key={`${r.productName}::${r.unit}`}>
-                    <td data-label="Product" className="py-2 font-medium text-foreground">{r.productName}</td>
-                    <td data-label="Qty Sold" className="py-2 text-right tabular-nums">
-                      {r.quantity} {r.unit}
-                    </td>
-                    <td data-label="Sales Value" className="py-2 text-right font-semibold tabular-nums">
+                  <div
+                    key={`${r.productName}::${r.unit}`}
+                    className="flex items-center justify-between gap-3 py-2.5 first:pt-0 last:pb-0"
+                  >
+                    <div className="min-w-0">
+                      <p className="truncate text-sm font-semibold text-foreground">{r.productName}</p>
+                      <p className="text-xs text-muted-foreground tabular-nums">
+                        {r.quantity} {r.unit} sold
+                      </p>
+                    </div>
+                    <p className="shrink-0 whitespace-nowrap text-sm font-semibold tabular-nums text-foreground">
                       {formatINR(r.totalPaise)}
-                    </td>
-                  </tr>
+                    </p>
+                  </div>
                 ))}
-              </tbody>
-            </table>
+              </div>
+              <table className="hidden lg:table w-full text-left text-xs">
+                <thead className="border-b border-border text-muted-foreground">
+                  <tr>
+                    <th className="py-2">Product</th>
+                    <th className="py-2 text-right">Qty Sold</th>
+                    <th className="py-2 text-right">Sales Value</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-border">
+                  {productsSoldRows.map((r) => (
+                    <tr key={`${r.productName}::${r.unit}`}>
+                      <td className="py-2 font-medium text-foreground">{r.productName}</td>
+                      <td className="py-2 text-right tabular-nums">
+                        {r.quantity} {r.unit}
+                      </td>
+                      <td className="py-2 text-right font-semibold tabular-nums">
+                        {formatINR(r.totalPaise)}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </>
           )}
         </ReportCard>
       </div>
@@ -505,26 +541,46 @@ export function BusinessModule({
         {reports.salesByCustomer.length === 0 ? (
           <EmptyReport />
         ) : (
-          <table className="responsive-table w-full text-left text-xs">
-            <thead>
-              <tr className="border-b border-border text-muted-foreground">
-                <th className="py-2">Customer</th>
-                <th className="py-2 text-right">Orders</th>
-                <th className="py-2 text-right">Total</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-border">
+          <>
+            <div className="divide-y divide-border/70 lg:hidden">
               {reports.salesByCustomer.map((r) => (
-                <tr key={r.business_name}>
-                  <td data-label="Customer" className="py-2 font-medium text-foreground">{r.business_name}</td>
-                  <td data-label="Orders" className="py-2 text-right tabular-nums">{r.order_count}</td>
-                  <td data-label="Total" className="py-2 text-right font-semibold tabular-nums">
+                <div
+                  key={r.business_name}
+                  className="flex items-center justify-between gap-3 py-2.5 first:pt-0 last:pb-0"
+                >
+                  <div className="min-w-0">
+                    <p className="truncate text-sm font-semibold text-foreground">{r.business_name}</p>
+                    <p className="text-xs text-muted-foreground tabular-nums">
+                      {r.order_count} {r.order_count === 1 ? "order" : "orders"}
+                    </p>
+                  </div>
+                  <p className="shrink-0 whitespace-nowrap text-sm font-semibold tabular-nums text-foreground">
                     {formatINR(r.total_paise)}
-                  </td>
-                </tr>
+                  </p>
+                </div>
               ))}
-            </tbody>
-          </table>
+            </div>
+            <table className="hidden lg:table w-full text-left text-xs">
+              <thead>
+                <tr className="border-b border-border text-muted-foreground">
+                  <th className="py-2">Customer</th>
+                  <th className="py-2 text-right">Orders</th>
+                  <th className="py-2 text-right">Total</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-border">
+                {reports.salesByCustomer.map((r) => (
+                  <tr key={r.business_name}>
+                    <td className="py-2 font-medium text-foreground">{r.business_name}</td>
+                    <td className="py-2 text-right tabular-nums">{r.order_count}</td>
+                    <td className="py-2 text-right font-semibold tabular-nums">
+                      {formatINR(r.total_paise)}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </>
         )}
       </ReportCard>
       </div>
@@ -556,34 +612,55 @@ export function BusinessModule({
         {outstandingOrders.length === 0 ? (
           <p className="text-xs text-muted-foreground">No outstanding payments at the moment.</p>
         ) : (
-          <table className="responsive-table w-full text-left text-xs">
-            <thead className="border-b border-border text-muted-foreground">
-              <tr>
-                <th className="py-2">Order</th>
-                <th className="py-2">Customer</th>
-                <th className="py-2">Status</th>
-                <th className="py-2 text-right">Paid</th>
-                <th className="py-2 text-right">Balance Due</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-border">
+          <>
+            <div className="divide-y divide-border/70 lg:hidden">
               {outstandingOrders.map((o) => (
-                <tr key={o.id}>
-                  <td data-label="Order" className="py-2.5 font-mono font-medium text-primary">{o.order_number}</td>
-                  <td data-label="Customer" className="py-2.5 font-medium text-foreground">{o.customer_name}</td>
-                  <td data-label="Status" className="py-2.5">
+                <div key={o.id} className="space-y-1.5 py-2.5 first:pt-0 last:pb-0">
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="min-w-0">
+                      <p className="font-mono text-xs font-semibold text-primary">{o.order_number}</p>
+                      <p className="truncate text-sm font-semibold text-foreground">{o.customer_name}</p>
+                    </div>
                     <StatusBadge status={o.payment_status} />
-                  </td>
-                  <td data-label="Paid" className="py-2.5 text-right tabular-nums text-muted-foreground">
-                    {formatINR(o.paid_paise)}
-                  </td>
-                  <td data-label="Balance Due" className="py-2.5 text-right font-semibold tabular-nums text-foreground">
-                    {formatINR(o.total_paise - o.paid_paise)}
-                  </td>
-                </tr>
+                  </div>
+                  <div className="flex items-center justify-between gap-2 text-xs tabular-nums">
+                    <span className="text-muted-foreground">Paid {formatINR(o.paid_paise)}</span>
+                    <span className="font-semibold text-primary whitespace-nowrap">
+                      Due {formatINR(o.total_paise - o.paid_paise)}
+                    </span>
+                  </div>
+                </div>
               ))}
-            </tbody>
-          </table>
+            </div>
+            <table className="hidden lg:table w-full text-left text-xs">
+              <thead className="border-b border-border text-muted-foreground">
+                <tr>
+                  <th className="py-2">Order</th>
+                  <th className="py-2">Customer</th>
+                  <th className="py-2">Status</th>
+                  <th className="py-2 text-right">Paid</th>
+                  <th className="py-2 text-right">Balance Due</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-border">
+                {outstandingOrders.map((o) => (
+                  <tr key={o.id}>
+                    <td className="py-2.5 font-mono font-medium text-primary">{o.order_number}</td>
+                    <td className="py-2.5 font-medium text-foreground">{o.customer_name}</td>
+                    <td className="py-2.5">
+                      <StatusBadge status={o.payment_status} />
+                    </td>
+                    <td className="py-2.5 text-right tabular-nums text-muted-foreground">
+                      {formatINR(o.paid_paise)}
+                    </td>
+                    <td className="py-2.5 text-right font-semibold tabular-nums text-foreground">
+                      {formatINR(o.total_paise - o.paid_paise)}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </>
         )}
         </ReportCard>
       </div>
@@ -614,42 +691,74 @@ export function BusinessModule({
         {stockItems.length === 0 ? (
           <p className="text-xs text-muted-foreground">No stock balances recorded yet.</p>
         ) : (
-          <table className="responsive-table w-full text-left text-xs">
-            <thead className="border-b border-border text-muted-foreground">
-              <tr>
-                <th className="py-2">Item</th>
-                <th className="py-2">Warehouse</th>
-                <th className="py-2 text-right">Available</th>
-                <th className="py-2 text-right">Min. Level</th>
-                <th className="py-2 text-right">Status</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-border">
+          <>
+            <div className="divide-y divide-border/70 lg:hidden">
               {stockItems.map((s) => (
-                <tr key={s.id}>
-                  <td data-label="Item" className="py-2.5 font-medium text-foreground">{s.product_name}</td>
-                  <td data-label="Warehouse" className="py-2.5 text-muted-foreground">{s.warehouse}</td>
-                  <td data-label="Available" className="py-2.5 text-right font-semibold tabular-nums text-foreground">
-                    {s.quantity} {s.unit}
-                  </td>
-                  <td data-label="Min. Level" className="py-2.5 text-right tabular-nums text-muted-foreground">
-                    {s.reorderLevel ? `${s.reorderLevel} ${s.unit}` : "—"}
-                  </td>
-                  <td data-label="Status" className="py-2.5 text-right">
+                <div
+                  key={s.id}
+                  className="flex items-center justify-between gap-3 py-2.5 first:pt-0 last:pb-0"
+                >
+                  <div className="min-w-0">
+                    <p className="truncate text-sm font-semibold text-foreground">{s.product_name}</p>
+                    <p className="text-xs text-muted-foreground">
+                      {s.warehouse}
+                      {s.reorderLevel ? ` · Min ${s.reorderLevel} ${s.unit}` : ""}
+                    </p>
+                  </div>
+                  <div className="shrink-0 text-right tabular-nums space-y-1">
+                    <p className="text-sm font-semibold text-foreground whitespace-nowrap">
+                      {s.quantity} {s.unit}
+                    </p>
                     {s.isLowStock ? (
-                      <span className="rounded-full border border-amber-500/25 bg-amber-500/15 px-2.5 py-0.5 text-[11px] font-medium text-amber-300">
+                      <span className="inline-block rounded-full border border-amber-500/25 bg-amber-500/15 px-2 py-0.5 text-[11px] font-medium text-amber-300">
                         Running Low
                       </span>
                     ) : (
-                      <span className="rounded-full border border-emerald-500/25 bg-emerald-500/15 px-2.5 py-0.5 text-[11px] font-medium text-emerald-300">
+                      <span className="inline-block rounded-full border border-emerald-500/25 bg-emerald-500/15 px-2 py-0.5 text-[11px] font-medium text-emerald-300">
                         Available
                       </span>
                     )}
-                  </td>
-                </tr>
+                  </div>
+                </div>
               ))}
-            </tbody>
-          </table>
+            </div>
+            <table className="hidden lg:table w-full text-left text-xs">
+              <thead className="border-b border-border text-muted-foreground">
+                <tr>
+                  <th className="py-2">Item</th>
+                  <th className="py-2">Warehouse</th>
+                  <th className="py-2 text-right">Available</th>
+                  <th className="py-2 text-right">Min. Level</th>
+                  <th className="py-2 text-right">Status</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-border">
+                {stockItems.map((s) => (
+                  <tr key={s.id}>
+                    <td className="py-2.5 font-medium text-foreground">{s.product_name}</td>
+                    <td className="py-2.5 text-muted-foreground">{s.warehouse}</td>
+                    <td className="py-2.5 text-right font-semibold tabular-nums text-foreground">
+                      {s.quantity} {s.unit}
+                    </td>
+                    <td className="py-2.5 text-right tabular-nums text-muted-foreground">
+                      {s.reorderLevel ? `${s.reorderLevel} ${s.unit}` : "—"}
+                    </td>
+                    <td className="py-2.5 text-right">
+                      {s.isLowStock ? (
+                        <span className="rounded-full border border-amber-500/25 bg-amber-500/15 px-2.5 py-0.5 text-[11px] font-medium text-amber-300">
+                          Running Low
+                        </span>
+                      ) : (
+                        <span className="rounded-full border border-emerald-500/25 bg-emerald-500/15 px-2.5 py-0.5 text-[11px] font-medium text-emerald-300">
+                          Available
+                        </span>
+                      )}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </>
         )}
       </ReportCard>
       )}
@@ -658,24 +767,24 @@ export function BusinessModule({
       {reportTab === "costs" && (
       <div className="space-y-5">
       {hasCostData && (
-        <div className="admin-card rounded-xl p-5 space-y-3">
+        <div className="admin-card rounded-xl p-3.5 sm:p-5 space-y-3">
           <h3 className="text-sm font-semibold text-foreground">Income vs. Costs Summary</h3>
-          <div className="grid gap-3 sm:grid-cols-4 text-sm">
-            <div className="rounded-lg border border-border bg-background/50 p-3.5">
+          <div className="grid grid-cols-2 gap-2.5 sm:gap-3 sm:grid-cols-4 text-sm">
+            <div className="rounded-lg border border-border bg-background/50 p-2.5 sm:p-3.5">
               <p className="text-xs text-muted-foreground">Sales</p>
-              <p className="mt-1.5 text-xl font-semibold tabular-nums">{formatINR(totalSalesPaise)}</p>
+              <p className="mt-1 sm:mt-1.5 break-words text-base sm:text-xl font-semibold tabular-nums">{formatINR(totalSalesPaise)}</p>
             </div>
-            <div className="rounded-lg border border-border bg-background/50 p-3.5">
+            <div className="rounded-lg border border-border bg-background/50 p-2.5 sm:p-3.5">
               <p className="text-xs text-muted-foreground">Purchases</p>
-              <p className="mt-1.5 text-xl font-semibold tabular-nums">{formatINR(totalPurchasesPaise)}</p>
+              <p className="mt-1 sm:mt-1.5 break-words text-base sm:text-xl font-semibold tabular-nums">{formatINR(totalPurchasesPaise)}</p>
             </div>
-            <div className="rounded-lg border border-border bg-background/50 p-3.5">
+            <div className="rounded-lg border border-border bg-background/50 p-2.5 sm:p-3.5">
               <p className="text-xs text-muted-foreground">Expenses</p>
-              <p className="mt-1.5 text-xl font-semibold tabular-nums">{formatINR(totalExpensesPaise)}</p>
+              <p className="mt-1 sm:mt-1.5 break-words text-base sm:text-xl font-semibold tabular-nums">{formatINR(totalExpensesPaise)}</p>
             </div>
-            <div className="rounded-lg border border-primary/25 bg-primary/10 p-3.5">
+            <div className="rounded-lg border border-primary/25 bg-primary/10 p-2.5 sm:p-3.5">
               <p className="text-xs text-muted-foreground">Net Recorded</p>
-              <p className="mt-1.5 text-xl font-semibold tabular-nums text-primary">{formatINR(recordedNetPaise)}</p>
+              <p className="mt-1 sm:mt-1.5 break-words text-base sm:text-xl font-semibold tabular-nums text-primary">{formatINR(recordedNetPaise)}</p>
             </div>
           </div>
         </div>
@@ -709,7 +818,26 @@ export function BusinessModule({
             )
           }
         >
-          <table className="responsive-table w-full text-left text-xs">
+          <div className="divide-y divide-border/70 lg:hidden">
+            {purchases.slice(0, 10).map((p) => (
+              <div key={p.id} className="space-y-1.5 py-2.5 first:pt-0 last:pb-0">
+                <div className="flex items-start justify-between gap-2">
+                  <div className="min-w-0">
+                    <p className="font-mono text-xs font-semibold text-primary">{p.purchase_number}</p>
+                    <p className="truncate text-sm font-semibold text-foreground">{p.supplier_name}</p>
+                  </div>
+                  <StatusBadge status={p.payment_status} />
+                </div>
+                <div className="flex items-center justify-between gap-2 text-xs tabular-nums">
+                  <span className="text-muted-foreground">{formatDateIN(p.purchase_date)}</span>
+                  <span className="font-semibold text-foreground whitespace-nowrap">
+                    {formatINR(p.total_paise)}
+                  </span>
+                </div>
+              </div>
+            ))}
+          </div>
+          <table className="hidden lg:table w-full text-left text-xs">
             <thead className="border-b border-border text-muted-foreground">
               <tr>
                 <th className="py-2">Purchase</th>
@@ -722,13 +850,13 @@ export function BusinessModule({
             <tbody className="divide-y divide-border">
               {purchases.slice(0, 10).map((p) => (
                 <tr key={p.id}>
-                  <td data-label="Purchase" className="py-2 font-mono text-primary">{p.purchase_number}</td>
-                  <td data-label="Supplier" className="py-2 font-medium text-foreground">{p.supplier_name}</td>
-                  <td data-label="Date" className="py-2 text-muted-foreground">{formatDateIN(p.purchase_date)}</td>
-                  <td data-label="Total" className="py-2 text-right font-semibold tabular-nums">
+                  <td className="py-2 font-mono text-primary">{p.purchase_number}</td>
+                  <td className="py-2 font-medium text-foreground">{p.supplier_name}</td>
+                  <td className="py-2 text-muted-foreground">{formatDateIN(p.purchase_date)}</td>
+                  <td className="py-2 text-right font-semibold tabular-nums">
                     {formatINR(p.total_paise)}
                   </td>
-                  <td data-label="Status" className="py-2 text-right">
+                  <td className="py-2 text-right">
                     <StatusBadge status={p.payment_status} />
                   </td>
                 </tr>
@@ -761,7 +889,25 @@ export function BusinessModule({
             )
           }
         >
-          <table className="responsive-table w-full text-left text-xs">
+          <div className="divide-y divide-border/70 lg:hidden">
+            {batches.slice(0, 10).map((b) => (
+              <div key={b.id} className="space-y-1 py-2.5 first:pt-0 last:pb-0">
+                <div className="flex items-center justify-between gap-2">
+                  <p className="font-mono text-xs font-semibold text-primary">{b.batch_number}</p>
+                  <p className="text-xs font-semibold text-foreground tabular-nums">
+                    {b.oil_product_name} ({b.oil_quantity} {b.oil_unit})
+                  </p>
+                </div>
+                <p className="text-xs text-muted-foreground">
+                  Used: {b.raw_material_name} ({b.raw_quantity} {b.raw_unit})
+                  {b.cake_product_name && b.cake_quantity > 0
+                    ? ` · Cake: ${b.cake_product_name} (${b.cake_quantity} ${b.cake_unit})`
+                    : ""}
+                </p>
+              </div>
+            ))}
+          </div>
+          <table className="hidden lg:table w-full text-left text-xs">
             <thead className="border-b border-border text-muted-foreground">
               <tr>
                 <th className="py-2">Batch</th>
@@ -773,14 +919,14 @@ export function BusinessModule({
             <tbody className="divide-y divide-border">
               {batches.slice(0, 10).map((b) => (
                 <tr key={b.id}>
-                  <td data-label="Batch" className="py-2 font-mono text-primary">{b.batch_number}</td>
-                  <td data-label="Raw Material Used" className="py-2">
+                  <td className="py-2 font-mono text-primary">{b.batch_number}</td>
+                  <td className="py-2">
                     {b.raw_material_name} ({b.raw_quantity} {b.raw_unit})
                   </td>
-                  <td data-label="Oil Produced" className="py-2 font-medium text-foreground">
+                  <td className="py-2 font-medium text-foreground">
                     {b.oil_product_name} ({b.oil_quantity} {b.oil_unit})
                   </td>
-                  <td data-label="Cake Produced" className="py-2 text-muted-foreground">
+                  <td className="py-2 text-muted-foreground">
                     {b.cake_product_name && b.cake_quantity > 0
                       ? `${b.cake_product_name} (${b.cake_quantity} ${b.cake_unit})`
                       : "—"}
@@ -812,39 +958,64 @@ export function BusinessModule({
             )
           }
         >
-          <table className="responsive-table w-full text-left text-xs">
-            <thead className="border-b border-border text-muted-foreground">
-              <tr>
-                <th className="py-2">Category</th>
-                <th className="py-2 text-right">Entries</th>
-                <th className="py-2 text-right">Total Spent</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-border">
-              {Object.entries(
-                expenses.reduce<Record<string, { count: number; totalPaise: number }>>(
-                  (acc, ex) => {
-                    const cur = acc[ex.category] ?? { count: 0, totalPaise: 0 };
-                    cur.count += 1;
-                    cur.totalPaise += ex.amount_paise;
-                    acc[ex.category] = cur;
-                    return acc;
-                  },
-                  {},
-                ),
-              ).map(([cat, stats]) => (
-                <tr key={cat}>
-                  <td data-label="Category" className="py-2 font-medium text-foreground">{cat}</td>
-                  <td data-label="Entries" className="py-2 text-right tabular-nums text-muted-foreground">
-                    {stats.count}
-                  </td>
-                  <td data-label="Total Spent" className="py-2 text-right font-semibold tabular-nums text-foreground">
-                    {formatINR(stats.totalPaise)}
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
+          {(() => {
+            const groupedExpenses = Object.entries(
+              expenses.reduce<Record<string, { count: number; totalPaise: number }>>(
+                (acc, ex) => {
+                  const cur = acc[ex.category] ?? { count: 0, totalPaise: 0 };
+                  cur.count += 1;
+                  cur.totalPaise += ex.amount_paise;
+                  acc[ex.category] = cur;
+                  return acc;
+                },
+                {},
+              ),
+            );
+            return (
+              <>
+                <div className="divide-y divide-border/70 lg:hidden">
+                  {groupedExpenses.map(([cat, stats]) => (
+                    <div
+                      key={cat}
+                      className="flex items-center justify-between gap-3 py-2.5 first:pt-0 last:pb-0"
+                    >
+                      <div className="min-w-0">
+                        <p className="truncate text-sm font-semibold text-foreground">{cat}</p>
+                        <p className="text-xs text-muted-foreground tabular-nums">
+                          {stats.count} {stats.count === 1 ? "entry" : "entries"}
+                        </p>
+                      </div>
+                      <p className="shrink-0 whitespace-nowrap text-sm font-semibold tabular-nums text-foreground">
+                        {formatINR(stats.totalPaise)}
+                      </p>
+                    </div>
+                  ))}
+                </div>
+                <table className="hidden lg:table w-full text-left text-xs">
+                  <thead className="border-b border-border text-muted-foreground">
+                    <tr>
+                      <th className="py-2">Category</th>
+                      <th className="py-2 text-right">Entries</th>
+                      <th className="py-2 text-right">Total Spent</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-border">
+                    {groupedExpenses.map(([cat, stats]) => (
+                      <tr key={cat}>
+                        <td className="py-2 font-medium text-foreground">{cat}</td>
+                        <td className="py-2 text-right tabular-nums text-muted-foreground">
+                          {stats.count}
+                        </td>
+                        <td className="py-2 text-right font-semibold tabular-nums text-foreground">
+                          {formatINR(stats.totalPaise)}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </>
+            );
+          })()}
         </ReportCard>
       )}
       </div>
@@ -863,10 +1034,14 @@ function ReportCard({
   children: React.ReactNode;
 }) {
   return (
-    <div className="rounded-xl border border-border bg-card p-5 shadow-sm space-y-3">
+    <div className="rounded-xl border border-border bg-card p-3.5 sm:p-4 lg:p-5 shadow-sm space-y-2.5 sm:space-y-3">
       <div className="flex items-center justify-between gap-2">
-        <h3 className="text-sm font-semibold">{title}</h3>
-        <button type="button" onClick={onExport} className={adminBtnSecondary}>
+        <h3 className="min-w-0 text-sm font-semibold">{title}</h3>
+        <button
+          type="button"
+          onClick={onExport}
+          className={`${adminBtnCompact} shrink-0 whitespace-nowrap`}
+        >
           <Download className="h-3.5 w-3.5" /> CSV
         </button>
       </div>

@@ -1,9 +1,10 @@
 import { useEffect, useState, type FormEvent } from "react";
 import {
+  ArrowLeft,
   Bell,
+  Calendar,
   CheckCircle2,
-  ChevronDown,
-  ChevronUp,
+  ChevronRight,
   FileDown,
   FileText,
   History,
@@ -16,6 +17,7 @@ import {
   Send,
   Trash2,
   Truck,
+  X,
 } from "lucide-react";
 import {
   addAdminOrderMessageFn,
@@ -35,7 +37,6 @@ import {
 } from "@backend/routes/factory-money.routes";
 import { hasPermission } from "@backend/middlewares/rbac";
 import {
-  ORDER_STATUSES,
   QUANTITY_UNITS,
   calculateQuotationTotals,
   formatDateIN,
@@ -47,14 +48,19 @@ import {
 import {
   AdminAlert,
   AdminEmpty,
+  AdminExpandable,
   AdminLoading,
+  AdminSegmentedTabs,
   StatusBadge,
+  adminBtnCompact,
   adminBtnDanger,
   adminBtnPrimary,
   adminBtnSecondary,
   adminInput,
   downloadBase64File,
   formatStatusLabel,
+  getValidNextOrderStatuses,
+  humanizeActionLabel,
 } from "./admin-ui";
 
 type OrderRow = Extract<Awaited<ReturnType<typeof fetchAdminOrders>>, { ok: true }>["data"][number];
@@ -81,7 +87,8 @@ type PricingDraft = {
   nextStatus: OrderStatus;
 };
 
-type OrderFilterGroup = "all" | "review" | "progress" | "completed" | "cancelled";
+type OrderFilterGroup = "review" | "progress" | "all" | "history";
+type HistorySubFilter = "all" | "delivered" | "cancelled";
 
 const REVIEW_STATUSES: ReadonlySet<OrderStatus> = new Set([
   "Request Received",
@@ -101,33 +108,102 @@ function nextStepHintForOrder(o: OrderRow): string | null {
   if (o.status === "Cancelled" || o.status === "Delivered") return null;
   const latestRev = o.revisions?.[0];
   if (latestRev?.status === "Changes Requested") {
-    return `Customer requested changes on Quotation v${latestRev.versionNumber}${latestRev.customerResponseNote ? `: "${latestRev.customerResponseNote}"` : ""}. Click "Send Revised Quotation" to issue v${latestRev.versionNumber + 1}.`;
+    return `Buyer requested changes on Quote v${latestRev.versionNumber}${latestRev.customerResponseNote ? `: "${latestRev.customerResponseNote}"` : ""}.`;
   }
   if (!o.pricing_confirmed || o.current_quotation_version === 0) {
-    return "Next step: Click “Send Quotation” below to finalise rates, packaging, GST & transport and send to the buyer.";
+    return "Enter rates and charges to send a price quote to the buyer.";
   }
   if (o.status === "Awaiting Customer Confirmation") {
-    return `Quotation v${o.current_quotation_version} sent — waiting for buyer to accept online at /track, or click “Send Revised Quotation” if rates change.`;
+    return `Quote v${o.current_quotation_version} sent — waiting for buyer to confirm.`;
   }
   if (o.status === "Confirmed" || o.status === "Processing") {
-    return "Next step: Prepare the order and click “Dispatch Order” when ready to dispatch.";
+    return "Order confirmed. Mark ready or dispatch when truck is loaded.";
   }
   if (o.status === "Ready for Dispatch") {
-    return "Next step: Click “Dispatch Order” to enter transporter / LR details.";
+    return "Order is ready. Dispatch and add truck / LR details.";
+  }
+  if (o.status === "Dispatched") {
+    return "Order is on the way. Mark delivered once received by the buyer.";
   }
   return null;
+}
+
+const PROGRESS_STEPS: { key: string; label: string }[] = [
+  { key: "received", label: "Received" },
+  { key: "quoted", label: "Quoted" },
+  { key: "confirmed", label: "Confirmed" },
+  { key: "dispatched", label: "On Way" },
+  { key: "delivered", label: "Delivered" },
+];
+
+function orderStepIndex(status: OrderStatus): number {
+  if (status === "Request Received" || status === "Under Review" || status === "Price Confirmation Pending" || status === "Pending") {
+    return 0;
+  }
+  if (status === "Awaiting Customer Confirmation") return 1;
+  if (status === "Confirmed" || status === "Processing" || status === "Ready for Dispatch") return 2;
+  if (status === "Dispatched") return 3;
+  if (status === "Delivered") return 4;
+  return -1;
+}
+
+function OrderProgressStepper({ status }: { status: OrderStatus }) {
+  if (status === "Cancelled") {
+    return (
+      <div className="rounded-xl border border-rose-500/30 bg-rose-500/10 px-3.5 py-2.5 text-xs font-medium text-rose-200">
+        Order Cancelled
+      </div>
+    );
+  }
+  const currentIdx = orderStepIndex(status);
+  return (
+    <div aria-label="Order progress" className="grid grid-cols-5 gap-0.5 min-[360px]:gap-1 pt-1">
+      {PROGRESS_STEPS.map((step, idx) => {
+        const completed = idx < currentIdx;
+        const active = idx === currentIdx;
+        return (
+          <div key={step.key} className="min-w-0">
+            <div
+              className={`h-1.5 rounded-full transition ${
+                completed
+                  ? "bg-emerald-400"
+                  : active
+                    ? "bg-primary"
+                    : "bg-white/[0.1]"
+              }`}
+            />
+            <p
+              className={`mt-1.5 truncate text-center text-[10px] min-[360px]:text-[11px] tracking-tight min-[360px]:tracking-normal leading-tight ${
+                active
+                  ? "font-semibold text-primary"
+                  : completed
+                    ? "font-medium text-emerald-300"
+                    : "text-muted-foreground"
+              }`}
+            >
+              {step.label}
+            </p>
+          </div>
+        );
+      })}
+    </div>
+  );
 }
 
 export function OrdersModule({
   principal,
   highlightOrderId,
   initialOpenForm,
+  initialFilter = "all",
+  historyOnly = false,
   onOpenDispatch,
   onRecordPayment,
 }: {
   principal: StaffPrincipal;
   highlightOrderId?: string | undefined;
   initialOpenForm?: boolean | undefined;
+  initialFilter?: OrderFilterGroup | undefined;
+  historyOnly?: boolean | undefined;
   onOpenDispatch: (orderId?: string) => void;
   onRecordPayment?: (orderId: string) => void;
 }) {
@@ -135,19 +211,20 @@ export function OrdersModule({
   const [customers, setCustomers] = useState<{ id: string; business_name: string }[]>([]);
   const [products, setProducts] = useState<{ id: string; name: string }[]>([]);
   const [loading, setLoading] = useState(true);
-  const [filterGroup, setFilterGroup] = useState<OrderFilterGroup>("all");
+  const [filterGroup, setFilterGroup] = useState<OrderFilterGroup>(initialFilter);
+  const [historySubFilter, setHistorySubFilter] = useState<HistorySubFilter>("all");
   const [searchQuery, setSearchQuery] = useState("");
   const [dateFilter, setDateFilter] = useState("");
+  const [showDateFilter, setShowDateFilter] = useState(false);
   const [page, setPage] = useState(1);
   const ORDERS_PAGE_SIZE = 25;
   const [creating, setCreating] = useState(Boolean(initialOpenForm));
+  const [selectedOrderId, setSelectedOrderId] = useState<string | null>(highlightOrderId ?? null);
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState<{ type: "success" | "error"; text: string } | null>(null);
 
   const [pricingOrderId, setPricingOrderId] = useState<string | null>(null);
   const [pricingDraft, setPricingDraft] = useState<PricingDraft | null>(null);
-  const [expandedHistoryOrderId, setExpandedHistoryOrderId] = useState<string | null>(null);
-  const [expandedCommsOrderId, setExpandedCommsOrderId] = useState<string | null>(null);
   const [messageDrafts, setMessageDrafts] = useState<Record<string, string>>({});
 
   const [lines, setLines] = useState<QuotationLineInput[]>([
@@ -175,7 +252,9 @@ export function OrdersModule({
     if (cRes.ok) setCustomers(cRes.data.map((c) => ({ id: c.id, business_name: c.business_name })));
     if (pRes.ok) {
       setProducts(
-        pRes.data.products.filter((p) => p.is_active && !p.archived_at).map((p) => ({ id: p.id, name: p.name })),
+        pRes.data.products
+          .filter((p) => p.is_active && !p.archived_at)
+          .map((p) => ({ id: p.id, name: p.name })),
       );
     }
     setLoading(false);
@@ -186,26 +265,46 @@ export function OrdersModule({
   }, []);
 
   useEffect(() => {
-    if (initialOpenForm) setCreating(true);
+    setFilterGroup(initialFilter);
+  }, [initialFilter]);
+
+  useEffect(() => {
+    if (initialOpenForm) {
+      setCreating(true);
+      setSelectedOrderId(null);
+    }
   }, [initialOpenForm]);
 
-  const allOrdersForHistory = allRows;
-  const reviewCount = allRows.filter((o) => (o.intake_decision !== "Ignored" && REVIEW_STATUSES.has(o.status))).length;
+  useEffect(() => {
+    if (highlightOrderId) {
+      setSelectedOrderId(highlightOrderId);
+      setCreating(false);
+    }
+  }, [highlightOrderId]);
+
+  const reviewCount = allRows.filter(
+    (o) => o.intake_decision !== "Ignored" && REVIEW_STATUSES.has(o.status),
+  ).length;
   const progressCount = allRows.filter((o) => PROGRESS_STATUSES.has(o.status)).length;
-  const completedCount = allRows.filter((o) => o.status === "Delivered").length;
-  const cancelledCount = allRows.filter((o) => o.status === "Cancelled").length;
+  const historyRows = allRows.filter(
+    (o) => o.status === "Delivered" || o.status === "Cancelled",
+  );
+  const deliveredCount = historyRows.filter((o) => o.status === "Delivered").length;
+  const cancelledCount = historyRows.filter((o) => o.status === "Cancelled").length;
 
   const rows = allRows.filter((o) => {
     const matchesGroup =
       filterGroup === "all"
         ? true
         : filterGroup === "review"
-          ? (o.intake_decision !== "Ignored" && REVIEW_STATUSES.has(o.status))
+          ? o.intake_decision !== "Ignored" && REVIEW_STATUSES.has(o.status)
           : filterGroup === "progress"
             ? PROGRESS_STATUSES.has(o.status)
-            : filterGroup === "completed"
+            : historySubFilter === "delivered"
               ? o.status === "Delivered"
-              : o.status === "Cancelled";
+              : historySubFilter === "cancelled"
+                ? o.status === "Cancelled"
+                : o.status === "Delivered" || o.status === "Cancelled";
     if (!matchesGroup) return false;
     if (dateFilter && !String(o.created_at ?? "").startsWith(dateFilter)) return false;
     const needle = searchQuery.trim().toLowerCase();
@@ -235,7 +334,7 @@ export function OrdersModule({
 
   useEffect(() => {
     setPage(1);
-  }, [filterGroup, searchQuery, dateFilter]);
+  }, [filterGroup, historySubFilter, searchQuery, dateFilter]);
 
   function validatePricingDraft(draft: PricingDraft): string | null {
     for (const it of draft.items) {
@@ -245,7 +344,7 @@ export function OrdersModule({
         return `Quantity for ${it.productName} must be greater than zero.`;
       }
       if (it.unitPriceRupees.trim() !== "" && (!Number.isFinite(rate) || rate < 0)) {
-        return `Unit rate for ${it.productName} cannot be negative.`;
+        return `Rate for ${it.productName} cannot be negative.`;
       }
       if (it.gstPercent.trim() !== "" && (!Number.isFinite(gst) || gst < 0 || gst > 100)) {
         return `GST % for ${it.productName} must be between 0% and 100%.`;
@@ -255,7 +354,7 @@ export function OrdersModule({
       ["Packaging charges", draft.packagingRupees],
       ["Other charges", draft.otherChargesRupees],
       ["Discount", draft.discountRupees],
-      ["Transportation / freight", draft.freightRupees],
+      ["Transport", draft.freightRupees],
     ];
     for (const [label, raw] of chargeFields) {
       if (raw.trim() !== "") {
@@ -268,14 +367,8 @@ export function OrdersModule({
     return null;
   }
 
-  useEffect(() => {
-    if (!highlightOrderId || loading) return;
-    const el = document.getElementById(`order-card-${highlightOrderId}`);
-    if (el) el.scrollIntoView({ behavior: "smooth", block: "center" });
-  }, [highlightOrderId, loading]);
-
-  function openPricingEditor(o: OrderRow) {
-    if (pricingOrderId === o.id) {
+  function openPricingEditor(o: OrderRow, forceOpen = false) {
+    if (!forceOpen && pricingOrderId === o.id) {
       setPricingOrderId(null);
       setPricingDraft(null);
       return;
@@ -346,18 +439,11 @@ export function OrdersModule({
     });
     setBusy(false);
     if (res.ok) {
-      const externalSentChannels = res.data.notifications
-        .filter((n) => n.channel !== "in_app" && n.status === "sent")
-        .map((n) => n.channel.toUpperCase());
-      const notifNote =
-        externalSentChannels.length > 0
-          ? `Website Notification Bell updated and external alert sent via ${externalSentChannels.join(", ")}.`
-          : "Website Notification Bell updated. External WhatsApp/SMS/Email providers are not configured yet (logged in Notifications tab) — customer can review immediately in My Orders or /track.";
       setPricingOrderId(null);
       setPricingDraft(null);
       setNotice({
         type: "success",
-        text: `Quotation v${res.data.revision.versionNumber} saved for ${order.order_number} (Total: ${formatINR(res.data.revision.totalPaise)}). ${notifNote}`,
+        text: `Quote v${res.data.revision.versionNumber} sent for ${order.order_number} (${formatINR(res.data.revision.totalPaise)}).`,
       });
       void loadAll();
     } else {
@@ -399,11 +485,49 @@ export function OrdersModule({
       setPricingDraft(null);
       setNotice({
         type: "success",
-        text: `Draft pricing saved for ${order.order_number} (Total: ${formatINR(res.data.totalPaise)}).`,
+        text: `Saved rates for ${order.order_number} (${formatINR(res.data.totalPaise)}).`,
       });
       void loadAll();
     } else {
       setNotice({ type: "error", text: res.message });
+    }
+  }
+
+  async function handleStatusUpdate(order: OrderRow, nextStatus: OrderStatus, customerConfirmed?: boolean) {
+    setBusy(true);
+    const res = await updateAdminOrderFn({
+      data: {
+        id: order.id,
+        status: nextStatus,
+        ...(customerConfirmed !== undefined ? { customerConfirmed } : {}),
+      },
+    });
+    setBusy(false);
+    if (res.ok) {
+      setNotice({
+        type: "success",
+        text: `${order.order_number} updated to ${formatStatusLabel(nextStatus)}.`,
+      });
+      void loadAll();
+    } else {
+      setNotice({ type: "error", text: res.message });
+    }
+  }
+
+  async function handleReviewOrder(order: OrderRow, decision: "Accepted" | "Ignored") {
+    setBusy(true);
+    try {
+      const result = await reviewAdminOrderFn({
+        data: { id: order.id, decision },
+      });
+      setNotice(
+        result.ok
+          ? { type: "success", text: `${decision === "Accepted" ? "Accepted" : "Ignored"} ${order.order_number}.` }
+          : { type: "error", text: result.message },
+      );
+      await loadAll();
+    } finally {
+      setBusy(false);
     }
   }
 
@@ -439,14 +563,13 @@ export function OrdersModule({
     setBusy(false);
     if (res.ok) {
       setCreating(false);
-      setNotice({ type: "success", text: `Order ${res.data.orderNumber} recorded.` });
+      setNotice({ type: "success", text: `Order ${res.data.orderNumber} created.` });
       void loadAll();
     } else {
       setNotice({ type: "error", text: res.message });
     }
   }
 
-  // Live preview of pricing calculation inside editor
   let pricingPreview: {
     baseSubtotalPaise: number;
     gstPaise: number;
@@ -496,8 +619,954 @@ export function OrdersModule({
   }
   const pricingPreviewTotal = pricingPreview?.finalPayablePaise ?? null;
 
+  const selectedOrder = selectedOrderId
+    ? allRows.find((o) => o.id === selectedOrderId) ?? null
+    : null;
+
+  // FOCUSED ORDER DETAIL SCREEN
+  if (!loading && selectedOrder) {
+    const o = selectedOrder;
+    const isPricingOpen = pricingOrderId === o.id && pricingDraft !== null;
+    const nextStepHint = nextStepHintForOrder(o);
+    const previousOrders = allRows.filter(
+      (other) => other.customer_id === o.customer_id && other.id !== o.id,
+    );
+    const balancePaise = Math.max(0, o.total_paise - o.paid_paise);
+    const cleanPhone = (o.customer_phone || "").replace(/[^\d]/g, "");
+    const waNumber = cleanPhone.length === 10 ? `91${cleanPhone}` : cleanPhone;
+    const hasCustomerApproval = Boolean(
+      o.customer_confirmed_at || o.revisions?.some((r) => r.status === "Accepted"),
+    );
+    const validNextStatuses = getValidNextOrderStatuses(o.status, hasCustomerApproval);
+    const hasOptionalQuoteCharges = Boolean(
+      pricingDraft &&
+        (Number(pricingDraft.freightRupees) > 0 ||
+          Number(pricingDraft.packagingRupees) > 0 ||
+          Number(pricingDraft.otherChargesRupees) > 0 ||
+          Number(pricingDraft.discountRupees) > 0 ||
+          pricingDraft.paymentTerms ||
+          pricingDraft.validityDate ||
+          pricingDraft.expectedDeliveryDate ||
+          pricingDraft.notes),
+    );
+
+    const timelineEvents = [
+      { at: o.created_at, label: "Order received" },
+      ...(o.reviewed_at
+        ? [{ at: o.reviewed_at, label: `${o.intake_decision} by ${o.reviewed_by}` }]
+        : []),
+      ...o.revisions.map((rev) => ({
+        at: rev.createdAt,
+        label: `Quote v${rev.versionNumber} · ${formatStatusLabel(rev.status)} (${formatINR(rev.totalPaise)})`,
+      })),
+      ...o.history.map((entry) => ({
+        at: entry.created_at,
+        label:
+          humanizeActionLabel(entry.action) +
+          (entry.status ? ` · ${formatStatusLabel(entry.status)}` : ""),
+      })),
+    ].sort((a, b) => Date.parse(a.at) - Date.parse(b.at));
+
+    return (
+      <div className="space-y-4">
+        {notice && (
+          <AdminAlert
+            type={notice.type}
+            message={notice.text}
+            onDismiss={() => setNotice(null)}
+          />
+        )}
+
+        {/* Top Detail Header */}
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <button
+            type="button"
+            onClick={() => {
+              setSelectedOrderId(null);
+              setPricingOrderId(null);
+              setPricingDraft(null);
+            }}
+            className={adminBtnCompact}
+          >
+            <ArrowLeft className="h-4 w-4" />{" "}
+            {initialFilter === "history" ? "Order History" : "All Orders"}
+          </button>
+          <div className="flex items-center gap-2">
+            <span className="font-mono text-[13px] font-bold text-primary">{o.order_number}</span>
+            <StatusBadge status={o.status} />
+          </div>
+        </div>
+
+        {/* Card 1: Order Summary, Stepper & Primary Action */}
+        <div className="admin-card rounded-2xl p-4 sm:p-5 space-y-4">
+          <div className="flex items-start justify-between gap-2.5">
+            <div className="min-w-0">
+              <h2 className="text-lg font-semibold leading-snug text-foreground">
+                {o.customer_name}
+              </h2>
+              <p className="mt-0.5 text-[13px] text-muted-foreground">
+                {formatDateIN(o.created_at)}
+                {o.quotation_number ? ` · ${o.quotation_number}` : ""}
+              </p>
+            </div>
+            {o.pricing_confirmed ? (
+              <StatusBadge status={o.payment_status} />
+            ) : (
+              <span className="shrink-0 rounded-full border border-amber-400/30 bg-amber-500/12 px-2.5 py-0.5 text-xs font-semibold text-amber-200">
+                Needs Quote
+              </span>
+            )}
+          </div>
+
+          <OrderProgressStepper status={o.status} />
+
+          {/* Clean Payment Summary (Non-Cramped) */}
+          {o.pricing_confirmed && (
+            <div className="border-t border-border/70 pt-3.5 space-y-3">
+              <div className="flex items-center justify-between gap-3">
+                <div>
+                  <p className="text-xs font-medium text-muted-foreground">Balance Due</p>
+                  <p
+                    className={`mt-0.5 text-xl font-semibold tabular-nums ${
+                      balancePaise === 0 ? "text-emerald-300" : "text-primary"
+                    }`}
+                  >
+                    {balancePaise === 0 ? "Paid in Full" : formatINR(balancePaise)}
+                  </p>
+                </div>
+                {canManage && o.status !== "Cancelled" && balancePaise > 0 && onRecordPayment && (
+                  <button
+                    type="button"
+                    onClick={() => onRecordPayment(o.id)}
+                    className={adminBtnCompact}
+                  >
+                    <IndianRupee className="h-3.5 w-3.5 text-primary" /> Record Payment
+                  </button>
+                )}
+              </div>
+              <div className="grid grid-cols-2 gap-3 border-t border-border/50 pt-2.5 text-[13px] tabular-nums">
+                <div>
+                  <span className="text-muted-foreground">Order Total</span>
+                  <p className="font-semibold text-foreground">{formatINR(o.total_paise)}</p>
+                </div>
+                <div className="text-right">
+                  <span className="text-muted-foreground">Paid</span>
+                  <p className="font-semibold text-emerald-300">{formatINR(o.paid_paise)}</p>
+                </div>
+              </div>
+            </div>
+          )}
+
+          {/* Contextual Primary Step */}
+          {canManage && !o.intake_decision && (
+            <div className="rounded-xl border border-primary/25 bg-primary/[0.06] p-3.5 space-y-3">
+              <p className="text-[13px] font-medium text-foreground">
+                Accept this order to quote rates and start processing.
+              </p>
+              <div className="grid grid-cols-2 gap-2.5">
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={() => void handleReviewOrder(o, "Accepted")}
+                  className={adminBtnPrimary}
+                >
+                  Accept Order
+                </button>
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={() => void handleReviewOrder(o, "Ignored")}
+                  className={adminBtnSecondary}
+                >
+                  Ignore
+                </button>
+              </div>
+            </div>
+          )}
+
+          {nextStepHint && o.intake_decision && o.intake_decision !== "Ignored" && canManage && (
+            <div className="rounded-xl border border-primary/25 bg-primary/[0.06] p-3.5 space-y-3">
+              <p className="text-[13px] text-foreground/95">{nextStepHint}</p>
+              <div className="flex flex-wrap gap-2">
+                {(!o.pricing_confirmed || o.current_quotation_version === 0) && !isPricingOpen && (
+                  <button
+                    type="button"
+                    onClick={() => openPricingEditor(o, true)}
+                    className={`${adminBtnPrimary} flex-1 sm:flex-none`}
+                  >
+                    <IndianRupee className="h-4 w-4" /> Send Price Quote
+                  </button>
+                )}
+                {o.status === "Awaiting Customer Confirmation" && !o.customer_confirmed_at && (
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={() => void handleStatusUpdate(o, "Confirmed", true)}
+                    className={`${adminBtnPrimary} flex-1 sm:flex-none`}
+                  >
+                    <CheckCircle2 className="h-4 w-4" /> Mark Buyer Confirmed
+                  </button>
+                )}
+                {(o.status === "Confirmed" ||
+                  o.status === "Processing" ||
+                  o.status === "Ready for Dispatch") && (
+                  <button
+                    type="button"
+                    onClick={() => onOpenDispatch(o.id)}
+                    className={`${adminBtnPrimary} flex-1 sm:flex-none`}
+                  >
+                    <Truck className="h-4 w-4" /> Dispatch Order
+                  </button>
+                )}
+                {(o.status === "Confirmed" || o.status === "Processing") && (
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={() => void handleStatusUpdate(o, "Ready for Dispatch")}
+                    className={`${adminBtnSecondary} flex-1 sm:flex-none`}
+                  >
+                    Mark Ready
+                  </button>
+                )}
+                {o.status === "Dispatched" && (
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={() => void handleStatusUpdate(o, "Delivered")}
+                    className={`${adminBtnPrimary} flex-1 sm:flex-none`}
+                  >
+                    <CheckCircle2 className="h-4 w-4" /> Mark Delivered
+                  </button>
+                )}
+              </div>
+            </div>
+          )}
+
+          {/* Quick Contact Row */}
+          {(o.customer_phone || waNumber || o.customer_email) && (
+            <div className="flex flex-wrap gap-2 border-t border-border/70 pt-3">
+              {o.customer_phone && (
+                <a href={`tel:${o.customer_phone}`} className={`${adminBtnCompact} flex-1 sm:flex-none`}>
+                  <Phone className="h-3.5 w-3.5" /> Call
+                </a>
+              )}
+              {waNumber && (
+                <a
+                  href={`https://wa.me/${waNumber}?text=${encodeURIComponent(
+                    `Hello ${o.customer_contact || o.customer_name}, regarding your order ${o.order_number} with Prime Fresh Oil Mills.`,
+                  )}`}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className={`${adminBtnCompact} flex-1 sm:flex-none`}
+                >
+                  WhatsApp
+                </a>
+              )}
+              {o.customer_email && (
+                <a
+                  href={`mailto:${o.customer_email}`}
+                  className={`${adminBtnCompact} flex-1 sm:flex-none`}
+                >
+                  <Mail className="h-3.5 w-3.5" /> Email
+                </a>
+              )}
+            </div>
+          )}
+        </div>
+
+        {/* Card 2: Ordered Items & Mobile-First Price Quote Builder */}
+        <div className="admin-card rounded-2xl p-4 sm:p-5 space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h3 className="text-[15px] font-semibold text-foreground">
+              Items ({o.items.length})
+            </h3>
+            {canManage && o.status !== "Delivered" && o.status !== "Cancelled" && (
+              <button
+                type="button"
+                onClick={() => openPricingEditor(o)}
+                className={isPricingOpen ? adminBtnCompact : adminBtnPrimary}
+              >
+                <IndianRupee className="h-3.5 w-3.5" />
+                {isPricingOpen
+                  ? "Close Quote"
+                  : o.current_quotation_version > 0
+                    ? `Revise Quote (v${o.current_quotation_version + 1})`
+                    : "Set Rates & Quote"}
+              </button>
+            )}
+          </div>
+
+          <div className="divide-y divide-border/70 border-t border-border/70">
+            {o.items.map((i) => (
+              <div
+                key={i.id}
+                className="flex items-start justify-between gap-3 py-3 text-[13px]"
+              >
+                <div className="min-w-0">
+                  <p className="font-semibold text-foreground">{i.product_name}</p>
+                  <p className="mt-0.5 text-muted-foreground">
+                    {i.quantity} {i.unit}
+                    {i.packaging ? ` · ${i.packaging}` : ""}
+                  </p>
+                </div>
+                <div className="shrink-0 text-right tabular-nums">
+                  {i.unit_price_paise > 0 ? (
+                    <>
+                      <p className="font-semibold text-foreground">
+                        {formatINR(i.line_total_paise)}
+                      </p>
+                      <p className="text-xs text-muted-foreground">
+                        {formatINR(i.unit_price_paise)}/{i.unit} +{i.gst_rate_bps / 100}%
+                      </p>
+                    </>
+                  ) : (
+                    <span className="text-xs font-semibold text-amber-300">Rate needed</span>
+                  )}
+                </div>
+              </div>
+            ))}
+          </div>
+
+          {isPricingOpen && canManage && (
+            <form
+              onSubmit={(e) => void handleSendQuotation(e, o)}
+              className="border-t border-primary/30 pt-3.5 space-y-3.5"
+            >
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <h4 className="text-[15px] font-semibold text-foreground">
+                  {o.current_quotation_version > 0
+                    ? `Revise Quote (v${o.current_quotation_version + 1})`
+                    : "Send Price Quote"}
+                </h4>
+                {pricingPreviewTotal !== null && (
+                  <span className="text-sm font-semibold text-primary tabular-nums whitespace-nowrap">
+                    Total: {formatINR(pricingPreviewTotal)}
+                  </span>
+                )}
+              </div>
+
+              <div className="divide-y divide-border/70">
+                {pricingDraft.items.map((it, idx) => (
+                  <div
+                    key={it.id}
+                    className="py-3 first:pt-0 last:pb-0 space-y-2.5"
+                  >
+                    <p className="text-sm font-semibold text-foreground">{it.productName}</p>
+                    <div className="grid grid-cols-2 gap-2.5">
+                      <label className="text-xs font-medium text-muted-foreground">
+                        Rate / {it.unit} (₹) *
+                        <input
+                          type="number"
+                          min="0"
+                          step="0.01"
+                          required
+                          placeholder="e.g. 240"
+                          value={it.unitPriceRupees}
+                          onChange={(e) =>
+                            setPricingDraft({
+                              ...pricingDraft,
+                              items: pricingDraft.items.map((line, i) =>
+                                i === idx ? { ...line, unitPriceRupees: e.target.value } : line,
+                              ),
+                            })
+                          }
+                          className={`${adminInput} mt-1 tabular-nums`}
+                        />
+                      </label>
+                      <label className="text-xs font-medium text-muted-foreground">
+                        Qty ({it.unit})
+                        <input
+                          type="number"
+                          min="0.001"
+                          step="any"
+                          value={it.quantity}
+                          onChange={(e) =>
+                            setPricingDraft({
+                              ...pricingDraft,
+                              items: pricingDraft.items.map((line, i) =>
+                                i === idx
+                                  ? { ...line, quantity: Number(e.target.value) || 0 }
+                                  : line,
+                              ),
+                            })
+                          }
+                          className={`${adminInput} mt-1 tabular-nums`}
+                        />
+                      </label>
+                      <label className="text-xs font-medium text-muted-foreground">
+                        Packaging
+                        <input
+                          value={it.packaging}
+                          onChange={(e) =>
+                            setPricingDraft({
+                              ...pricingDraft,
+                              items: pricingDraft.items.map((line, i) =>
+                                i === idx ? { ...line, packaging: e.target.value } : line,
+                              ),
+                            })
+                          }
+                          placeholder="Optional"
+                          className={`${adminInput} mt-1`}
+                        />
+                      </label>
+                      <label className="text-xs font-medium text-muted-foreground">
+                        GST %
+                        <input
+                          type="number"
+                          min="0"
+                          max="100"
+                          step="0.1"
+                          value={it.gstPercent}
+                          onChange={(e) =>
+                            setPricingDraft({
+                              ...pricingDraft,
+                              items: pricingDraft.items.map((line, i) =>
+                                i === idx ? { ...line, gstPercent: e.target.value } : line,
+                              ),
+                            })
+                          }
+                          className={`${adminInput} mt-1 tabular-nums`}
+                        />
+                      </label>
+                    </div>
+                  </div>
+                ))}
+              </div>
+
+              <AdminExpandable
+                title="Transport, Discount & Terms"
+                defaultOpen={hasOptionalQuoteCharges}
+                className="!bg-card/50 !p-3.5"
+              >
+                <div className="space-y-3">
+                  <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4">
+                    <label className="text-xs font-medium text-muted-foreground">
+                      Transport (₹)
+                      <input
+                        type="number"
+                        min="0"
+                        step="0.01"
+                        value={pricingDraft.freightRupees}
+                        onChange={(e) =>
+                          setPricingDraft({ ...pricingDraft, freightRupees: e.target.value })
+                        }
+                        className={`${adminInput} mt-1 tabular-nums`}
+                      />
+                    </label>
+                    <label className="text-xs font-medium text-muted-foreground">
+                      Packaging (₹)
+                      <input
+                        type="number"
+                        min="0"
+                        step="0.01"
+                        value={pricingDraft.packagingRupees}
+                        onChange={(e) =>
+                          setPricingDraft({ ...pricingDraft, packagingRupees: e.target.value })
+                        }
+                        className={`${adminInput} mt-1 tabular-nums`}
+                      />
+                    </label>
+                    <label className="text-xs font-medium text-muted-foreground">
+                      Other (₹)
+                      <input
+                        type="number"
+                        min="0"
+                        step="0.01"
+                        value={pricingDraft.otherChargesRupees}
+                        onChange={(e) =>
+                          setPricingDraft({ ...pricingDraft, otherChargesRupees: e.target.value })
+                        }
+                        className={`${adminInput} mt-1 tabular-nums`}
+                      />
+                    </label>
+                    <label className="text-xs font-medium text-muted-foreground">
+                      Discount (₹)
+                      <input
+                        type="number"
+                        min="0"
+                        step="0.01"
+                        value={pricingDraft.discountRupees}
+                        onChange={(e) =>
+                          setPricingDraft({ ...pricingDraft, discountRupees: e.target.value })
+                        }
+                        className={`${adminInput} mt-1 tabular-nums`}
+                      />
+                    </label>
+                  </div>
+
+                  <div className="grid gap-2.5 sm:grid-cols-3">
+                    <label className="text-xs font-medium text-muted-foreground">
+                      Payment Terms
+                      <input
+                        value={pricingDraft.paymentTerms}
+                        onChange={(e) =>
+                          setPricingDraft({ ...pricingDraft, paymentTerms: e.target.value })
+                        }
+                        placeholder="e.g. 50% advance"
+                        className={`${adminInput} mt-1`}
+                      />
+                    </label>
+                    <label className="text-xs font-medium text-muted-foreground">
+                      Valid Until
+                      <input
+                        type="date"
+                        value={pricingDraft.validityDate}
+                        onChange={(e) =>
+                          setPricingDraft({ ...pricingDraft, validityDate: e.target.value })
+                        }
+                        className={`${adminInput} mt-1`}
+                      />
+                    </label>
+                    <label className="text-xs font-medium text-muted-foreground">
+                      Expected Delivery
+                      <input
+                        type="date"
+                        value={pricingDraft.expectedDeliveryDate}
+                        onChange={(e) =>
+                          setPricingDraft({
+                            ...pricingDraft,
+                            expectedDeliveryDate: e.target.value,
+                          })
+                        }
+                        className={`${adminInput} mt-1`}
+                      />
+                    </label>
+                  </div>
+
+                  <label className="block text-xs font-medium text-muted-foreground">
+                    Note for Buyer
+                    <input
+                      value={pricingDraft.notes}
+                      onChange={(e) => setPricingDraft({ ...pricingDraft, notes: e.target.value })}
+                      placeholder="Optional remark…"
+                      className={`${adminInput} mt-1`}
+                    />
+                  </label>
+                </div>
+              </AdminExpandable>
+
+              {pricingPreview && (
+                <div className="rounded-xl border border-primary/25 bg-primary/[0.06] px-3.5 py-3 text-[13px] space-y-1.5">
+                  <div className="flex flex-wrap justify-between gap-x-3 gap-y-1 text-xs text-muted-foreground">
+                    <span>
+                      Goods:{" "}
+                      <strong className="text-foreground tabular-nums">
+                        {formatINR(pricingPreview.baseSubtotalPaise)}
+                      </strong>
+                    </span>
+                    <span>
+                      GST:{" "}
+                      <strong className="text-foreground tabular-nums">
+                        {formatINR(pricingPreview.gstPaise)}
+                      </strong>
+                    </span>
+                    {pricingPreview.freightPaise > 0 && (
+                      <span>
+                        Transport:{" "}
+                        <strong className="text-foreground tabular-nums">
+                          {formatINR(pricingPreview.freightPaise)}
+                        </strong>
+                      </span>
+                    )}
+                    {pricingPreview.packagingPaise > 0 && (
+                      <span>
+                        Pack:{" "}
+                        <strong className="text-foreground tabular-nums">
+                          {formatINR(pricingPreview.packagingPaise)}
+                        </strong>
+                      </span>
+                    )}
+                    {pricingPreview.discountPaise > 0 && (
+                      <span>
+                        Discount:{" "}
+                        <strong className="text-emerald-400 tabular-nums">
+                          −{formatINR(pricingPreview.discountPaise)}
+                        </strong>
+                      </span>
+                    )}
+                  </div>
+                  <div className="flex items-center justify-between border-t border-border/70 pt-2 font-semibold">
+                    <span>Final Payable</span>
+                    <span className="text-base text-primary tabular-nums">
+                      {formatINR(pricingPreview.finalPayablePaise)}
+                    </span>
+                  </div>
+                </div>
+              )}
+
+              <div className="flex flex-col sm:flex-row gap-2">
+                <button type="submit" disabled={busy} className={`${adminBtnPrimary} flex-1`}>
+                  <Send className="h-4 w-4" />
+                  {o.current_quotation_version > 0
+                    ? `Send Quote v${o.current_quotation_version + 1}`
+                    : "Send Quote to Buyer"}
+                </button>
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={() => void handleSaveDraftPricing(o)}
+                  className={adminBtnSecondary}
+                >
+                  Save Draft
+                </button>
+              </div>
+            </form>
+          )}
+        </div>
+
+        {/* Card 3: Buyer & Delivery Details */}
+        <div className="admin-card rounded-2xl p-4 sm:p-5 space-y-2.5 text-[13px]">
+          <h3 className="text-[15px] font-semibold text-foreground">Delivery &amp; Buyer Info</h3>
+          <div className="space-y-1.5 text-muted-foreground">
+            {o.customer_contact && (
+              <p>
+                Contact: <span className="font-medium text-foreground">{o.customer_contact}</span>
+              </p>
+            )}
+            {o.delivery_address && (
+              <p>
+                Address: <span className="text-foreground">{o.delivery_address}</span>
+              </p>
+            )}
+            {o.customer_gstin && (
+              <p>
+                GSTIN: <span className="font-mono text-foreground">{o.customer_gstin}</span>
+              </p>
+            )}
+            {o.expected_delivery_date && (
+              <p>
+                Expected by:{" "}
+                <span className="text-foreground">{formatDateIN(o.expected_delivery_date)}</span>
+              </p>
+            )}
+            {o.notes && (
+              <p>
+                Notes: <span className="text-foreground">{o.notes}</span>
+              </p>
+            )}
+          </div>
+
+          {o.dispatches.length > 0 && (
+            <div className="border-t border-border/70 pt-2.5 space-y-1">
+              {o.dispatches.map((d) => (
+                <p key={d.id} className="text-foreground/90">
+                  Delivery <strong>{d.dispatch_number}</strong> ·{" "}
+                  {d.transporter_name || "Transporter TBD"}
+                  {d.lr_number ? ` · LR #${d.lr_number}` : ""} ·{" "}
+                  <strong className="text-primary">{formatStatusLabel(d.status)}</strong>
+                </p>
+              ))}
+            </div>
+          )}
+        </div>
+
+        {/* Card 4: Documents & PDFs */}
+        {(o.pricing_confirmed || o.quotation_id) && (
+          <AdminExpandable
+            title={
+              <span className="flex items-center gap-2">
+                <FileDown className="h-4 w-4 text-primary" />
+                Documents &amp; PDFs
+              </span>
+            }
+          >
+            <div className="flex flex-wrap gap-2">
+              {o.pricing_confirmed && o.status !== "Cancelled" && (
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={async () => {
+                    setBusy(true);
+                    const res = await downloadProformaInvoicePdfFn({ data: { orderId: o.id } });
+                    setBusy(false);
+                    if (res.ok) {
+                      downloadBase64File(res.data.base64, res.data.fileName, "application/pdf");
+                    } else {
+                      setNotice({ type: "error", text: res.message });
+                    }
+                  }}
+                  className={adminBtnCompact}
+                >
+                  <FileDown className="h-3.5 w-3.5" /> Proforma PDF
+                </button>
+              )}
+
+              {(o.status === "Confirmed" ||
+                o.status === "Processing" ||
+                o.status === "Ready for Dispatch" ||
+                o.status === "Dispatched" ||
+                o.status === "Delivered") && (
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={async () => {
+                    setBusy(true);
+                    const res = await downloadOrderConfirmationPdfFn({ data: { orderId: o.id } });
+                    setBusy(false);
+                    if (res.ok) {
+                      downloadBase64File(res.data.base64, res.data.fileName, "application/pdf");
+                    } else {
+                      setNotice({ type: "error", text: res.message });
+                    }
+                  }}
+                  className={adminBtnCompact}
+                >
+                  <FileDown className="h-3.5 w-3.5" /> Confirmation PDF
+                </button>
+              )}
+
+              {o.quotation_id && (
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={async () => {
+                    setBusy(true);
+                    const res = await downloadQuotationPdfFn({ data: { id: o.quotation_id! } });
+                    setBusy(false);
+                    if (res.ok) {
+                      downloadBase64File(res.data.base64, res.data.fileName, "application/pdf");
+                    } else {
+                      setNotice({ type: "error", text: res.message });
+                    }
+                  }}
+                  className={adminBtnCompact}
+                >
+                  <FileDown className="h-3.5 w-3.5" /> Quote PDF
+                </button>
+              )}
+            </div>
+          </AdminExpandable>
+        )}
+
+        {/* Card 5: Buyer Messages */}
+        <AdminExpandable
+          title={
+            <span className="flex items-center gap-2">
+              <MessageSquare className="h-4 w-4 text-primary" />
+              Messages
+            </span>
+          }
+          badge={o.messages?.length ?? 0}
+        >
+          <div className="space-y-3 text-[13px]">
+            {(o.messages ?? []).length === 0 ? (
+              <p className="text-muted-foreground">No messages yet.</p>
+            ) : (
+              <div className="space-y-2 max-h-52 overflow-y-auto">
+                {(o.messages ?? []).map((m) => (
+                  <div key={m.id} className="rounded-xl border border-border bg-background/50 p-3">
+                    <div className="flex justify-between text-xs text-muted-foreground">
+                      <strong className="text-foreground">
+                        {m.senderName} ({m.senderRole === "admin" ? "Staff" : "Buyer"})
+                      </strong>
+                      <span>{formatDateIN(m.createdAt)}</span>
+                    </div>
+                    <p className="mt-1 text-foreground/95">{m.body}</p>
+                  </div>
+                ))}
+              </div>
+            )}
+            {canManage && (
+              <div className="flex gap-2">
+                <input
+                  type="text"
+                  value={messageDrafts[o.id] ?? ""}
+                  onChange={(e) =>
+                    setMessageDrafts((prev) => ({ ...prev, [o.id]: e.target.value }))
+                  }
+                  placeholder="Write message to buyer…"
+                  className={`${adminInput} flex-1`}
+                />
+                <button
+                  type="button"
+                  disabled={busy || !(messageDrafts[o.id] ?? "").trim()}
+                  onClick={() => void handleSendAdminMessage(o.id)}
+                  className={adminBtnPrimary}
+                >
+                  <Send className="h-4 w-4" /> Send
+                </button>
+              </div>
+            )}
+          </div>
+        </AdminExpandable>
+
+        {/* Card 6: Order & Quote History */}
+        <AdminExpandable
+          title={
+            <span className="flex items-center gap-2">
+              <History className="h-4 w-4 text-primary" />
+              History &amp; Alerts
+            </span>
+          }
+          badge={timelineEvents.length}
+        >
+          <div className="space-y-4 text-[13px]">
+            {o.revisions && o.revisions.length > 0 && (
+              <div className="space-y-2">
+                <p className="flex items-center gap-1.5 font-semibold text-foreground">
+                  <FileText className="h-3.5 w-3.5 text-primary" /> Quote Versions
+                </p>
+                {o.revisions.map((rev) => (
+                  <div
+                    key={rev.id}
+                    className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-border bg-background/40 px-3 py-2.5"
+                  >
+                    <div>
+                      <span className="font-mono font-semibold text-primary">
+                        v{rev.versionNumber}
+                      </span>
+                      <span className="text-muted-foreground"> · {formatDateIN(rev.createdAt)}</span>
+                      {rev.customerResponseNote && (
+                        <span className="block text-amber-300 mt-0.5">
+                          Buyer note: “{rev.customerResponseNote}”
+                        </span>
+                      )}
+                    </div>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="font-semibold tabular-nums">{formatINR(rev.totalPaise)}</span>
+                      <StatusBadge status={rev.status} />
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+
+            <ol className="space-y-1.5 border-t border-border/70 pt-3">
+              {timelineEvents.map((event, i) => (
+                <li key={i} className="text-muted-foreground">
+                  <span className="font-medium text-foreground">{formatDateIN(event.at)}</span> ·{" "}
+                  {event.label}
+                </li>
+              ))}
+            </ol>
+
+            {(o.notifications ?? []).length > 0 && (
+              <div className="space-y-2 border-t border-border/70 pt-3">
+                <p className="flex items-center gap-1.5 font-semibold text-foreground">
+                  <Bell className="h-3.5 w-3.5 text-primary" />
+                  Alerts Sent ({o.notifications.length})
+                </p>
+                <div className="space-y-1.5 max-h-44 overflow-y-auto">
+                  {o.notifications.slice(0, 10).map((n) => (
+                    <div
+                      key={n.id}
+                      className="flex items-center justify-between gap-2 rounded-xl border border-border bg-background/40 px-3 py-2 text-xs"
+                    >
+                      <span className="truncate text-foreground/90">
+                        {humanizeActionLabel(n.eventType)} · {n.channel.toUpperCase()}
+                      </span>
+                      <span
+                        className={`shrink-0 rounded-full px-2 py-0.5 text-[11px] font-medium ${
+                          n.status === "sent"
+                            ? "bg-emerald-500/15 text-emerald-300"
+                            : n.status === "failed"
+                              ? "bg-rose-500/15 text-rose-300"
+                              : "bg-amber-500/15 text-amber-300"
+                        }`}
+                      >
+                        {n.status === "sent"
+                          ? "Sent"
+                          : n.status === "failed"
+                            ? "Failed"
+                            : "Queued"}
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            {previousOrders.length > 0 && (
+              <div className="space-y-2 border-t border-border/70 pt-3">
+                <p className="font-semibold text-foreground">
+                  Past Orders from {o.customer_name} ({previousOrders.length})
+                </p>
+                {previousOrders.map((prev) => (
+                  <button
+                    key={prev.id}
+                    type="button"
+                    onClick={() => setSelectedOrderId(prev.id)}
+                    className="flex w-full items-center justify-between gap-2 rounded-xl border border-border bg-background/40 px-3 py-2.5 text-left hover:bg-white/[0.03] cursor-pointer"
+                  >
+                    <div>
+                      <span className="font-mono font-semibold text-primary">
+                        {prev.order_number}
+                      </span>
+                      <span className="ml-2 text-muted-foreground">
+                        {formatDateIN(prev.created_at)}
+                      </span>
+                    </div>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="font-medium tabular-nums">
+                        {prev.pricing_confirmed ? formatINR(prev.total_paise) : "Needs Quote"}
+                      </span>
+                      <StatusBadge status={prev.status} />
+                    </div>
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
+        </AdminExpandable>
+
+        {/* Card 7: Status Change & Cancellation */}
+        {canManage && validNextStatuses.length > 0 && (
+          <AdminExpandable title="Change Status or Cancel Order">
+            <div className="space-y-3">
+              <div className="grid gap-2.5 sm:grid-cols-2 items-end">
+                <label className="text-xs font-medium text-muted-foreground">
+                  Order Stage
+                  <select
+                    disabled={busy}
+                    value={o.status}
+                    onChange={(e) => void handleStatusUpdate(o, e.target.value as OrderStatus)}
+                    className={`${adminInput} mt-1`}
+                  >
+                    <option value={o.status}>{formatStatusLabel(o.status)} (Current)</option>
+                    {validNextStatuses
+                      .filter((st) => st !== "Cancelled")
+                      .map((st) => (
+                        <option key={st} value={st}>
+                          {formatStatusLabel(st)}
+                        </option>
+                      ))}
+                  </select>
+                </label>
+
+                <button
+                  type="button"
+                  onClick={() => onOpenDispatch(o.id)}
+                  className={adminBtnSecondary}
+                >
+                  <Truck className="h-4 w-4" /> Dispatch / Delivery
+                </button>
+              </div>
+
+              {validNextStatuses.includes("Cancelled") && (
+                <div className="border-t border-border/70 pt-3">
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={() => {
+                      if (!window.confirm(`Cancel order ${o.order_number}?`)) return;
+                      void handleStatusUpdate(o, "Cancelled");
+                    }}
+                    className={adminBtnDanger}
+                  >
+                    Cancel Order
+                  </button>
+                </div>
+              )}
+            </div>
+          </AdminExpandable>
+        )}
+      </div>
+    );
+  }
+
+  // ORDERS LIST / ORDER HISTORY VIEW
   return (
-    <div className="space-y-5">
+    <div className="space-y-4">
       {notice && (
         <AdminAlert
           type={notice.type}
@@ -506,89 +1575,115 @@ export function OrdersModule({
         />
       )}
 
-      <div className="admin-card space-y-3 rounded-xl p-3.5">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div className="flex flex-wrap items-center gap-1.5">
-            {(
-              [
-                { key: "all" as const, label: "All Orders", count: allRows.length },
-                { key: "review" as const, label: "Needs Price / Review", count: reviewCount, highlight: true },
-                { key: "progress" as const, label: "In Progress", count: progressCount },
-                { key: "completed" as const, label: "Completed", count: completedCount },
-                ...(cancelledCount > 0
-                  ? [{ key: "cancelled" as const, label: "Cancelled", count: cancelledCount }]
-                  : []),
-              ]
-            ).map((tab) => (
-              <button
-                key={tab.key}
-                type="button"
-                onClick={() => setFilterGroup(tab.key)}
-                className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-medium transition cursor-pointer ${
-                  filterGroup === tab.key
-                    ? "bg-primary/15 text-primary ring-1 ring-primary/30"
-                    : "text-muted-foreground hover:bg-white/[0.05] hover:text-foreground"
-                }`}
-              >
-                <span>{tab.label}</span>
-                {tab.count > 0 && (
-                  <span
-                    className={`rounded-full px-1.5 py-0.5 text-[10px] font-semibold tabular-nums ${
-                      "highlight" in tab && tab.highlight
-                        ? "bg-primary/20 text-primary"
-                        : "bg-white/[0.07] text-muted-foreground"
-                    }`}
-                  >
-                    {tab.count}
-                  </span>
-                )}
-              </button>
-            ))}
-          </div>
-          {canManage && (
-            <button type="button" onClick={() => setCreating((v) => !v)} className={adminBtnPrimary}>
-              <Plus className="h-3.5 w-3.5" /> {creating ? "Close Form" : "Add Order"}
-            </button>
-          )}
-        </div>
+      {/* Filter Pills + Search & New Order */}
+      <div className="space-y-2.5">
+        {!historyOnly && (
+          <AdminSegmentedTabs
+            ariaLabel="Order status filter"
+            active={filterGroup}
+            onChange={setFilterGroup}
+            tabs={[
+              { key: "review", label: "Needs Action", count: reviewCount, highlight: true },
+              { key: "progress", label: "Active", count: progressCount },
+              { key: "all", label: "All", count: allRows.length },
+              { key: "history", label: "History", count: historyRows.length },
+            ]}
+          />
+        )}
 
-        <div className="flex flex-wrap items-center gap-2">
-          <div className="relative flex-1 min-w-[200px]">
+        {(historyOnly || filterGroup === "history") && historyRows.length > 0 && (
+          <AdminSegmentedTabs
+            ariaLabel="Past order filter"
+            variant="chips"
+            active={historySubFilter}
+            onChange={setHistorySubFilter}
+            tabs={[
+              { key: "all", label: "All Past", count: historyRows.length },
+              { key: "delivered", label: "Completed", count: deliveredCount },
+              { key: "cancelled", label: "Cancelled", count: cancelledCount },
+            ]}
+          />
+        )}
+
+        <div className="flex items-center gap-2">
+          <div className="relative min-w-0 flex-1">
             <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
             <input
               type="search"
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder="Search order no., customer, phone, or product…"
+              placeholder="Search orders…"
               className={`${adminInput} pl-9`}
             />
           </div>
-          <input
-            type="date"
-            aria-label="Filter orders by date"
-            value={dateFilter}
-            onChange={(e) => setDateFilter(e.target.value)}
-            className={`${adminInput} w-auto`}
-          />
-          {(searchQuery || dateFilter) && (
+          <button
+            type="button"
+            aria-label="Filter by date"
+            onClick={() => setShowDateFilter((v) => !v)}
+            className={`${adminBtnSecondary} shrink-0 px-3 ${
+              dateFilter ? "!border-primary/50 !text-primary" : ""
+            }`}
+          >
+            <Calendar className="h-4 w-4" />
+          </button>
+          {canManage && filterGroup !== "history" && (
             <button
               type="button"
-              onClick={() => {
-                setSearchQuery("");
-                setDateFilter("");
-              }}
-              className={adminBtnSecondary}
+              onClick={() => setCreating((v) => !v)}
+              className={`${adminBtnPrimary} shrink-0`}
             >
-              Clear
+              {creating ? (
+                <>
+                  <X className="h-4 w-4" /> Close
+                </>
+              ) : (
+                <>
+                  <Plus className="h-4 w-4" /> <span className="sm:hidden">New</span>
+                  <span className="hidden sm:inline">Add Order</span>
+                </>
+              )}
             </button>
           )}
         </div>
+
+        {(showDateFilter || dateFilter) && (
+          <div className="flex items-center gap-2 rounded-xl border border-border bg-card p-2.5">
+            <input
+              type="date"
+              aria-label="Filter orders by date"
+              value={dateFilter}
+              onChange={(e) => setDateFilter(e.target.value)}
+              className={`${adminInput} flex-1`}
+            />
+            {dateFilter && (
+              <button
+                type="button"
+                onClick={() => {
+                  setDateFilter("");
+                  setShowDateFilter(false);
+                }}
+                className={adminBtnCompact}
+              >
+                Clear
+              </button>
+            )}
+          </div>
+        )}
       </div>
 
+      {/* Create New Manual Order Form */}
       {creating && canManage && (
-        <form onSubmit={handleManualOrder} className="admin-card rounded-xl p-6 space-y-4">
-          <h3 className="text-lg font-semibold tracking-tight">Record New Order</h3>
-          <div className="grid gap-4 sm:grid-cols-3">
+        <form
+          onSubmit={handleManualOrder}
+          className="admin-card rounded-2xl p-4 sm:p-5 space-y-3.5"
+        >
+          <div className="flex items-center justify-between gap-2">
+            <h3 className="text-base font-semibold">New Order</h3>
+            <button type="button" onClick={() => setCreating(false)} className={adminBtnCompact}>
+              Cancel
+            </button>
+          </div>
+          <div className="grid gap-3 sm:grid-cols-3">
             <label className="text-xs font-medium">
               Customer *
               <select name="customerId" required className={`${adminInput} mt-1`}>
@@ -601,7 +1696,7 @@ export function OrdersModule({
               </select>
             </label>
             <label className="text-xs font-medium">
-              Expected Delivery Date
+              Delivery Date
               <input type="date" name="expectedDeliveryDate" className={`${adminInput} mt-1`} />
             </label>
             <label className="text-xs font-medium">
@@ -610,93 +1705,74 @@ export function OrdersModule({
             </label>
           </div>
 
-          <div className="space-y-2">
+          <div className="space-y-2.5">
             {lines.map((line, idx) => (
               <div
                 key={idx}
-                className="grid gap-2 sm:grid-cols-6 items-end rounded-lg border border-border p-3"
+                className="rounded-xl border border-border bg-background/40 p-3 space-y-2.5"
               >
-                <label className="text-xs sm:col-span-2">
-                  Product
-                  <select
-                    value={line.productName}
-                    onChange={(e) =>
-                      setLines(
-                        lines.map((l, i) => (i === idx ? { ...l, productName: e.target.value } : l)),
-                      )
-                    }
-                    className={`${adminInput} mt-1`}
-                  >
-                    {products.map((p) => (
-                      <option key={p.id}>{p.name}</option>
-                    ))}
-                  </select>
-                </label>
-                <label className="text-xs">
-                  Qty
-                  <input
-                    type="number"
-                    min="0.001"
-                    step="any"
-                    value={line.quantity}
-                    onChange={(e) =>
-                      setLines(
-                        lines.map((l, i) =>
-                          i === idx ? { ...l, quantity: Number(e.target.value) } : l,
-                        ),
-                      )
-                    }
-                    className={`${adminInput} mt-1`}
-                  />
-                </label>
-                <label className="text-xs">
-                  Unit
-                  <select
-                    value={line.unit}
-                    onChange={(e) =>
-                      setLines(
-                        lines.map((l, i) => (i === idx ? { ...l, unit: e.target.value } : l)),
-                      )
-                    }
-                    className={`${adminInput} mt-1`}
-                  >
-                    {QUANTITY_UNITS.map((u) => (
-                      <option key={u}>{u}</option>
-                    ))}
-                  </select>
-                </label>
-                <label className="text-xs">
-                  Rate (₹)
-                  <input
-                    type="number"
-                    min="0"
-                    step="0.01"
-                    value={line.unitPricePaise / 100}
-                    onChange={(e) =>
-                      setLines(
-                        lines.map((l, i) =>
-                          i === idx
-                            ? { ...l, unitPricePaise: Math.round(Number(e.target.value) * 100) }
-                            : l,
-                        ),
-                      )
-                    }
-                    className={`${adminInput} mt-1`}
-                  />
-                </label>
-                <div className="flex gap-1">
-                  <label className="text-xs flex-1">
-                    GST %
+                <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-6 items-end">
+                  <label className="text-xs col-span-2">
+                    Product
+                    <select
+                      value={line.productName}
+                      onChange={(e) =>
+                        setLines(
+                          lines.map((l, i) => (i === idx ? { ...l, productName: e.target.value } : l)),
+                        )
+                      }
+                      className={`${adminInput} mt-1`}
+                    >
+                      {products.map((p) => (
+                        <option key={p.id}>{p.name}</option>
+                      ))}
+                    </select>
+                  </label>
+                  <label className="text-xs">
+                    Qty
+                    <input
+                      type="number"
+                      min="0.001"
+                      step="any"
+                      value={line.quantity}
+                      onChange={(e) =>
+                        setLines(
+                          lines.map((l, i) =>
+                            i === idx ? { ...l, quantity: Number(e.target.value) } : l,
+                          ),
+                        )
+                      }
+                      className={`${adminInput} mt-1`}
+                    />
+                  </label>
+                  <label className="text-xs">
+                    Unit
+                    <select
+                      value={line.unit}
+                      onChange={(e) =>
+                        setLines(
+                          lines.map((l, i) => (i === idx ? { ...l, unit: e.target.value } : l)),
+                        )
+                      }
+                      className={`${adminInput} mt-1`}
+                    >
+                      {QUANTITY_UNITS.map((u) => (
+                        <option key={u}>{u}</option>
+                      ))}
+                    </select>
+                  </label>
+                  <label className="text-xs">
+                    Rate (₹)
                     <input
                       type="number"
                       min="0"
-                      max="100"
-                      value={line.gstRateBps / 100}
+                      step="0.01"
+                      value={line.unitPricePaise / 100}
                       onChange={(e) =>
                         setLines(
                           lines.map((l, i) =>
                             i === idx
-                              ? { ...l, gstRateBps: Math.round(Number(e.target.value) * 100) }
+                              ? { ...l, unitPricePaise: Math.round(Number(e.target.value) * 100) }
                               : l,
                           ),
                         )
@@ -704,15 +1780,37 @@ export function OrdersModule({
                       className={`${adminInput} mt-1`}
                     />
                   </label>
-                  {lines.length > 1 && (
-                    <button
-                      type="button"
-                      onClick={() => setLines(lines.filter((_, i) => i !== idx))}
-                      className={adminBtnDanger}
-                    >
-                      <Trash2 className="h-3.5 w-3.5" />
-                    </button>
-                  )}
+                  <div className="flex items-end gap-1.5">
+                    <label className="text-xs flex-1">
+                      GST %
+                      <input
+                        type="number"
+                        min="0"
+                        max="100"
+                        value={line.gstRateBps / 100}
+                        onChange={(e) =>
+                          setLines(
+                            lines.map((l, i) =>
+                              i === idx
+                                ? { ...l, gstRateBps: Math.round(Number(e.target.value) * 100) }
+                                : l,
+                            ),
+                          )
+                        }
+                        className={`${adminInput} mt-1`}
+                      />
+                    </label>
+                    {lines.length > 1 && (
+                      <button
+                        type="button"
+                        aria-label="Remove product line"
+                        onClick={() => setLines(lines.filter((_, i) => i !== idx))}
+                        className={adminBtnDanger}
+                      >
+                        <Trash2 className="h-4 w-4" />
+                      </button>
+                    )}
+                  </div>
                 </div>
               </div>
             ))}
@@ -732,42 +1830,44 @@ export function OrdersModule({
                   },
                 ])
               }
-              className={adminBtnSecondary}
+              className={adminBtnCompact}
             >
-              <Plus className="h-3.5 w-3.5" /> Add Line
+              <Plus className="h-3.5 w-3.5" /> Add Product
             </button>
           </div>
 
-          <div className="grid gap-4 sm:grid-cols-3">
-            <label className="text-xs font-medium">
-              Discount (₹)
-              <input
-                name="discount"
-                type="number"
-                min="0"
-                step="0.01"
-                defaultValue="0"
-                className={`${adminInput} mt-1`}
-              />
-            </label>
-            <label className="text-xs font-medium">
-              Freight (₹)
-              <input
-                name="freight"
-                type="number"
-                min="0"
-                step="0.01"
-                defaultValue="0"
-                className={`${adminInput} mt-1`}
-              />
-            </label>
-            <label className="text-xs font-medium">
-              Notes
-              <input name="notes" className={`${adminInput} mt-1`} />
-            </label>
-          </div>
+          <AdminExpandable title="Discount, Transport & Notes" className="!bg-card/50 !p-3.5">
+            <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
+              <label className="text-xs font-medium">
+                Discount (₹)
+                <input
+                  name="discount"
+                  type="number"
+                  min="0"
+                  step="0.01"
+                  defaultValue="0"
+                  className={`${adminInput} mt-1`}
+                />
+              </label>
+              <label className="text-xs font-medium">
+                Transport (₹)
+                <input
+                  name="freight"
+                  type="number"
+                  min="0"
+                  step="0.01"
+                  defaultValue="0"
+                  className={`${adminInput} mt-1`}
+                />
+              </label>
+              <label className="text-xs font-medium col-span-2 sm:col-span-1">
+                Notes
+                <input name="notes" className={`${adminInput} mt-1`} />
+              </label>
+            </div>
+          </AdminExpandable>
 
-          <button type="submit" disabled={busy} className={adminBtnPrimary}>
+          <button type="submit" disabled={busy} className={`${adminBtnPrimary} w-full sm:w-auto`}>
             Save Order
           </button>
         </form>
@@ -777,866 +1877,155 @@ export function OrdersModule({
         <AdminLoading label="Loading orders…" />
       ) : rows.length === 0 ? (
         <AdminEmpty
-          title="No orders match this filter"
-          description="Incoming website bulk order requests, converted price offers, and manually recorded orders will appear here."
+          title={filterGroup === "history" ? "No past orders yet" : "No matching orders"}
+          description={
+            filterGroup === "history"
+              ? "Delivered and cancelled orders will appear here."
+              : "Website orders, accepted quotes, and manual orders appear here."
+          }
         />
       ) : (
-        <div className="space-y-4">
+        <div className="space-y-3">
           {pagedRows.map((o) => {
-            const previousOrders = allOrdersForHistory.filter(
-              (other) => other.customer_id === o.customer_id && other.id !== o.id,
-            );
-            const isPricingOpen = pricingOrderId === o.id && pricingDraft !== null;
-            const isHistoryOpen = expandedHistoryOrderId === o.id;
-            const nextStepHint = nextStepHintForOrder(o);
+            const balancePaise = Math.max(0, o.total_paise - o.paid_paise);
+            const itemsSummary = o.items
+              .map((i) => `${i.product_name} (${i.quantity} ${i.unit})`)
+              .join(", ");
+
+            const needsIntake = canManage && !o.intake_decision;
+            const needsQuote =
+              canManage &&
+              o.intake_decision &&
+              o.intake_decision !== "Ignored" &&
+              !o.pricing_confirmed;
+            const canDispatch =
+              canManage &&
+              (o.status === "Confirmed" ||
+                o.status === "Processing" ||
+                o.status === "Ready for Dispatch");
+            const canMarkDelivered = canManage && o.status === "Dispatched";
+            const hasQuickActions = needsIntake || needsQuote || canDispatch || canMarkDelivered;
 
             return (
               <div
                 key={o.id}
                 id={`order-card-${o.id}`}
-                className={`admin-card rounded-xl p-5 space-y-4 transition ${
-                  highlightOrderId === o.id ? "!border-primary ring-2 ring-primary/25" : ""
-                }`}
+                role="button"
+                tabIndex={0}
+                onClick={() => setSelectedOrderId(o.id)}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter" || e.key === " ") {
+                    e.preventDefault();
+                    setSelectedOrderId(o.id);
+                  }
+                }}
+                className="admin-card-interactive rounded-2xl p-4 space-y-2.5 cursor-pointer"
               >
-                <div className="flex flex-wrap items-center gap-2 text-sm">
-                  {o.intake_decision ? (
-                    <p><strong>{o.intake_decision}</strong> by {o.reviewed_by} · {new Date(o.reviewed_at!).toLocaleString("en-IN", { timeZone: "Asia/Kolkata" })} IST</p>
-                  ) : canManage && (["Accepted", "Ignored"] as const).map((decision) => (
-                    <button key={decision} type="button" disabled={busy}
-                      className={decision === "Accepted" ? adminBtnPrimary : adminBtnSecondary}
-                      onClick={async () => {
-                        setBusy(true);
-                        try {
-                          const result = await reviewAdminOrderFn({ data: { id: o.id, decision } });
-                          setNotice(result.ok ? { type: "success", text: decision + " order " + o.order_number } : { type: "error", text: result.message });
-                          await loadAll();
-                        } finally { setBusy(false); }
-                      }}>
-                      {decision === "Accepted" ? "Accept order" : "Ignore order"}
-                    </button>
-                  ))}
-                </div>
-                {nextStepHint && o.intake_decision !== "Ignored" && canManage && (
-                  <p className="rounded-lg border border-primary/20 bg-primary/[0.06] px-3 py-2 text-xs text-foreground/90">
-                    {nextStepHint}
-                  </p>
-                )}
-                <details className="rounded-lg border border-border px-3 py-2 text-xs">
-                  <summary className="cursor-pointer font-semibold">Order history</summary>
-                  <ol className="mt-2 space-y-1">
-                    {[
-                      { at: o.created_at, label: "Order received" },
-                      ...(o.reviewed_at ? [{ at: o.reviewed_at, label: o.intake_decision + " by " + o.reviewed_by }] : []),
-                      ...o.revisions.map(rev => ({ at: rev.createdAt, label: "Quotation v" + rev.versionNumber + " · " + rev.status })),
-                      ...o.history.map(entry => ({ at: entry.created_at, label: entry.action.replaceAll("_", " ") + (entry.status ? " · " + entry.status : "") })),
-                    ].sort((a,b) => Date.parse(a.at) - Date.parse(b.at)).map((event,i) => (
-                      <li key={i}>{formatDateIN(event.at)} · {event.label}</li>
-                    ))}
-                  </ol>
-                </details>
-                {/* Header: Order Number, Badges, Customer Info, Financial Total */}
-                <div className="flex flex-wrap items-start justify-between gap-4">
-                  <div className="space-y-1">
-                    <div className="flex flex-wrap items-center gap-2">
-                      <span className="font-mono text-sm font-bold text-primary">
-                        {o.order_number}
-                      </span>
-                      <StatusBadge status={o.status} />
-                      {o.pricing_confirmed ? (
-                        <StatusBadge status={o.payment_status} />
-                      ) : (
-                        <span className="inline-flex items-center rounded-full border border-amber-500/30 bg-amber-500/10 px-2.5 py-0.5 text-[11px] font-medium text-amber-200">
-                          Pricing Pending
-                        </span>
-                      )}
-                      {(o.source === "Website Bulk Order" || o.source === "Guest Website Order") && (
-                        <span className="inline-flex items-center rounded-full border border-primary/25 bg-primary/10 px-2.5 py-0.5 text-[11px] font-medium text-primary">
-                          {o.is_guest_order ? "Guest Order" : "Registered Buyer Order"}
-                        </span>
-                      )}
-                      {o.current_quotation_version > 0 && (
-                        <span className="inline-flex items-center rounded-full border border-sky-500/30 bg-sky-500/10 px-2.5 py-0.5 text-[11px] font-medium text-sky-300">
-                          Quotation v{o.current_quotation_version}
-                          {o.approved_quotation_version === o.current_quotation_version
-                            ? " (Accepted)"
-                            : ""}
-                        </span>
-                      )}
-                      {o.customer_confirmed_at && (
-                        <span className="inline-flex items-center gap-1 rounded-full border border-emerald-500/30 bg-emerald-500/10 px-2.5 py-0.5 text-[11px] font-medium text-emerald-300">
-                          <CheckCircle2 className="h-3 w-3" /> Customer Confirmed{" "}
-                          {formatDateIN(o.customer_confirmed_at)}
-                        </span>
-                      )}
-                      {o.quotation_number && (
-                        <span className="text-xs text-muted-foreground">
-                          From {o.quotation_number}
-                        </span>
-                      )}
-                    </div>
-
-                    <h4 className="text-lg font-semibold tracking-tight text-foreground">
-                      {o.customer_name}
-                    </h4>
-
-                    <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-muted-foreground">
-                      {o.customer_contact && <span>Contact: {o.customer_contact}</span>}
-                      {o.customer_phone && (
-                        <a
-                          href={`tel:${o.customer_phone}`}
-                          className="inline-flex items-center gap-1 text-foreground/85 hover:text-primary"
-                        >
-                          <Phone className="h-3 w-3" /> {o.customer_phone}
-                        </a>
-                      )}
-                      {o.customer_email && (
-                        <a
-                          href={`mailto:${o.customer_email}`}
-                          className="inline-flex items-center gap-1 text-foreground/85 hover:text-primary"
-                        >
-                          <Mail className="h-3 w-3" /> {o.customer_email}
-                        </a>
-                      )}
-                      {o.customer_gstin && <span>GSTIN: {o.customer_gstin}</span>}
-                    </div>
-
-                    <p className="text-xs text-muted-foreground">
-                      Submitted {formatDateIN(o.created_at)} at {new Date(o.created_at.includes("T") ? o.created_at : o.created_at.replace(" ", "T") + "Z").toLocaleTimeString("en-IN", { hour: "2-digit", minute: "2-digit", timeZone: "Asia/Kolkata" })} IST
-                      {o.delivery_address ? ` · Delivery: ${o.delivery_address}` : ""}
-                      {o.billing_address && o.billing_address !== o.delivery_address
-                        ? ` · Billing: ${o.billing_address}`
-                        : ""}
-                      {o.expected_delivery_date
-                        ? ` · Expected by ${formatDateIN(o.expected_delivery_date)}`
-                        : ""}
-                    </p>
-                    {o.notes && (
-                      <p className="text-xs text-foreground/80">Notes: {o.notes}</p>
-                    )}
+                {/* Row 1: Order # & Date | Status + Chevron */}
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex min-w-0 items-center gap-2">
+                    <span className="font-mono text-xs font-bold text-primary">
+                      {o.order_number}
+                    </span>
+                    <span className="truncate text-xs text-muted-foreground">
+                      {formatDateIN(o.created_at)}
+                    </span>
                   </div>
-
-                  <div className="text-right">
-                    {o.pricing_confirmed ? (
-                      <>
-                        <p className="text-2xl font-semibold tracking-tight tabular-nums text-foreground">
-                          {formatINR(o.total_paise)}
-                        </p>
-                        <p className="text-xs text-muted-foreground tabular-nums">
-                          Paid: {formatINR(o.paid_paise)} · Balance:{" "}
-                          {formatINR(Math.max(0, o.total_paise - o.paid_paise))}
-                        </p>
-                      </>
-                    ) : (
-                      <>
-                        <p className="text-sm font-semibold text-amber-300">Awaiting Price</p>
-                        <p className="text-xs text-muted-foreground">
-                          Click “Set Pricing” below
-                        </p>
-                      </>
-                    )}
+                  <div className="flex shrink-0 items-center gap-1.5">
+                    <StatusBadge status={o.status} />
+                    <ChevronRight className="h-4 w-4 text-muted-foreground" />
                   </div>
                 </div>
 
-                {/* Product Lines with Packaging & Quantities */}
-                <div className="divide-y divide-border rounded-lg border border-border bg-background/40">
-                  {o.items.map((i) => (
-                    <div
-                      key={i.id}
-                      className="flex flex-wrap items-center justify-between gap-2 px-3.5 py-2.5 text-xs"
+                {/* Row 2: Customer Name | Amount */}
+                <div className="flex items-baseline justify-between gap-3">
+                  <h3 className="min-w-0 truncate text-[15px] font-semibold text-foreground">
+                    {o.customer_name}
+                  </h3>
+                  {o.pricing_confirmed ? (
+                    <span className="shrink-0 text-[15px] font-semibold tabular-nums text-foreground">
+                      {formatINR(o.total_paise)}
+                    </span>
+                  ) : (
+                    <span className="shrink-0 text-xs font-semibold text-amber-300">
+                      Needs Quote
+                    </span>
+                  )}
+                </div>
+
+                {/* Row 3: Items Summary & Payment Pill */}
+                <div className="flex flex-wrap items-center justify-between gap-2 text-[13px] text-muted-foreground">
+                  <p className="min-w-0 flex-1 line-clamp-1">{itemsSummary || "No items"}</p>
+                  {o.pricing_confirmed && (
+                    <span
+                      className={`shrink-0 text-xs font-semibold tabular-nums ${
+                        balancePaise === 0 ? "text-emerald-300" : "text-primary"
+                      }`}
                     >
-                      <div>
-                        <p className="font-semibold text-foreground">{i.product_name}</p>
-                        {i.packaging && (
-                          <p className="text-muted-foreground">Packaging: {i.packaging}</p>
-                        )}
-                      </div>
-                      <div className="text-right tabular-nums">
-                        <p className="font-medium text-foreground">
-                          {i.quantity} {i.unit}
-                        </p>
-                        <p className="text-muted-foreground">
-                          {i.unit_price_paise > 0
-                            ? `${formatINR(i.unit_price_paise)}/${i.unit} (+${i.gst_rate_bps / 100}% GST) = ${formatINR(i.line_total_paise)}`
-                            : "Price pending"}
-                        </p>
-                      </div>
-                    </div>
-                  ))}
+                      {balancePaise === 0 ? "Paid" : `Due ${formatINR(balancePaise)}`}
+                    </span>
+                  )}
                 </div>
 
-                {/* Inline Versioned Quotation & Pricing Editor */}
-                {isPricingOpen && canManage && (
-                  <form
-                    onSubmit={(e) => void handleSendQuotation(e, o)}
-                    className="rounded-xl border border-primary/30 bg-background/70 p-4 space-y-4"
+                {/* Row 4: Contextual Quick Actions (only when immediate action applies) */}
+                {hasQuickActions && (
+                  <div
+                    onClick={(e) => e.stopPropagation()}
+                    onKeyDown={(e) => e.stopPropagation()}
+                    className="flex flex-wrap items-center gap-2 border-t border-border/70 pt-3"
                   >
-                    <div className="flex flex-wrap items-center justify-between gap-2">
-                      <div>
-                        <h5 className="text-sm font-semibold text-foreground">
-                          {o.current_quotation_version > 0
-                            ? `Prepare Revised Quotation (v${o.current_quotation_version + 1}) — ${o.order_number}`
-                            : `Create & Send Formal Quotation (v1) — ${o.order_number}`}
-                        </h5>
-                        {o.current_quotation_version > 0 && (
-                          <p className="text-[11px] text-amber-300">
-                            Sending v{o.current_quotation_version + 1} will archive v
-                            {o.current_quotation_version} as Superseded and require fresh customer
-                            approval before confirmation.
-                          </p>
-                        )}
-                      </div>
-                      {pricingPreviewTotal !== null && (
-                        <span className="text-xs font-semibold text-primary tabular-nums">
-                          Final Quotation Total: {formatINR(pricingPreviewTotal)}
-                        </span>
-                      )}
-                    </div>
-
-                    <div className="space-y-2.5">
-                      {pricingDraft.items.map((it, idx) => (
-                        <div
-                          key={it.id}
-                          className="grid gap-2.5 rounded-lg border border-border bg-card/60 p-3 sm:grid-cols-6"
-                        >
-                          <div className="sm:col-span-2">
-                            <p className="text-xs font-semibold text-foreground">
-                              {it.productName}
-                            </p>
-                            <input
-                              value={it.packaging}
-                              onChange={(e) =>
-                                setPricingDraft({
-                                  ...pricingDraft,
-                                  items: pricingDraft.items.map((line, i) =>
-                                    i === idx ? { ...line, packaging: e.target.value } : line,
-                                  ),
-                                })
-                              }
-                              placeholder="Packaging details"
-                              className={`${adminInput} mt-1 py-1 text-xs`}
-                            />
-                          </div>
-                          <label className="text-[11px] text-muted-foreground">
-                            Qty ({it.unit})
-                            <input
-                              type="number"
-                              min="0.001"
-                              step="any"
-                              value={it.quantity}
-                              onChange={(e) =>
-                                setPricingDraft({
-                                  ...pricingDraft,
-                                  items: pricingDraft.items.map((line, i) =>
-                                    i === idx
-                                      ? { ...line, quantity: Number(e.target.value) || 0 }
-                                      : line,
-                                  ),
-                                })
-                              }
-                              className={`${adminInput} mt-1 py-1 text-xs`}
-                            />
-                          </label>
-                          <label className="text-[11px] text-muted-foreground sm:col-span-2">
-                            Rate per {it.unit} (₹) *
-                            <input
-                              type="number"
-                              min="0"
-                              step="0.01"
-                              required
-                              placeholder="e.g. 240"
-                              value={it.unitPriceRupees}
-                              onChange={(e) =>
-                                setPricingDraft({
-                                  ...pricingDraft,
-                                  items: pricingDraft.items.map((line, i) =>
-                                    i === idx ? { ...line, unitPriceRupees: e.target.value } : line,
-                                  ),
-                                })
-                              }
-                              className={`${adminInput} mt-1 py-1 text-xs`}
-                            />
-                          </label>
-                          <label className="text-[11px] text-muted-foreground">
-                            GST %
-                            <input
-                              type="number"
-                              min="0"
-                              max="100"
-                              step="0.1"
-                              value={it.gstPercent}
-                              onChange={(e) =>
-                                setPricingDraft({
-                                  ...pricingDraft,
-                                  items: pricingDraft.items.map((line, i) =>
-                                    i === idx ? { ...line, gstPercent: e.target.value } : line,
-                                  ),
-                                })
-                              }
-                              className={`${adminInput} mt-1 py-1 text-xs`}
-                            />
-                          </label>
-                        </div>
-                      ))}
-                    </div>
-
-                    <div className="grid gap-3 sm:grid-cols-4">
-                      <label className="text-xs text-muted-foreground">
-                        Packaging Charges (₹)
-                        <input
-                          type="number"
-                          min="0"
-                          step="0.01"
-                          value={pricingDraft.packagingRupees}
-                          onChange={(e) =>
-                            setPricingDraft({ ...pricingDraft, packagingRupees: e.target.value })
-                          }
-                          className={`${adminInput} mt-1 py-1.5 text-xs`}
-                        />
-                      </label>
-                      <label className="text-xs text-muted-foreground">
-                        Transportation / Freight (₹)
-                        <input
-                          type="number"
-                          min="0"
-                          step="0.01"
-                          value={pricingDraft.freightRupees}
-                          onChange={(e) =>
-                            setPricingDraft({ ...pricingDraft, freightRupees: e.target.value })
-                          }
-                          className={`${adminInput} mt-1 py-1.5 text-xs`}
-                        />
-                      </label>
-                      <label className="text-xs text-muted-foreground">
-                        Other Charges (₹)
-                        <input
-                          type="number"
-                          min="0"
-                          step="0.01"
-                          value={pricingDraft.otherChargesRupees}
-                          onChange={(e) =>
-                            setPricingDraft({ ...pricingDraft, otherChargesRupees: e.target.value })
-                          }
-                          className={`${adminInput} mt-1 py-1.5 text-xs`}
-                        />
-                      </label>
-                      <label className="text-xs text-muted-foreground">
-                        Discount (₹)
-                        <input
-                          type="number"
-                          min="0"
-                          step="0.01"
-                          value={pricingDraft.discountRupees}
-                          onChange={(e) =>
-                            setPricingDraft({ ...pricingDraft, discountRupees: e.target.value })
-                          }
-                          className={`${adminInput} mt-1 py-1.5 text-xs`}
-                        />
-                      </label>
-                    </div>
-
-                    <div className="grid gap-3 sm:grid-cols-3">
-                      <label className="text-xs text-muted-foreground">
-                        Payment Terms
-                        <input
-                          value={pricingDraft.paymentTerms}
-                          onChange={(e) =>
-                            setPricingDraft({ ...pricingDraft, paymentTerms: e.target.value })
-                          }
-                          placeholder="e.g. 50% advance, balance before dispatch"
-                          className={`${adminInput} mt-1 py-1.5 text-xs`}
-                        />
-                      </label>
-                      <label className="text-xs text-muted-foreground">
-                        Quote Valid Until
-                        <input
-                          type="date"
-                          value={pricingDraft.validityDate}
-                          onChange={(e) =>
-                            setPricingDraft({ ...pricingDraft, validityDate: e.target.value })
-                          }
-                          className={`${adminInput} mt-1 py-1.5 text-xs`}
-                        />
-                      </label>
-                      <label className="text-xs text-muted-foreground">
-                        Expected Delivery
-                        <input
-                          type="date"
-                          value={pricingDraft.expectedDeliveryDate}
-                          onChange={(e) =>
-                            setPricingDraft({
-                              ...pricingDraft,
-                              expectedDeliveryDate: e.target.value,
-                            })
-                          }
-                          className={`${adminInput} mt-1 py-1.5 text-xs`}
-                        />
-                      </label>
-                    </div>
-
-                    <label className="block text-xs text-muted-foreground">
-                      Message / Notes for Customer
-                      <input
-                        value={pricingDraft.notes}
-                        onChange={(e) =>
-                          setPricingDraft({ ...pricingDraft, notes: e.target.value })
-                        }
-                        placeholder="Add quotation notes, packaging confirmation, or delivery remark"
-                        className={`${adminInput} mt-1 py-1.5 text-xs`}
-                      />
-                    </label>
-
-                    {pricingPreview && (
-                      <div className="rounded-lg border border-primary/25 bg-primary/[0.05] px-3.5 py-2.5 text-xs space-y-1">
-                        <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 text-muted-foreground">
-                          <span>Base: <strong className="text-foreground tabular-nums">{formatINR(pricingPreview.baseSubtotalPaise)}</strong></span>
-                          <span>GST: <strong className="text-foreground tabular-nums">{formatINR(pricingPreview.gstPaise)}</strong></span>
-                          <span>Packaging: <strong className="text-foreground tabular-nums">{formatINR(pricingPreview.packagingPaise)}</strong></span>
-                          <span>Transportation: <strong className="text-foreground tabular-nums">{formatINR(pricingPreview.freightPaise)}</strong></span>
-                          {pricingPreview.otherChargesPaise > 0 && (
-                            <span>Other: <strong className="text-foreground tabular-nums">{formatINR(pricingPreview.otherChargesPaise)}</strong></span>
-                          )}
-                          {pricingPreview.discountPaise > 0 && (
-                            <span>Discount: <strong className="text-emerald-400 tabular-nums">− {formatINR(pricingPreview.discountPaise)}</strong></span>
-                          )}
-                        </div>
-                        <div className="flex items-center justify-between border-t border-border/70 pt-1.5 font-semibold">
-                          <span className="text-foreground">Recalculated Final Payable Amount</span>
-                          <span className="text-sm text-primary tabular-nums">
-                            {formatINR(pricingPreview.finalPayablePaise)}
-                          </span>
-                        </div>
-                      </div>
-                    )}
-
-                    <div className="flex flex-wrap gap-2">
-                      <button type="submit" disabled={busy} className={adminBtnPrimary}>
-                        <Send className="h-3.5 w-3.5" />
-                        {o.current_quotation_version > 0
-                          ? `Send Revised Quotation (v${o.current_quotation_version + 1})`
-                          : "Send Quotation (v1) to Customer"}
-                      </button>
-                      <button
-                        type="button"
-                        disabled={busy}
-                        onClick={() => void handleSaveDraftPricing(o)}
-                        className={adminBtnSecondary}
-                      >
-                        Save Pricing Without New Version
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setPricingOrderId(null);
-                          setPricingDraft(null);
-                        }}
-                        className={adminBtnSecondary}
-                      >
-                        Cancel
-                      </button>
-                    </div>
-                  </form>
-                )}
-
-                {/* Quotation Revision History */}
-                {o.revisions && o.revisions.length > 0 && (
-                  <div className="rounded-lg border border-border bg-background/50 p-3.5 space-y-2 text-xs">
-                    <p className="flex items-center gap-1.5 font-semibold text-foreground">
-                      <FileText className="h-3.5 w-3.5 text-primary" />
-                      Quotation History ({o.revisions.length}{" "}
-                      {o.revisions.length === 1 ? "version" : "versions"})
-                    </p>
-                    <div className="divide-y divide-border">
-                      {o.revisions.map((rev) => (
-                        <div
-                          key={rev.id}
-                          className="flex flex-wrap items-center justify-between gap-2 py-2"
-                        >
-                          <div>
-                            <span className="font-mono font-semibold text-primary">
-                              v{rev.versionNumber}
-                            </span>
-                            <span className="text-muted-foreground">
-                              {" "}
-                              · {formatDateIN(rev.createdAt)} · Goods {formatINR(rev.subtotalPaise)}
-                              {rev.packagingPaise > 0
-                                ? ` + Pack ${formatINR(rev.packagingPaise)}`
-                                : ""}
-                              {rev.freightPaise > 0
-                                ? ` + Freight ${formatINR(rev.freightPaise)}`
-                                : ""}
-                              {rev.taxPaise > 0 ? ` + GST ${formatINR(rev.taxPaise)}` : ""}
-                            </span>
-                            {rev.customerResponseNote && (
-                              <span className="block text-amber-300 mt-0.5">
-                                Customer note: “{rev.customerResponseNote}”
-                              </span>
-                            )}
-                          </div>
-                          <div className="flex items-center gap-2">
-                            <span className="font-semibold tabular-nums text-foreground">
-                              {formatINR(rev.totalPaise)}
-                            </span>
-                            <StatusBadge status={rev.status} />
-                          </div>
-                        </div>
-                      ))}
-                    </div>
-                  </div>
-                )}
-
-                {/* Collapsible Messages & Notification Log */}
-                {expandedCommsOrderId === o.id && (
-                  <div className="grid gap-3 rounded-xl border border-border bg-background/60 p-4 lg:grid-cols-2 text-xs">
-                    <div className="space-y-2">
-                      <p className="flex items-center gap-1.5 font-semibold text-foreground">
-                        <MessageSquare className="h-3.5 w-3.5 text-primary" />
-                        Customer Messages ({o.messages?.length ?? 0})
-                      </p>
-                      {(o.messages ?? []).length === 0 ? (
-                        <p className="text-muted-foreground">No messages exchanged yet.</p>
-                      ) : (
-                        <div className="space-y-1.5 max-h-48 overflow-y-auto pr-1">
-                          {(o.messages ?? []).map((m) => (
-                            <div
-                              key={m.id}
-                              className="rounded-lg border border-border bg-card px-2.5 py-2"
-                            >
-                              <div className="flex justify-between text-[10px] text-muted-foreground">
-                                <strong className="text-foreground">
-                                  {m.senderName} ({m.senderRole === "admin" ? "Staff" : "Customer"})
-                                </strong>
-                                <span>{formatDateIN(m.createdAt)}</span>
-                              </div>
-                              <p className="mt-1 text-foreground/90">{m.body}</p>
-                            </div>
-                          ))}
-                        </div>
-                      )}
-                      {canManage && (
-                        <div className="flex gap-1.5 pt-1">
-                          <input
-                            type="text"
-                            value={messageDrafts[o.id] ?? ""}
-                            onChange={(e) =>
-                              setMessageDrafts((prev) => ({ ...prev, [o.id]: e.target.value }))
-                            }
-                            placeholder="Send note to customer…"
-                            className={`${adminInput} py-1.5 text-xs flex-1`}
-                          />
-                          <button
-                            type="button"
-                            disabled={busy || !(messageDrafts[o.id] ?? "").trim()}
-                            onClick={() => void handleSendAdminMessage(o.id)}
-                            className={adminBtnPrimary}
-                          >
-                            <Send className="h-3 w-3" /> Send
-                          </button>
-                        </div>
-                      )}
-                    </div>
-
-                    <div className="space-y-2">
-                      <p className="flex items-center gap-1.5 font-semibold text-foreground">
-                        <Bell className="h-3.5 w-3.5 text-primary" />
-                        Notification Log ({o.notifications?.length ?? 0})
-                      </p>
-                      {(o.notifications ?? []).length === 0 ? (
-                        <p className="text-muted-foreground">No notifications logged yet.</p>
-                      ) : (
-                        <div className="space-y-1.5 max-h-56 overflow-y-auto pr-1">
-                          {(o.notifications ?? []).slice(0, 15).map((n) => (
-                            <div
-                              key={n.id}
-                              className="rounded-lg border border-border bg-card px-2.5 py-2 space-y-0.5"
-                            >
-                              <div className="flex items-center justify-between gap-2">
-                                <span className="font-medium text-foreground uppercase text-[10px]">
-                                  {n.eventType.replace(/_/g, " ")} · {n.channel}
-                                </span>
-                                <span
-                                  className={`rounded-full px-2 py-0.5 text-[10px] font-medium ${
-                                    n.status === "sent"
-                                      ? "bg-emerald-500/15 text-emerald-300"
-                                      : n.status === "failed"
-                                        ? "bg-rose-500/15 text-rose-300"
-                                        : "bg-amber-500/15 text-amber-300"
-                                  }`}
-                                >
-                                  {n.status === "sent"
-                                    ? "Sent"
-                                    : n.status === "failed"
-                                      ? "Failed"
-                                      : "Not Configured"}
-                                </span>
-                              </div>
-                              <p className="text-[11px] text-muted-foreground">
-                                To: {n.recipient || "—"} · {formatDateIN(n.createdAt)}
-                              </p>
-                              {n.errorMessage && (
-                                <p className="text-[10px] text-amber-300/90">{n.errorMessage}</p>
-                              )}
-                            </div>
-                          ))}
-                        </div>
-                      )}
-                    </div>
-                  </div>
-                )}
-
-                {/* Dispatch Info */}
-                {o.dispatches.length > 0 && (
-                  <div className="rounded-lg border border-border bg-secondary/40 px-3.5 py-2.5 text-xs space-y-1">
-                    {o.dispatches.map((d) => (
-                      <p key={d.id}>
-                        Delivery <strong>{d.dispatch_number}</strong> ·{" "}
-                        {d.transporter_name || "Transporter TBD"}{" "}
-                        {d.lr_number ? `· LR #${d.lr_number}` : ""} · <strong>{d.status}</strong>
-                      </p>
-                    ))}
-                  </div>
-                )}
-
-                {/* Previous Orders from Same Customer */}
-                {isHistoryOpen && previousOrders.length > 0 && (
-                  <div className="rounded-lg border border-border bg-background/50 p-3.5 space-y-2 text-xs">
-                    <p className="font-semibold text-foreground">
-                      Previous Orders from {o.customer_name} ({previousOrders.length})
-                    </p>
-                    <ul className="divide-y divide-border">
-                      {previousOrders.map((prev) => (
-                        <li
-                          key={prev.id}
-                          className="flex flex-wrap items-center justify-between gap-2 py-2"
-                        >
-                          <div>
-                            <span className="font-mono font-semibold text-primary">
-                              {prev.order_number}
-                            </span>{" "}
-                            <span className="text-muted-foreground">
-                              · {formatDateIN(prev.created_at)} · {prev.items.length}{" "}
-                              {prev.items.length === 1 ? "item" : "items"}
-                            </span>
-                          </div>
-                          <div className="flex items-center gap-2">
-                            <span className="font-medium tabular-nums">
-                              {prev.pricing_confirmed ? formatINR(prev.total_paise) : "Unpriced"}
-                            </span>
-                            <StatusBadge status={prev.status} />
-                          </div>
-                        </li>
-                      ))}
-                    </ul>
-                  </div>
-                )}
-
-                {/* Owner Action Controls */}
-                {canManage && (
-                  <div className="flex flex-wrap items-end gap-2.5 border-t border-border pt-3">
-                    <label className="text-xs font-medium">
-                      Order Status
-                      <select
-                        disabled={busy}
-                        value={o.status}
-                        onChange={async (e) => {
-                          setBusy(true);
-                          const res = await updateAdminOrderFn({
-                            data: { id: o.id, status: e.target.value as OrderStatus },
-                          });
-                          setBusy(false);
-                          if (res.ok) {
-                            setNotice({
-                              type: "success",
-                              text: `Order ${o.order_number} updated to ${e.target.value}.`,
-                            });
-                            void loadAll();
-                          } else {
-                            setNotice({ type: "error", text: res.message });
-                          }
-                        }}
-                        className={`${adminInput} mt-1 w-auto py-1.5 text-xs`}
-                      >
-                        {ORDER_STATUSES.map((st) => (
-                          <option key={st} value={st}>
-                            {formatStatusLabel(st)}
-                          </option>
-                        ))}
-                      </select>
-                    </label>
-
-                    <button
-                      type="button"
-                      onClick={() => openPricingEditor(o)}
-                      className={
-                        !o.pricing_confirmed || o.current_quotation_version === 0
-                          ? adminBtnPrimary
-                          : adminBtnSecondary
-                      }
-                    >
-                      <IndianRupee className="h-3.5 w-3.5" />
-                      {isPricingOpen
-                        ? "Close Quotation Form"
-                        : o.current_quotation_version > 0
-                          ? `Revise Quotation (v${o.current_quotation_version + 1})`
-                          : "Send Quotation"}
-                    </button>
-
-                    <button
-                      type="button"
-                      onClick={() =>
-                        setExpandedCommsOrderId(expandedCommsOrderId === o.id ? null : o.id)
-                      }
-                      className={adminBtnSecondary}
-                    >
-                      <MessageSquare className="h-3.5 w-3.5" />
-                      Messages &amp; Alerts ({(o.messages?.length ?? 0) + (o.notifications?.length ?? 0)})
-                    </button>
-
-                    {!o.customer_confirmed_at &&
-                      (o.status === "Awaiting Customer Confirmation" ||
-                        o.status === "Price Confirmation Pending") && (
+                    {needsIntake && (
+                      <>
                         <button
                           type="button"
                           disabled={busy}
-                          onClick={async () => {
-                            setBusy(true);
-                            const res = await updateAdminOrderFn({
-                              data: { id: o.id, customerConfirmed: true, status: "Confirmed" },
-                            });
-                            setBusy(false);
-                            if (res.ok) {
-                              setNotice({
-                                type: "success",
-                                text: `Recorded customer confirmation for ${o.order_number}.`,
-                              });
-                              void loadAll();
-                            } else {
-                              setNotice({ type: "error", text: res.message });
-                            }
-                          }}
-                          className={adminBtnSecondary}
+                          onClick={() => void handleReviewOrder(o, "Accepted")}
+                          className={`${adminBtnPrimary} flex-1 sm:flex-none`}
                         >
-                          <CheckCircle2 className="h-3.5 w-3.5 text-emerald-400" /> Mark Confirmed
+                          Accept
                         </button>
-                      )}
-
-                    {o.pricing_confirmed && o.status !== "Cancelled" && (
-                      <button
-                        type="button"
-                        disabled={busy}
-                        onClick={async () => {
-                          setBusy(true);
-                          const res = await downloadProformaInvoicePdfFn({
-                            data: { orderId: o.id },
-                          });
-                          setBusy(false);
-                          if (res.ok) {
-                            downloadBase64File(
-                              res.data.base64,
-                              res.data.fileName,
-                              "application/pdf",
-                            );
-                          } else {
-                            setNotice({ type: "error", text: res.message });
-                          }
-                        }}
-                        className={adminBtnSecondary}
-                      >
-                        <FileDown className="h-3.5 w-3.5" /> Proforma PDF
-                      </button>
-                    )}
-
-                    {(o.status === "Confirmed" ||
-                      o.status === "Processing" ||
-                      o.status === "Ready for Dispatch" ||
-                      o.status === "Dispatched" ||
-                      o.status === "Delivered") && (
-                      <button
-                        type="button"
-                        disabled={busy}
-                        onClick={async () => {
-                          setBusy(true);
-                          const res = await downloadOrderConfirmationPdfFn({
-                            data: { orderId: o.id },
-                          });
-                          setBusy(false);
-                          if (res.ok) {
-                            downloadBase64File(
-                              res.data.base64,
-                              res.data.fileName,
-                              "application/pdf",
-                            );
-                          } else {
-                            setNotice({ type: "error", text: res.message });
-                          }
-                        }}
-                        className={adminBtnSecondary}
-                      >
-                        <FileDown className="h-3.5 w-3.5" /> Confirmation PDF
-                      </button>
-                    )}
-
-                    {o.pricing_confirmed &&
-                      o.status !== "Cancelled" &&
-                      o.total_paise - o.paid_paise > 0 &&
-                      onRecordPayment && (
                         <button
                           type="button"
-                          onClick={() => onRecordPayment(o.id)}
-                          className={adminBtnSecondary}
+                          disabled={busy}
+                          onClick={() => void handleReviewOrder(o, "Ignored")}
+                          className={`${adminBtnSecondary} flex-1 sm:flex-none`}
                         >
-                          <IndianRupee className="h-3.5 w-3.5 text-emerald-400" /> Record Payment
+                          Ignore
                         </button>
-                      )}
+                      </>
+                    )}
 
-                    <button
-                      type="button"
-                      onClick={() => onOpenDispatch(o.id)}
-                      className={adminBtnSecondary}
-                    >
-                      <Truck className="h-3.5 w-3.5" /> Dispatch Order
-                    </button>
-
-                    {previousOrders.length > 0 && (
+                    {needsQuote && (
                       <button
                         type="button"
-                        onClick={() =>
-                          setExpandedHistoryOrderId(isHistoryOpen ? null : o.id)
-                        }
-                        className={adminBtnSecondary}
+                        onClick={() => {
+                          setSelectedOrderId(o.id);
+                          openPricingEditor(o, true);
+                        }}
+                        className={adminBtnPrimary}
                       >
-                        <History className="h-3.5 w-3.5" />
-                        Previous Orders ({previousOrders.length})
-                        {isHistoryOpen ? (
-                          <ChevronUp className="h-3.5 w-3.5" />
-                        ) : (
-                          <ChevronDown className="h-3.5 w-3.5" />
-                        )}
+                        <IndianRupee className="h-3.5 w-3.5" /> Send Quote
                       </button>
                     )}
 
-                    {o.quotation_id && (
+                    {canDispatch && (
+                      <button
+                        type="button"
+                        onClick={() => onOpenDispatch(o.id)}
+                        className={adminBtnCompact}
+                      >
+                        <Truck className="h-3.5 w-3.5 text-primary" /> Dispatch
+                      </button>
+                    )}
+
+                    {canMarkDelivered && (
                       <button
                         type="button"
                         disabled={busy}
-                        onClick={async () => {
-                          setBusy(true);
-                          const res = await downloadQuotationPdfFn({
-                            data: { id: o.quotation_id! },
-                          });
-                          setBusy(false);
-                          if (res.ok) {
-                            downloadBase64File(
-                              res.data.base64,
-                              res.data.fileName,
-                              "application/pdf",
-                            );
-                          } else {
-                            setNotice({ type: "error", text: res.message });
-                          }
-                        }}
-                        className={adminBtnSecondary}
+                        onClick={() => void handleStatusUpdate(o, "Delivered")}
+                        className={adminBtnCompact}
                       >
-                        <FileDown className="h-3.5 w-3.5" /> Quotation PDF
+                        <CheckCircle2 className="h-3.5 w-3.5 text-emerald-400" /> Mark Delivered
                       </button>
                     )}
                   </div>
@@ -1646,28 +2035,24 @@ export function OrdersModule({
           })}
 
           {totalPages > 1 && (
-            <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border bg-card/60 px-4 py-3 text-xs">
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-border bg-card/60 px-4 py-3 text-[13px]">
               <span className="text-muted-foreground">
-                Showing {(safePage - 1) * ORDERS_PAGE_SIZE + 1}–
-                {Math.min(safePage * ORDERS_PAGE_SIZE, rows.length)} of {rows.length} orders
+                Page {safePage} of {totalPages} ({rows.length} orders)
               </span>
               <div className="flex items-center gap-2">
                 <button
                   type="button"
                   disabled={safePage <= 1}
                   onClick={() => setPage((p) => Math.max(1, p - 1))}
-                  className={adminBtnSecondary}
+                  className={adminBtnCompact}
                 >
                   Previous
                 </button>
-                <span className="px-2 font-medium tabular-nums">
-                  Page {safePage} / {totalPages}
-                </span>
                 <button
                   type="button"
                   disabled={safePage >= totalPages}
                   onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
-                  className={adminBtnSecondary}
+                  className={adminBtnCompact}
                 >
                   Next
                 </button>

@@ -24,14 +24,15 @@ import type { PublicPaymentGuide, TrackedOrderRecord } from "@backend/services/o
 import {
   addGuestOrderMessageFn,
   clearGuestTrackingSessionFn,
-  customerSignInFn,
-  customerSignUpFn,
   downloadGuestOrderPdfFn,
   getCustomerAuthStateFn,
   getGuestTrackedOrdersFn,
   linkCurrentGuestSessionFn,
+  requestBuyerAuthOtpFn,
   requestGuestOrderOtpFn,
   respondGuestOrderQuotationFn,
+  verifyBuyerLoginOtpFn,
+  verifyBuyerSignUpOtpFn,
   verifyGuestOrderOtpFn,
 } from "@backend/routes/customer.routes";
 
@@ -77,11 +78,14 @@ function getStepIndex(status: string): number {
 export function TrackOrderPage() {
   const business = useBusiness();
   const [orderRef, setOrderRef] = useState("");
+  const [lookupBy, setLookupBy] = useState<"email" | "phone">("email");
+  const [email, setEmail] = useState("");
   const [phone, setPhone] = useState("");
   const [otp, setOtp] = useState("");
   const [otpStage, setOtpStage] = useState<"lookup" | "verify">("lookup");
   const [otpMeta, setOtpMeta] = useState<{
     orderNumber: string;
+    maskedEmail: string;
     maskedPhone: string;
     deliveredViaProvider: boolean;
     devPreviewOtp?: string | undefined;
@@ -90,7 +94,7 @@ export function TrackOrderPage() {
 
   const [checkingSession, setCheckingSession] = useState(true);
   const [verified, setVerified] = useState(false);
-  const [phoneMasked, setPhoneMasked] = useState("");
+  const [verifiedContact, setVerifiedContact] = useState("");
   const [orders, setOrders] = useState<TrackedOrderRecord[]>([]);
   const [paymentGuide, setPaymentGuide] = useState<PublicPaymentGuide | undefined>(undefined);
   const [downloadingPdfId, setDownloadingPdfId] = useState<string | null>(null);
@@ -110,9 +114,16 @@ export function TrackOrderPage() {
   const [messageDrafts, setMessageDrafts] = useState<Record<string, string>>({});
   const [sendingMsgId, setSendingMsgId] = useState<string | null>(null);
 
-  // Optional account link state
+  // Optional account link state (Email OTP first!)
   const [linkPanelOpen, setLinkPanelOpen] = useState(false);
   const [linkMode, setLinkMode] = useState<"register" | "signin">("register");
+  const [linkOtpStage, setLinkOtpStage] = useState<"details" | "otp">("details");
+  const [linkOtpCode, setLinkOtpCode] = useState("");
+  const [linkOtpMeta, setLinkOtpMeta] = useState<{
+    maskedEmail: string;
+    deliveredViaProvider: boolean;
+    devPreviewOtp?: string | undefined;
+  } | null>(null);
   const [signedInEmail, setSignedInEmail] = useState<string | null>(null);
   const [linkForm, setLinkForm] = useState({
     businessName: "",
@@ -120,7 +131,6 @@ export function TrackOrderPage() {
     email: "",
     phone: "",
     gstin: "",
-    password: "",
   });
   const [linkBusy, setLinkBusy] = useState(false);
   const [linkMsg, setLinkMsg] = useState("");
@@ -130,7 +140,7 @@ export function TrackOrderPage() {
     const res = await getGuestTrackedOrdersFn();
     if (res.ok && res.data.verified) {
       setVerified(true);
-      setPhoneMasked(res.data.phoneMasked);
+      setVerifiedContact(res.data.emailMasked || res.data.phoneMasked);
       setOrders(res.data.orders);
       setPaymentGuide(res.data.paymentGuide);
       if (res.data.orders.length > 0) {
@@ -169,14 +179,19 @@ export function TrackOrderPage() {
     setNotice("");
     setBusy(true);
     try {
+      const payload =
+        lookupBy === "email"
+          ? { orderNumber: orderRef.trim(), email: email.trim() }
+          : { orderNumber: orderRef.trim(), phone: phone.trim() };
       const res = await requestGuestOrderOtpFn({
-        data: { orderNumber: orderRef.trim(), phone: phone.trim() },
+        data: payload,
       });
       if (!res.ok) {
         setError(res.message);
       } else {
         setOtpMeta({
           orderNumber: res.data.orderNumber,
+          maskedEmail: res.data.maskedEmail,
           maskedPhone: res.data.maskedPhone,
           deliveredViaProvider: res.data.deliveredViaProvider,
           devPreviewOtp: res.data.devPreviewOtp,
@@ -198,18 +213,26 @@ export function TrackOrderPage() {
     setNotice("");
     setBusy(true);
     try {
+      const payload =
+        lookupBy === "email"
+          ? {
+              orderNumber: otpMeta?.orderNumber || orderRef.trim(),
+              email: email.trim(),
+              otp: otp.trim(),
+            }
+          : {
+              orderNumber: otpMeta?.orderNumber || orderRef.trim(),
+              phone: phone.trim(),
+              otp: otp.trim(),
+            };
       const res = await verifyGuestOrderOtpFn({
-        data: {
-          orderNumber: otpMeta?.orderNumber || orderRef.trim(),
-          phone: phone.trim(),
-          otp: otp.trim(),
-        },
+        data: payload,
       });
       if (!res.ok) {
         setError(res.message);
       } else {
         setVerified(true);
-        setPhoneMasked(res.data.phoneMasked);
+        setVerifiedContact(res.data.emailMasked || res.data.phoneMasked);
         setOrders(res.data.orders);
         const focused = res.data.orders.find(
           (o) => o.orderNumber.toLowerCase() === res.data.focusedOrderNumber.toLowerCase(),
@@ -217,7 +240,7 @@ export function TrackOrderPage() {
         setSelectedOrderId(focused?.id ?? res.data.orders[0]?.id ?? null);
         setOtpStage("lookup");
         setOtp("");
-        setNotice("Mobile number verified. Showing your Prime Fresh orders.");
+        setNotice("Verification succeeded. Showing your Prime Fresh orders.");
       }
     } catch {
       setError("Verification failed. Please retry.");
@@ -344,7 +367,35 @@ export function TrackOrderPage() {
     }
   }
 
-  async function handleCreateOrSignInAndLink(e: React.FormEvent) {
+  async function handleRequestAccountLinkOtp(e: React.FormEvent) {
+    e.preventDefault();
+    setLinkErr("");
+    setLinkMsg("");
+    setLinkBusy(true);
+    try {
+      const res = await requestBuyerAuthOtpFn({
+        data: {
+          email: linkForm.email.trim(),
+          mode: linkMode === "register" ? "signup" : "signin",
+        },
+      });
+      if (!res.ok) {
+        setLinkErr(res.message);
+        return;
+      }
+      setLinkOtpMeta({
+        maskedEmail: res.data.maskedEmail,
+        deliveredViaProvider: res.data.deliveredViaProvider,
+        devPreviewOtp: res.data.devPreviewOtp,
+      });
+      setLinkOtpCode("");
+      setLinkOtpStage("otp");
+    } finally {
+      setLinkBusy(false);
+    }
+  }
+
+  async function handleVerifyAccountLinkOtp(e: React.FormEvent) {
     e.preventDefault();
     setLinkErr("");
     setLinkMsg("");
@@ -352,40 +403,43 @@ export function TrackOrderPage() {
     try {
       if (linkMode === "register") {
         const firstOrder = orders[0];
-        const signUpRes = await customerSignUpFn({
+        const signUpRes = await verifyBuyerSignUpOtpFn({
           data: {
             businessName: linkForm.businessName.trim() || firstOrder?.businessName || "",
             contactPerson: linkForm.contactPerson.trim() || firstOrder?.contactPerson || "",
-            phone: linkForm.phone.trim() || phone.trim(),
+            phone: linkForm.phone.trim() || phone.trim() || "9829000000",
             email: linkForm.email.trim(),
             gstin: linkForm.gstin.trim().toUpperCase(),
-            password: linkForm.password,
+            otp: linkOtpCode.trim(),
           },
         });
         if (!signUpRes.ok) {
           setLinkErr(signUpRes.message);
           return;
         }
-        setSignedInEmail(signUpRes.data.email);
+        setSignedInEmail(signUpRes.data.customer.email);
       } else {
-        const signInRes = await customerSignInFn({
-          data: { email: linkForm.email.trim(), password: linkForm.password },
+        const signInRes = await verifyBuyerLoginOtpFn({
+          data: { email: linkForm.email.trim(), otp: linkOtpCode.trim() },
         });
         if (!signInRes.ok) {
           setLinkErr(signInRes.message);
           return;
         }
-        setSignedInEmail(signInRes.data.email);
+        setSignedInEmail(signInRes.data.customer.email);
       }
 
       const linkRes = await linkCurrentGuestSessionFn();
+      setLinkOtpStage("details");
+      setLinkOtpCode("");
+      setLinkOtpMeta(null);
       if (!linkRes.ok) {
         setLinkErr(linkRes.message);
       } else {
         setLinkMsg(
           linkRes.data.linkedOrderCount > 0
             ? `Account ready! Linked ${linkRes.data.linkedOrderCount} previous guest order(s) to your account.`
-            : "Signed in successfully.",
+            : "Account verified and signed in! Your verified orders are linked.",
         );
         await loadTrackedOrders();
       }
@@ -414,16 +468,15 @@ export function TrackOrderPage() {
         </div>
       </header>
 
-      <main className="mx-auto max-w-5xl px-6 py-12">
+      <main className="mx-auto max-w-5xl px-4 sm:px-6 py-8 sm:py-12 overflow-x-hidden">
         <div className="max-w-2xl">
-          <p className="eyebrow">Guest Order Tracking &amp; Quotation Approval</p>
-          <h1 className="mt-3 font-display text-4xl leading-tight sm:text-5xl">
+          <p className="eyebrow">Order Tracking &amp; Quotation Approval</p>
+          <h1 className="mt-3 font-display text-3xl sm:text-5xl leading-tight">
             Track Your <em className="text-gold">Bulk Order.</em>
           </h1>
           <p className="mt-3 text-sm text-muted-foreground leading-relaxed">
-            No account required. Verify your registered mobile number with a one-time code to check
-            live order status, review formal quotations, approve revised rates, and follow dispatch
-            updates.
+            Verify your order email address with a one-time Email OTP to check live order status,
+            review formal quotations, approve revised rates, and follow dispatch updates.
           </p>
         </div>
 
@@ -448,12 +501,43 @@ export function TrackOrderPage() {
           </div>
         ) : !verified ? (
           <div className="mt-8 grid gap-6 lg:grid-cols-[1.2fr_0.8fr]">
-            <div className="rounded-2xl border border-border bg-card p-6 sm:p-8">
+            <div className="rounded-2xl border border-border bg-card p-5 sm:p-8">
               {otpStage === "lookup" ? (
                 <form onSubmit={handleRequestOtp} className="space-y-4">
                   <div className="flex items-center gap-2 text-sm font-semibold text-foreground">
-                    <ShieldCheck className="h-4 w-4 text-primary" />
-                    Step 1 — Verify Order Reference &amp; Mobile Number
+                    <ShieldCheck className="h-4 w-4 text-primary shrink-0" />
+                    Step 1 — Verify Order Reference &amp; Email
+                  </div>
+
+                  <div className="grid grid-cols-2 gap-1 rounded-lg border border-border bg-background p-1 text-xs font-medium">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setLookupBy("email");
+                        setError("");
+                      }}
+                      className={`rounded-md py-1.5 transition cursor-pointer ${
+                        lookupBy === "email"
+                          ? "bg-primary text-primary-foreground"
+                          : "text-muted-foreground hover:text-foreground"
+                      }`}
+                    >
+                      Verify via Email
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setLookupBy("phone");
+                        setError("");
+                      }}
+                      className={`rounded-md py-1.5 transition cursor-pointer ${
+                        lookupBy === "phone"
+                          ? "bg-primary text-primary-foreground"
+                          : "text-muted-foreground hover:text-foreground"
+                      }`}
+                    >
+                      Older Order (Mobile)
+                    </button>
                   </div>
 
                   <label className="block text-sm text-muted-foreground">
@@ -468,17 +552,31 @@ export function TrackOrderPage() {
                     />
                   </label>
 
-                  <label className="block text-sm text-muted-foreground">
-                    Registered Mobile Number *
-                    <input
-                      type="tel"
-                      required
-                      value={phone}
-                      onChange={(e) => setPhone(e.target.value)}
-                      placeholder="10-digit mobile number used during checkout"
-                      className="mt-1.5 w-full rounded-lg border border-input bg-background px-3.5 py-2.5 text-sm text-foreground outline-none focus:border-primary"
-                    />
-                  </label>
+                  {lookupBy === "email" ? (
+                    <label className="block text-sm text-muted-foreground">
+                      Order Email Address *
+                      <input
+                        type="email"
+                        required
+                        value={email}
+                        onChange={(e) => setEmail(e.target.value)}
+                        placeholder="orders@company.com used during checkout"
+                        className="mt-1.5 w-full rounded-lg border border-input bg-background px-3.5 py-2.5 text-sm text-foreground outline-none focus:border-primary"
+                      />
+                    </label>
+                  ) : (
+                    <label className="block text-sm text-muted-foreground">
+                      Registered Mobile Number *
+                      <input
+                        type="tel"
+                        required
+                        value={phone}
+                        onChange={(e) => setPhone(e.target.value)}
+                        placeholder="10-digit mobile number used during checkout"
+                        className="mt-1.5 w-full rounded-lg border border-input bg-background px-3.5 py-2.5 text-sm text-foreground outline-none focus:border-primary"
+                      />
+                    </label>
+                  )}
 
                   <button
                     type="submit"
@@ -488,22 +586,22 @@ export function TrackOrderPage() {
                     {busy ? (
                       <>
                         <Loader2 className="h-4 w-4 animate-spin" />
-                        Checking order &amp; preparing OTP…
+                        Checking order &amp; emailing OTP…
                       </>
                     ) : (
                       <>
                         <KeyRound className="h-4 w-4" />
-                        Send Verification OTP
+                        Send Email Verification OTP
                       </>
                     )}
                   </button>
                 </form>
               ) : (
                 <form onSubmit={handleVerifyOtp} className="space-y-4">
-                  <div className="flex items-center justify-between gap-2">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
                     <span className="flex items-center gap-2 text-sm font-semibold text-foreground">
-                      <KeyRound className="h-4 w-4 text-primary" />
-                      Step 2 — Enter 6-Digit Verification Code
+                      <KeyRound className="h-4 w-4 text-primary shrink-0" />
+                      Step 2 — Enter 6-Digit Email Code
                     </span>
                     <button
                       type="button"
@@ -517,23 +615,25 @@ export function TrackOrderPage() {
                     </button>
                   </div>
 
-                  <p className="text-xs text-muted-foreground">
+                  <p className="text-xs text-muted-foreground break-words">
                     Order Reference:{" "}
-                    <strong className="text-foreground">{otpMeta?.orderNumber}</strong> · Mobile:{" "}
-                    <strong className="text-foreground">{otpMeta?.maskedPhone}</strong>
+                    <strong className="text-foreground">{otpMeta?.orderNumber}</strong> · Email:{" "}
+                    <strong className="text-foreground">
+                      {otpMeta?.maskedEmail || otpMeta?.maskedPhone}
+                    </strong>
                   </p>
 
                   {otpMeta?.deliveredViaProvider ? (
                     <div className="rounded-xl border border-emerald-500/40 bg-emerald-500/10 p-3 text-xs text-emerald-400">
-                      A 6-digit verification code has been sent to {otpMeta.maskedPhone}. Valid for
-                      10 minutes.
+                      A 6-digit verification code has been emailed to {otpMeta.maskedEmail}. Valid
+                      for 10 minutes.
                     </div>
                   ) : (
                     <div className="rounded-xl border border-amber-500/40 bg-amber-500/10 p-3 text-xs text-amber-300 space-y-1.5">
                       <p className="font-medium text-amber-200">
-                        Live SMS / WhatsApp gateway is not yet configured on this server.
+                        Live email delivery is not yet configured on this server.
                       </p>
-                      {otpMeta?.devPreviewOtp ? (
+                      {import.meta.env.DEV && otpMeta?.devPreviewOtp ? (
                         <p>
                           Local verification code for testing:{" "}
                           <strong className="rounded bg-background/80 px-2 py-0.5 font-mono text-sm text-primary">
@@ -542,8 +642,11 @@ export function TrackOrderPage() {
                         </p>
                       ) : (
                         <p>
-                          Please contact {business.tradeName} at {business.phone} for assistance
-                          while SMS/WhatsApp credentials are being configured.
+                          Please contact {business.tradeName} at{" "}
+                          <a href={`mailto:${business.email}`} className="underline">
+                            {business.email}
+                          </a>{" "}
+                          for assistance while live email credentials are being configured.
                         </p>
                       )}
                     </div>
@@ -597,8 +700,9 @@ export function TrackOrderPage() {
                 <li className="flex items-start gap-2.5">
                   <ShieldCheck className="mt-0.5 h-4 w-4 shrink-0 text-primary" />
                   <span>
-                    <strong className="text-foreground">Private by default:</strong> Only the mobile
-                    number registered on the order can access its details and quotations.
+                    <strong className="text-foreground">Private by default:</strong> Only the email
+                    address (or contact) registered on the order can access its details and
+                    quotations via Email OTP.
                   </span>
                 </li>
                 <li className="flex items-start gap-2.5">
@@ -636,13 +740,13 @@ export function TrackOrderPage() {
             <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-border bg-card px-5 py-4">
               <div className="flex items-center gap-2.5">
                 <ShieldCheck className="h-5 w-5 text-emerald-400" />
-                <div>
-                  <p className="text-sm font-medium text-foreground">
-                    Verified Mobile: <span className="font-mono">{phoneMasked}</span>
+                <div className="min-w-0">
+                  <p className="text-sm font-medium text-foreground break-all">
+                    Verified Contact: <span className="font-mono">{verifiedContact}</span>
                   </p>
                   <p className="text-xs text-muted-foreground">
                     Showing {orders.length} order{orders.length === 1 ? "" : "s"} associated with
-                    this verified mobile number.
+                    your verified session.
                   </p>
                 </div>
               </div>
@@ -724,105 +828,149 @@ export function TrackOrderPage() {
                 )}
 
                 {linkPanelOpen && !signedInEmail && (
-                  <form
-                    onSubmit={handleCreateOrSignInAndLink}
-                    className="mt-4 space-y-3 border-t border-border pt-4"
-                  >
-                    <div className="flex gap-2">
-                      <button
-                        type="button"
-                        onClick={() => setLinkMode("register")}
-                        className={`rounded-lg px-3 py-1.5 text-xs font-medium cursor-pointer ${
-                          linkMode === "register"
-                            ? "bg-gold text-primary-foreground"
-                            : "border border-border text-muted-foreground"
-                        }`}
-                      >
-                        Create New Account
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => setLinkMode("signin")}
-                        className={`rounded-lg px-3 py-1.5 text-xs font-medium cursor-pointer ${
-                          linkMode === "signin"
-                            ? "bg-gold text-primary-foreground"
-                            : "border border-border text-muted-foreground"
-                        }`}
-                      >
-                        Link to Existing Account
-                      </button>
-                    </div>
+                  linkOtpStage === "details" ? (
+                    <form
+                      onSubmit={handleRequestAccountLinkOtp}
+                      className="mt-4 space-y-3 border-t border-border pt-4"
+                    >
+                      <div className="flex flex-wrap gap-2">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setLinkMode("register");
+                            setLinkErr("");
+                          }}
+                          className={`rounded-lg px-3 py-1.5 text-xs font-medium cursor-pointer ${
+                            linkMode === "register"
+                              ? "bg-gold text-primary-foreground"
+                              : "border border-border text-muted-foreground"
+                          }`}
+                        >
+                          Create New Account
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setLinkMode("signin");
+                            setLinkErr("");
+                          }}
+                          className={`rounded-lg px-3 py-1.5 text-xs font-medium cursor-pointer ${
+                            linkMode === "signin"
+                              ? "bg-gold text-primary-foreground"
+                              : "border border-border text-muted-foreground"
+                          }`}
+                        >
+                          Link to Existing Account
+                        </button>
+                      </div>
 
-                    <div className="grid gap-3 sm:grid-cols-2">
-                      {linkMode === "register" && (
-                        <>
-                          <input
-                            type="text"
-                            required
-                            value={linkForm.businessName}
-                            onChange={(e) =>
-                              setLinkForm((f) => ({ ...f, businessName: e.target.value }))
-                            }
-                            placeholder="Company / Business Name *"
-                            className="rounded-lg border border-input bg-background px-3 py-2 text-xs text-foreground outline-none focus:border-primary"
-                          />
-                          <input
-                            type="text"
-                            required
-                            value={linkForm.contactPerson}
-                            onChange={(e) =>
-                              setLinkForm((f) => ({ ...f, contactPerson: e.target.value }))
-                            }
-                            placeholder="Contact Person *"
-                            className="rounded-lg border border-input bg-background px-3 py-2 text-xs text-foreground outline-none focus:border-primary"
-                          />
-                          <input
-                            type="tel"
-                            required
-                            value={linkForm.phone}
-                            onChange={(e) => setLinkForm((f) => ({ ...f, phone: e.target.value }))}
-                            placeholder="Mobile Number *"
-                            className="rounded-lg border border-input bg-background px-3 py-2 text-xs text-foreground outline-none focus:border-primary"
-                          />
-                          <input
-                            type="text"
-                            value={linkForm.gstin}
-                            onChange={(e) =>
-                              setLinkForm((f) => ({ ...f, gstin: e.target.value.toUpperCase() }))
-                            }
-                            placeholder="GSTIN (Optional)"
-                            className="rounded-lg border border-input bg-background px-3 py-2 text-xs uppercase text-foreground outline-none focus:border-primary"
-                          />
-                        </>
+                      <div className="grid gap-3 sm:grid-cols-2">
+                        {linkMode === "register" && (
+                          <>
+                            <input
+                              type="text"
+                              required
+                              value={linkForm.businessName}
+                              onChange={(e) =>
+                                setLinkForm((f) => ({ ...f, businessName: e.target.value }))
+                              }
+                              placeholder="Company / Business Name *"
+                              className="rounded-lg border border-input bg-background px-3 py-2 text-xs text-foreground outline-none focus:border-primary"
+                            />
+                            <input
+                              type="text"
+                              required
+                              value={linkForm.contactPerson}
+                              onChange={(e) =>
+                                setLinkForm((f) => ({ ...f, contactPerson: e.target.value }))
+                              }
+                              placeholder="Contact Person *"
+                              className="rounded-lg border border-input bg-background px-3 py-2 text-xs text-foreground outline-none focus:border-primary"
+                            />
+                            <input
+                              type="tel"
+                              required
+                              value={linkForm.phone}
+                              onChange={(e) => setLinkForm((f) => ({ ...f, phone: e.target.value }))}
+                              placeholder="Mobile Number *"
+                              className="rounded-lg border border-input bg-background px-3 py-2 text-xs text-foreground outline-none focus:border-primary"
+                            />
+                            <input
+                              type="text"
+                              value={linkForm.gstin}
+                              onChange={(e) =>
+                                setLinkForm((f) => ({ ...f, gstin: e.target.value.toUpperCase() }))
+                              }
+                              placeholder="GSTIN (Optional)"
+                              className="rounded-lg border border-input bg-background px-3 py-2 text-xs uppercase text-foreground outline-none focus:border-primary"
+                            />
+                          </>
+                        )}
+                        <input
+                          type="email"
+                          required
+                          value={linkForm.email}
+                          onChange={(e) => setLinkForm((f) => ({ ...f, email: e.target.value }))}
+                          placeholder="Email Address *"
+                          className="rounded-lg border border-input bg-background px-3 py-2 text-xs text-foreground outline-none focus:border-primary sm:col-span-2"
+                        />
+                      </div>
+                      <button
+                        type="submit"
+                        disabled={linkBusy}
+                        className="inline-flex items-center gap-2 rounded-lg bg-gold px-4 py-2 text-xs font-semibold text-primary-foreground shadow-gold hover:brightness-110 disabled:opacity-60 cursor-pointer"
+                      >
+                        {linkBusy ? "Sending Email OTP…" : "Send Email OTP & Continue"}
+                      </button>
+                    </form>
+                  ) : (
+                    <form
+                      onSubmit={handleVerifyAccountLinkOtp}
+                      className="mt-4 space-y-3 border-t border-border pt-4"
+                    >
+                      <p className="text-xs text-muted-foreground">
+                        Enter the 6-digit Email OTP sent to{" "}
+                        <strong className="text-foreground">
+                          {linkOtpMeta?.maskedEmail || linkForm.email}
+                        </strong>
+                        .
+                      </p>
+                      {import.meta.env.DEV && linkOtpMeta && !linkOtpMeta.deliveredViaProvider && linkOtpMeta.devPreviewOtp && (
+                        <p className="text-xs text-amber-300">
+                          Local verification code:{" "}
+                          <strong className="font-mono text-primary">{linkOtpMeta.devPreviewOtp}</strong>
+                        </p>
                       )}
                       <input
-                        type="email"
+                        type="text"
+                        inputMode="numeric"
+                        maxLength={6}
                         required
-                        value={linkForm.email}
-                        onChange={(e) => setLinkForm((f) => ({ ...f, email: e.target.value }))}
-                        placeholder="Email Address *"
-                        className="rounded-lg border border-input bg-background px-3 py-2 text-xs text-foreground outline-none focus:border-primary"
-                      />
-                      <input
-                        type="password"
-                        required
-                        minLength={linkMode === "register" ? 8 : 1}
-                        value={linkForm.password}
-                        onChange={(e) => setLinkForm((f) => ({ ...f, password: e.target.value }))}
-                        placeholder={
-                          linkMode === "register" ? "Choose Password (min 8 chars) *" : "Password *"
+                        value={linkOtpCode}
+                        onChange={(e) =>
+                          setLinkOtpCode(e.target.value.replace(/\D/g, "").slice(0, 6))
                         }
-                        className="rounded-lg border border-input bg-background px-3 py-2 text-xs text-foreground outline-none focus:border-primary"
+                        placeholder="Enter 6-digit Email OTP"
+                        className="w-full max-w-xs rounded-lg border border-input bg-background px-3 py-2 text-center font-mono text-sm tracking-[0.3em] text-foreground outline-none focus:border-primary"
                       />
-                    </div>
-                    <button
-                      type="submit"
-                      disabled={linkBusy}
-                      className="inline-flex items-center gap-2 rounded-lg bg-gold px-4 py-2 text-xs font-semibold text-primary-foreground shadow-gold hover:brightness-110 disabled:opacity-60 cursor-pointer"
-                    >
-                      {linkBusy ? "Linking…" : "Continue & Link Verified Orders"}
-                    </button>
-                  </form>
+                      <div className="flex flex-wrap gap-2">
+                        <button
+                          type="submit"
+                          disabled={linkBusy || linkOtpCode.length !== 6}
+                          className="inline-flex items-center gap-2 rounded-lg bg-gold px-4 py-2 text-xs font-semibold text-primary-foreground shadow-gold hover:brightness-110 disabled:opacity-60 cursor-pointer"
+                        >
+                          {linkBusy ? "Verifying & Linking…" : "Verify OTP & Link Orders"}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setLinkOtpStage("details")}
+                          className="rounded-lg border border-border px-3 py-2 text-xs text-muted-foreground hover:text-foreground cursor-pointer"
+                        >
+                          Back
+                        </button>
+                      </div>
+                    </form>
+                  )
                 )}
               </div>
             )}

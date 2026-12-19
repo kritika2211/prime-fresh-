@@ -1,7 +1,8 @@
-import { useEffect, useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import {
   Archive,
-  Building2,
+  ArrowLeft,
+  ChevronRight,
   Download,
   Edit3,
   FileText,
@@ -29,8 +30,10 @@ import {
 import {
   AdminAlert,
   AdminEmpty,
+  AdminExpandable,
   AdminLoading,
   StatusBadge,
+  adminBtnCompact,
   adminBtnDanger,
   adminBtnPrimary,
   adminBtnSecondary,
@@ -70,6 +73,7 @@ export function CustomersModule({
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState<{ type: "success" | "error"; text: string } | null>(null);
 
+  const detailRef = useRef<HTMLDivElement | null>(null);
   const canManage = hasPermission(principal.permissions, "customers.manage");
   const canQuote = hasPermission(principal.permissions, "quotations.manage");
 
@@ -85,8 +89,16 @@ export function CustomersModule({
     setSelectedId(id);
     setEditing(false);
     const res = await fetchAdminCustomerDetail({ data: { id } });
-    if (res.ok) setDetail(res.data);
-    else setNotice({ type: "error", text: res.message });
+    if (res.ok) {
+      setDetail(res.data);
+      if (typeof window !== "undefined" && window.innerWidth < 1280) {
+        requestAnimationFrame(() => {
+          detailRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
+        });
+      }
+    } else {
+      setNotice({ type: "error", text: res.message });
+    }
   }
 
   useEffect(() => {
@@ -150,7 +162,7 @@ export function CustomersModule({
   const editShipping = detail?.addresses.find((a) => String(a["address_type"]) === "shipping");
 
   return (
-    <div className="space-y-5">
+    <div className="space-y-3.5 lg:space-y-5">
       {notice && (
         <AdminAlert
           type={notice.type}
@@ -159,75 +171,81 @@ export function CustomersModule({
         />
       )}
 
-      <div className="admin-card flex flex-wrap items-center justify-between gap-3 rounded-xl p-3.5">
+      <div className="flex items-center gap-2">
         <form
           onSubmit={(e) => {
             e.preventDefault();
             void loadList();
           }}
-          className="relative flex-1 min-w-[220px]"
+          className="relative flex-1 min-w-0"
         >
           <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
           <input
             type="search"
             value={search}
             onChange={(e) => setSearch(e.target.value)}
-            placeholder="Search customer name, contact person, phone, or GSTIN…"
+            placeholder="Search buyer, phone, GSTIN…"
             className={`${adminInput} pl-9`}
           />
         </form>
-        <div className="flex flex-wrap items-center gap-2">
-          {rows.length > 0 && (
-            <button
-              type="button"
-              onClick={() =>
-                downloadCsvFile(
-                  toCsv(
-                    [
-                      "Customer Code",
-                      "Business Name",
-                      "Contact Person",
-                      "Phone",
-                      "Email",
-                      "GSTIN",
-                      "Category",
-                      "Enquiries",
-                      "Quotations",
-                      "Orders",
-                    ],
-                    rows.map((c) => [
-                      c.customer_code,
-                      c.business_name,
-                      c.contact_person,
-                      c.phone,
-                      c.email,
-                      c.gstin,
-                      c.category,
-                      c.enquiries_count,
-                      c.quotations_count,
-                      c.orders_count,
-                    ]),
-                  ),
-                  `prime-fresh-customers-${new Date().toISOString().slice(0, 10)}.csv`,
-                )
-              }
-              className={adminBtnSecondary}
-            >
-              <Download className="h-3.5 w-3.5" /> Export CSV
-            </button>
-          )}
-          {canManage && (
-            <button type="button" onClick={() => setCreating((v) => !v)} className={adminBtnPrimary}>
-              <Plus className="h-3.5 w-3.5" /> {creating ? "Close Form" : "Add Customer"}
-            </button>
-          )}
-        </div>
+        {rows.length > 0 && (
+          <button
+            type="button"
+            onClick={() =>
+              downloadCsvFile(
+                toCsv(
+                  [
+                    "Customer Code",
+                    "Business Name",
+                    "Contact Person",
+                    "Phone",
+                    "Email",
+                    "GSTIN",
+                    "Category",
+                    "Enquiries",
+                    "Quotations",
+                    "Orders",
+                  ],
+                  rows.map((c) => [
+                    c.customer_code,
+                    c.business_name,
+                    c.contact_person,
+                    c.phone,
+                    c.email,
+                    c.gstin,
+                    c.category,
+                    c.enquiries_count,
+                    c.quotations_count,
+                    c.orders_count,
+                  ]),
+                ),
+                `prime-fresh-customers-${new Date().toISOString().slice(0, 10)}.csv`,
+              )
+            }
+            className={`${adminBtnCompact} shrink-0`}
+            aria-label="Export CSV"
+          >
+            <Download className="h-3.5 w-3.5" />
+            <span className="hidden sm:inline">CSV</span>
+          </button>
+        )}
+        {canManage && (
+          <button
+            type="button"
+            onClick={() => setCreating((v) => !v)}
+            className={`${adminBtnPrimary} shrink-0`}
+          >
+            <Plus className="h-4 w-4" />
+            <span className="sm:hidden">{creating ? "Close" : "Add"}</span>
+            <span className="hidden sm:inline">{creating ? "Close Form" : "Add Customer"}</span>
+          </button>
+        )}
       </div>
 
       {creating && canManage && (
         <form
           onSubmit={(e) => void handleSave(e)}
-          className="admin-card rounded-xl p-5 grid gap-4 sm:grid-cols-2"
+          className="admin-card rounded-xl p-3.5 sm:p-5 grid gap-3 sm:gap-4 sm:grid-cols-2"
         >
           <div className="sm:col-span-2">
             <h3 className="text-base font-semibold text-foreground">Add a New Customer</h3>
@@ -292,63 +310,70 @@ export function CustomersModule({
         ) : rows.length === 0 ? (
           <AdminEmpty
             title="No customers added yet"
-            description="Click “Add Customer” above, or open an enquiry and save the buyer."
+            description="Tap “Add” above, or open an enquiry and save the buyer."
           />
         ) : (
-          <div className="grid gap-3.5 sm:grid-cols-2">
+          <div className={selectedId ? "hidden xl:grid gap-3.5 sm:grid-cols-2" : "grid gap-3 sm:grid-cols-2"}>
             {rows.map((c) => (
               <div
                 key={c.id}
-                className={`admin-card-interactive rounded-xl p-4 space-y-3 ${
+                role="button"
+                tabIndex={0}
+                onClick={() => void loadDetail(c.id)}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter" || e.key === " ") {
+                    e.preventDefault();
+                    void loadDetail(c.id);
+                  }
+                }}
+                className={`admin-card-interactive rounded-2xl p-4 space-y-2.5 cursor-pointer ${
                   selectedId === c.id ? "!border-primary ring-1 ring-primary/30" : ""
                 }`}
               >
                 <div className="flex items-start justify-between gap-2">
                   <div className="min-w-0">
-                    <p className="font-mono text-[11px] font-semibold text-primary">
+                    <p className="font-mono text-xs font-semibold text-primary">
                       {c.customer_code}
                     </p>
-                    <h3 className="mt-0.5 truncate text-base font-semibold text-foreground">
+                    <h3 className="mt-0.5 truncate text-[15px] font-semibold text-foreground">
                       {c.business_name}
                     </h3>
-                    <p className="truncate text-xs text-muted-foreground">
+                    <p className="truncate text-[13px] text-muted-foreground">
                       {c.contact_person} · {c.phone}
                     </p>
                   </div>
-                  <Building2 className="h-4 w-4 shrink-0 text-muted-foreground" />
+                  <ChevronRight className="h-4 w-4 shrink-0 text-muted-foreground mt-1" />
                 </div>
-                {c.gstin && (
-                  <p className="font-mono text-[11px] text-muted-foreground">GSTIN: {c.gstin}</p>
-                )}
-                <div className="grid grid-cols-3 gap-2 rounded-lg bg-background/50 p-2 text-center text-xs">
-                  <div>
-                    <span className="block font-semibold tabular-nums">{c.enquiries_count}</span>
-                    <span className="text-[11px] text-muted-foreground">Enquiries</span>
-                  </div>
-                  <div>
-                    <span className="block font-semibold tabular-nums">{c.quotations_count}</span>
-                    <span className="text-[11px] text-muted-foreground">Quotes</span>
-                  </div>
-                  <div>
-                    <span className="block font-semibold tabular-nums">{c.orders_count}</span>
-                    <span className="text-[11px] text-muted-foreground">Orders</span>
-                  </div>
+
+                <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-muted-foreground">
+                  <span>
+                    {c.orders_count} {c.orders_count === 1 ? "order" : "orders"} ·{" "}
+                    {c.quotations_count} {c.quotations_count === 1 ? "quote" : "quotes"} ·{" "}
+                    {c.enquiries_count} {c.enquiries_count === 1 ? "enquiry" : "enquiries"}
+                  </span>
+                  {c.gstin && <span className="font-mono">GSTIN: {c.gstin}</span>}
                 </div>
-                <div className="flex flex-wrap gap-2">
-                  <button
-                    type="button"
-                    onClick={() => void loadDetail(c.id)}
-                    className={adminBtnSecondary}
-                  >
-                    Open History
-                  </button>
+
+                <div
+                  onClick={(e) => e.stopPropagation()}
+                  onKeyDown={(e) => e.stopPropagation()}
+                  className="flex flex-wrap items-center gap-2 border-t border-border/70 pt-3"
+                >
+                  {c.phone && (
+                    <a
+                      href={`tel:${c.phone.replace(/[^+\d]/g, "")}`}
+                      className={adminBtnCompact}
+                    >
+                      <Phone className="h-3.5 w-3.5" /> Call
+                    </a>
+                  )}
                   {canQuote && (
                     <button
                       type="button"
                       onClick={() => onStartQuotation(c.id)}
-                      className={adminBtnPrimary}
+                      className={`${adminBtnPrimary} ml-auto`}
                     >
-                      <FileText className="h-3.5 w-3.5" /> Create Quotation
+                      <FileText className="h-3.5 w-3.5" /> Quote
                     </button>
                   )}
                 </div>
@@ -359,9 +384,21 @@ export function CustomersModule({
 
         {/* Complete Customer History & Edit Panel */}
         {selectedId && detail && (
-          <div className="admin-card rounded-xl p-5 space-y-5">
+          <div ref={detailRef} className="space-y-3">
+            <button
+              type="button"
+              onClick={() => {
+                setSelectedId(null);
+                setDetail(null);
+                setEditing(false);
+              }}
+              className={`${adminBtnSecondary} xl:hidden`}
+            >
+              <ArrowLeft className="h-4 w-4" /> All Customers
+            </button>
+            <div className="admin-card rounded-2xl p-3.5 sm:p-5 space-y-4 lg:space-y-5">
             <div className="flex items-start justify-between gap-2 border-b border-border pb-3">
-              <div>
+              <div className="min-w-0">
                 <p className="font-mono text-xs font-semibold text-primary">
                   {String(detail.customer["customer_code"])}
                 </p>
@@ -369,12 +406,12 @@ export function CustomersModule({
                   {String(detail.customer["business_name"])}
                 </h3>
               </div>
-              <div className="flex items-center gap-1.5">
+              <div className="flex shrink-0 items-center gap-1.5">
                 {canManage && (
                   <button
                     type="button"
                     onClick={() => setEditing((v) => !v)}
-                    className={adminBtnSecondary}
+                    className={`${adminBtnCompact} shrink-0 whitespace-nowrap`}
                   >
                     <Edit3 className="h-3.5 w-3.5" /> {editing ? "Cancel Edit" : "Edit"}
                   </button>
@@ -387,7 +424,7 @@ export function CustomersModule({
                     setDetail(null);
                     setEditing(false);
                   }}
-                  className="rounded-lg border border-border p-1.5 text-muted-foreground hover:text-foreground cursor-pointer"
+                  className="shrink-0 rounded-lg border border-border p-1.5 text-muted-foreground hover:text-foreground cursor-pointer"
                 >
                   <X className="h-4 w-4" />
                 </button>
@@ -496,25 +533,42 @@ export function CustomersModule({
               </form>
             ) : (
               <>
-                {/* Customer Payment & Business Summary */}
-                <div className="grid grid-cols-3 gap-2.5 text-xs">
-                  <div className="rounded-lg border border-border bg-background/50 p-3">
-                    <p className="text-muted-foreground">Total Purchases</p>
-                    <p className="mt-1 text-base font-semibold tabular-nums text-foreground">
-                      {formatINR(customerTotalPaise)}
-                    </p>
+                {/* Customer Payment & Business Summary (Non-Cramped) */}
+                <div className="border-t border-border/70 pt-3.5 space-y-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2.5">
+                    <div>
+                      <p className="text-xs font-medium text-muted-foreground">Pending Payment</p>
+                      <p
+                        className={`mt-0.5 text-xl font-semibold tabular-nums whitespace-nowrap ${
+                          customerPendingPaise > 0 ? "text-primary" : "text-emerald-300"
+                        }`}
+                      >
+                        {customerPendingPaise > 0 ? formatINR(customerPendingPaise) : "All Paid"}
+                      </p>
+                    </div>
+                    {customerPendingPaise > 0 && onCollectPayment && firstUnpaidOrder && (
+                      <button
+                        type="button"
+                        onClick={() => onCollectPayment(String(firstUnpaidOrder["id"]))}
+                        className={`${adminBtnCompact} shrink-0 whitespace-nowrap`}
+                      >
+                        <IndianRupee className="h-3.5 w-3.5 text-primary" /> Record Payment
+                      </button>
+                    )}
                   </div>
-                  <div className="rounded-lg border border-border bg-background/50 p-3">
-                    <p className="text-muted-foreground">Amount Paid</p>
-                    <p className="mt-1 text-base font-semibold tabular-nums text-emerald-300">
-                      {formatINR(customerPaidPaise)}
-                    </p>
-                  </div>
-                  <div className="rounded-lg border border-primary/25 bg-primary/[0.06] p-3">
-                    <p className="text-muted-foreground">Pending Payment</p>
-                    <p className="mt-1 text-base font-semibold tabular-nums text-primary">
-                      {formatINR(customerPendingPaise)}
-                    </p>
+                  <div className="grid grid-cols-2 gap-3 border-t border-border/50 pt-2.5 text-[13px] tabular-nums">
+                    <div>
+                      <span className="text-muted-foreground">Total Orders Value</span>
+                      <p className="font-semibold text-foreground whitespace-nowrap">
+                        {formatINR(customerTotalPaise)}
+                      </p>
+                    </div>
+                    <div className="text-right">
+                      <span className="text-muted-foreground">Amount Paid</span>
+                      <p className="font-semibold text-emerald-300 whitespace-nowrap">
+                        {formatINR(customerPaidPaise)}
+                      </p>
+                    </div>
                   </div>
                 </div>
 
@@ -523,7 +577,7 @@ export function CustomersModule({
                   {String(detail.customer["phone"] ?? "") && (
                     <a
                       href={`tel:${String(detail.customer["phone"]).replace(/[^+\d]/g, "")}`}
-                      className={adminBtnSecondary}
+                      className={adminBtnCompact}
                     >
                       <Phone className="h-3.5 w-3.5" /> Call
                     </a>
@@ -532,23 +586,14 @@ export function CustomersModule({
                     <button
                       type="button"
                       onClick={() => onStartQuotation(selectedId)}
-                      className={adminBtnPrimary}
+                      className={`${adminBtnPrimary} flex-1 sm:flex-none`}
                     >
-                      <FileText className="h-3.5 w-3.5" /> Create Quotation
-                    </button>
-                  )}
-                  {customerPendingPaise > 0 && onCollectPayment && firstUnpaidOrder && (
-                    <button
-                      type="button"
-                      onClick={() => onCollectPayment(String(firstUnpaidOrder["id"]))}
-                      className={adminBtnSecondary}
-                    >
-                      <IndianRupee className="h-3.5 w-3.5 text-primary" /> Record Payment
+                      <FileText className="h-3.5 w-3.5" /> New Quote
                     </button>
                   )}
                 </div>
 
-                <div className="grid grid-cols-2 gap-3 text-xs border-t border-border pt-3">
+                <div className="grid grid-cols-1 min-[360px]:grid-cols-2 gap-2.5 sm:gap-3 text-xs border-t border-border pt-3">
                   <div>
                     <p className="text-muted-foreground">Contact Person</p>
                     <p className="font-medium">{String(detail.customer["contact_person"])}</p>
@@ -565,7 +610,7 @@ export function CustomersModule({
                   </div>
                   <div>
                     <p className="text-muted-foreground">GSTIN</p>
-                    <p className="font-mono font-medium">
+                    <p className="font-mono font-medium break-all">
                       {String(detail.customer["gstin"] || "—")}
                     </p>
                   </div>
@@ -584,96 +629,114 @@ export function CustomersModule({
                 )}
 
                 {/* Complete History: Orders, Quotations, Enquiries */}
-                <div className="space-y-3 border-t border-border pt-3 text-xs">
-                  <p className="font-semibold text-foreground">
-                    Orders ({detail.orders.length})
-                  </p>
-                  {detail.orders.length === 0 ? (
-                    <p className="text-muted-foreground">No orders placed by this customer yet.</p>
-                  ) : (
-                    detail.orders.map((o) => {
-                      const bal = Math.max(
-                        0,
-                        Number(o["total_paise"] ?? 0) - Number(o["paid_paise"] ?? 0),
-                      );
-                      return (
-                        <div
-                          key={String(o["id"])}
-                          className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-background/50 px-3 py-2"
-                        >
-                          <div>
-                            <span className="font-mono font-semibold text-primary">
-                              {String(o["order_number"])}
+                <div className="space-y-2.5 border-t border-border pt-3 text-xs">
+                  <AdminExpandable
+                    title="Orders"
+                    badge={detail.orders.length}
+                    defaultOpen={detail.orders.length > 0}
+                    className="!bg-background/40 !p-3"
+                  >
+                    <div className="space-y-2">
+                      {detail.orders.length === 0 ? (
+                        <p className="text-muted-foreground">No orders placed yet.</p>
+                      ) : (
+                        detail.orders.map((o) => {
+                          const bal = Math.max(
+                            0,
+                            Number(o["total_paise"] ?? 0) - Number(o["paid_paise"] ?? 0),
+                          );
+                          return (
+                            <div
+                              key={String(o["id"])}
+                              className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-card/70 px-3 py-2"
+                            >
+                              <div>
+                                <span className="font-mono font-semibold text-primary">
+                                  {String(o["order_number"])}
+                                </span>
+                                <span className="ml-2 text-muted-foreground">
+                                  {formatDateIN(String(o["created_at"]))}
+                                </span>
+                              </div>
+                              <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
+                                <span className="font-semibold tabular-nums">
+                                  {formatINR(Number(o["total_paise"]))}
+                                </span>
+                                {bal > 0 && (
+                                  <span className="text-[11px] text-amber-300 tabular-nums">
+                                    (Due {formatINR(bal)})
+                                  </span>
+                                )}
+                                <StatusBadge status={String(o["status"])} />
+                                {onOpenOrders && (
+                                  <button
+                                    type="button"
+                                    onClick={() => onOpenOrders(String(o["id"]))}
+                                    className="inline-flex items-center gap-1 text-primary hover:underline cursor-pointer"
+                                  >
+                                    <ShoppingBag className="h-3 w-3" /> Open
+                                  </button>
+                                )}
+                              </div>
+                            </div>
+                          );
+                        })
+                      )}
+                    </div>
+                  </AdminExpandable>
+
+                  <AdminExpandable
+                    title="Quotations Sent"
+                    badge={detail.quotations.length}
+                    className="!bg-background/40 !p-3"
+                  >
+                    <div className="space-y-2">
+                      {detail.quotations.length === 0 ? (
+                        <p className="text-muted-foreground">No quotations sent yet.</p>
+                      ) : (
+                        detail.quotations.map((q) => (
+                          <div
+                            key={String(q["id"])}
+                            className="flex flex-wrap items-center justify-between gap-1.5 rounded-xl bg-card/70 px-3 py-2"
+                          >
+                            <span className="font-mono font-semibold">
+                              {String(q["quotation_number"])}
                             </span>
-                            <span className="ml-2 text-muted-foreground">
-                              {formatDateIN(String(o["created_at"]))}
+                            <span className="tabular-nums">
+                              {formatINR(Number(q["total_paise"]))}
+                            </span>
+                            <StatusBadge status={String(q["status"])} />
+                          </div>
+                        ))
+                      )}
+                    </div>
+                  </AdminExpandable>
+
+                  <AdminExpandable
+                    title="Enquiries"
+                    badge={detail.enquiries.length}
+                    className="!bg-background/40 !p-3"
+                  >
+                    <div className="space-y-2">
+                      {detail.enquiries.length === 0 ? (
+                        <p className="text-muted-foreground">No enquiries linked.</p>
+                      ) : (
+                        detail.enquiries.map((e) => (
+                          <div
+                            key={String(e["id"])}
+                            className="flex flex-wrap items-center justify-between gap-1.5 rounded-xl bg-card/70 px-3 py-2"
+                          >
+                            <span>
+                              {String(e["enquiry_code"])} · {String(e["product_name"])}
+                            </span>
+                            <span className="text-muted-foreground">
+                              {formatDateIN(String(e["created_at"]))}
                             </span>
                           </div>
-                          <div className="flex items-center gap-2">
-                            <span className="font-semibold tabular-nums">
-                              {formatINR(Number(o["total_paise"]))}
-                            </span>
-                            {bal > 0 && (
-                              <span className="text-[11px] text-amber-300 tabular-nums">
-                                (Due {formatINR(bal)})
-                              </span>
-                            )}
-                            <StatusBadge status={String(o["status"])} />
-                            {onOpenOrders && (
-                              <button
-                                type="button"
-                                onClick={() => onOpenOrders(String(o["id"]))}
-                                className="inline-flex items-center gap-1 text-primary hover:underline cursor-pointer"
-                              >
-                                <ShoppingBag className="h-3 w-3" /> Open
-                              </button>
-                            )}
-                          </div>
-                        </div>
-                      );
-                    })
-                  )}
-
-                  <p className="font-semibold text-foreground pt-2">
-                    Quotations Sent ({detail.quotations.length})
-                  </p>
-                  {detail.quotations.length === 0 ? (
-                    <p className="text-muted-foreground">No quotations sent yet.</p>
-                  ) : (
-                    detail.quotations.map((q) => (
-                      <div
-                        key={String(q["id"])}
-                        className="flex items-center justify-between rounded-lg bg-background/50 px-3 py-2"
-                      >
-                        <span className="font-mono font-semibold">
-                          {String(q["quotation_number"])}
-                        </span>
-                        <span className="tabular-nums">{formatINR(Number(q["total_paise"]))}</span>
-                        <StatusBadge status={String(q["status"])} />
-                      </div>
-                    ))
-                  )}
-
-                  <p className="font-semibold text-foreground pt-2">
-                    Enquiries ({detail.enquiries.length})
-                  </p>
-                  {detail.enquiries.length === 0 ? (
-                    <p className="text-muted-foreground">No enquiries linked.</p>
-                  ) : (
-                    detail.enquiries.map((e) => (
-                      <div
-                        key={String(e["id"])}
-                        className="flex items-center justify-between rounded-lg bg-background/50 px-3 py-2"
-                      >
-                        <span>
-                          {String(e["enquiry_code"])} · {String(e["product_name"])}
-                        </span>
-                        <span className="text-muted-foreground">
-                          {formatDateIN(String(e["created_at"]))}
-                        </span>
-                      </div>
-                    ))
-                  )}
+                        ))
+                      )}
+                    </div>
+                  </AdminExpandable>
                 </div>
 
                 {canManage && (
@@ -703,6 +766,7 @@ export function CustomersModule({
                 )}
               </>
             )}
+            </div>
           </div>
         )}
       </div>

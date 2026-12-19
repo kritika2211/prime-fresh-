@@ -166,6 +166,8 @@ export type QuotationRevisionStatus = (typeof QUOTATION_REVISION_STATUSES)[numbe
 
 export const CUSTOMER_NOTIFICATION_EVENTS = [
   "order_received",
+  "order_accepted",
+  "status_updated",
   "quotation_sent",
   "quotation_revised",
   "quotation_accepted",
@@ -174,9 +176,14 @@ export const CUSTOMER_NOTIFICATION_EVENTS = [
   "order_confirmed",
   "payment_received",
   "processing_started",
+  "ready_for_dispatch",
+  "delivery_scheduled",
   "order_dispatched",
   "order_delivered",
   "order_cancelled",
+  "enquiry_received",
+  "account_welcome",
+  "account_otp",
 ] as const;
 export type CustomerNotificationEvent = (typeof CUSTOMER_NOTIFICATION_EVENTS)[number];
 
@@ -225,63 +232,160 @@ export const orderMessageSchema = z.object({
 });
 export type OrderMessageInput = z.infer<typeof orderMessageSchema>;
 
-export const guestOtpRequestSchema = z.object({
-  orderNumber: z.string().trim().min(3, "Enter your order reference number.").max(60),
-  phone: z
-    .string()
-    .trim()
-    .regex(PHONE_REGEX, "Enter the registered mobile number.")
-    .refine(
-      (v) => /^\d{7,15}$/.test(v.replace(/\D/g, "")),
-      "Phone number must contain 7 to 15 digits.",
-    ),
-});
+export const guestOtpRequestSchema = z
+  .object({
+    orderNumber: z.string().trim().min(3, "Enter your order reference number.").max(60),
+    email: z
+      .string()
+      .trim()
+      .email("Enter the email address used on this order.")
+      .max(254)
+      .optional()
+      .or(z.literal("")),
+    phone: z
+      .string()
+      .trim()
+      .optional()
+      .default("")
+      .refine(
+        (v) => v === "" || (PHONE_REGEX.test(v) && /^\d{7,15}$/.test(v.replace(/\D/g, ""))),
+        "Phone number must contain 7 to 15 digits.",
+      ),
+  })
+  .refine((d) => Boolean(d.email?.trim() || d.phone?.trim()), {
+    message: "Enter your email address (or mobile number for older orders).",
+    path: ["email"],
+  });
 export type GuestOtpRequestInput = z.infer<typeof guestOtpRequestSchema>;
 
-export const guestOtpVerifySchema = z.object({
-  orderNumber: z.string().trim().min(3, "Enter your order reference number.").max(60),
-  phone: z
-    .string()
-    .trim()
-    .regex(PHONE_REGEX, "Enter the registered mobile number.")
-    .refine(
-      (v) => /^\d{7,15}$/.test(v.replace(/\D/g, "")),
-      "Phone number must contain 7 to 15 digits.",
-    ),
-  otp: z
-    .string()
-    .trim()
-    .regex(/^\d{6}$/, "Enter the 6-digit verification code."),
-});
+export const guestOtpVerifySchema = z
+  .object({
+    orderNumber: z.string().trim().min(3, "Enter your order reference number.").max(60),
+    email: z
+      .string()
+      .trim()
+      .email("Enter the email address used on this order.")
+      .max(254)
+      .optional()
+      .or(z.literal("")),
+    phone: z
+      .string()
+      .trim()
+      .optional()
+      .default("")
+      .refine(
+        (v) => v === "" || (PHONE_REGEX.test(v) && /^\d{7,15}$/.test(v.replace(/\D/g, ""))),
+        "Phone number must contain 7 to 15 digits.",
+      ),
+    otp: z
+      .string()
+      .trim()
+      .regex(/^\d{6}$/, "Enter the 6-digit verification code."),
+  })
+  .refine((d) => Boolean(d.email?.trim() || d.phone?.trim()), {
+    message: "Enter your email address (or mobile number for older orders).",
+    path: ["email"],
+  });
 export type GuestOtpVerifyInput = z.infer<typeof guestOtpVerifySchema>;
 
-export const guestLinkOtpRequestSchema = z.object({
-  phone: z
-    .string()
-    .trim()
-    .regex(PHONE_REGEX, "Enter your mobile number.")
-    .refine(
-      (v) => /^\d{7,15}$/.test(v.replace(/\D/g, "")),
-      "Phone number must contain 7 to 15 digits.",
-    ),
-});
+export const guestLinkOtpRequestSchema = z
+  .object({
+    email: z
+      .string()
+      .trim()
+      .email("Enter the email address used on your guest orders.")
+      .max(254)
+      .optional()
+      .or(z.literal("")),
+    phone: z
+      .string()
+      .trim()
+      .optional()
+      .default("")
+      .refine(
+        (v) => v === "" || (PHONE_REGEX.test(v) && /^\d{7,15}$/.test(v.replace(/\D/g, ""))),
+        "Phone number must contain 7 to 15 digits.",
+      ),
+  })
+  .refine((d) => Boolean(d.email?.trim() || d.phone?.trim()), {
+    message: "Enter the email address or mobile number used on your guest orders.",
+    path: ["email"],
+  });
 export type GuestLinkOtpRequestInput = z.infer<typeof guestLinkOtpRequestSchema>;
 
-export const guestLinkOtpVerifySchema = z.object({
-  phone: z
-    .string()
-    .trim()
-    .regex(PHONE_REGEX, "Enter your mobile number.")
-    .refine(
-      (v) => /^\d{7,15}$/.test(v.replace(/\D/g, "")),
-      "Phone number must contain 7 to 15 digits.",
-    ),
+export const guestLinkOtpVerifySchema = z
+  .object({
+    email: z
+      .string()
+      .trim()
+      .email("Enter the email address used on your guest orders.")
+      .max(254)
+      .optional()
+      .or(z.literal("")),
+    phone: z
+      .string()
+      .trim()
+      .optional()
+      .default("")
+      .refine(
+        (v) => v === "" || (PHONE_REGEX.test(v) && /^\d{7,15}$/.test(v.replace(/\D/g, ""))),
+        "Phone number must contain 7 to 15 digits.",
+      ),
+    otp: z
+      .string()
+      .trim()
+      .regex(/^\d{6}$/, "Enter the 6-digit verification code."),
+  })
+  .refine((d) => Boolean(d.email?.trim() || d.phone?.trim()), {
+    message: "Enter the email address or mobile number used on your guest orders.",
+    path: ["email"],
+  });
+export type GuestLinkOtpVerifyInput = z.infer<typeof guestLinkOtpVerifySchema>;
+
+export const buyerOtpRequestSchema = z.object({
+  email: z.string().trim().email("Enter a valid email address.").max(254),
+  mode: z.enum(["signin", "signup"]),
+});
+export type BuyerOtpRequestInput = z.infer<typeof buyerOtpRequestSchema>;
+
+export const buyerLoginOtpVerifySchema = z.object({
+  email: z.string().trim().email("Enter a valid email address.").max(254),
   otp: z
     .string()
     .trim()
     .regex(/^\d{6}$/, "Enter the 6-digit verification code."),
 });
-export type GuestLinkOtpVerifyInput = z.infer<typeof guestLinkOtpVerifySchema>;
+export type BuyerLoginOtpVerifyInput = z.infer<typeof buyerLoginOtpVerifySchema>;
+
+export const buyerSignUpOtpVerifySchema = z.object({
+  email: z.string().trim().email("Enter a valid email address.").max(254),
+  otp: z
+    .string()
+    .trim()
+    .regex(/^\d{6}$/, "Enter the 6-digit verification code."),
+  businessName: z.string().trim().min(1, "Enter your business or company name.").max(160),
+  contactPerson: z.string().trim().min(2, "Enter your full name.").max(120),
+  phone: z
+    .string()
+    .trim()
+    .optional()
+    .default("")
+    .refine(
+      (v) => v === "" || (PHONE_REGEX.test(v) && /^\d{7,15}$/.test(v.replace(/\D/g, ""))),
+      "Phone number must contain 7 to 15 digits if provided.",
+    ),
+  gstin: z
+    .string()
+    .trim()
+    .toUpperCase()
+    .optional()
+    .default("")
+    .refine(
+      (v) => v === "" || /^[A-Z0-9]{15}$/.test(v),
+      "GSTIN must be 15 alphanumeric characters if provided.",
+    ),
+});
+export type BuyerSignUpOtpVerifyInput = z.infer<typeof buyerSignUpOtpVerifySchema>;
 
 export const customerProfileUpdateSchema = z.object({
   businessName: z.string().trim().min(1, "Enter your business or company name.").max(160),
@@ -289,10 +393,11 @@ export const customerProfileUpdateSchema = z.object({
   phone: z
     .string()
     .trim()
-    .regex(PHONE_REGEX, "Enter a valid phone number.")
+    .optional()
+    .default("")
     .refine(
-      (v) => /^\d{7,15}$/.test(v.replace(/\D/g, "")),
-      "Phone number must contain 7 to 15 digits.",
+      (v) => v === "" || (PHONE_REGEX.test(v) && /^\d{7,15}$/.test(v.replace(/\D/g, ""))),
+      "Phone number must contain 7 to 15 digits if provided.",
     ),
   gstin: z
     .string()
@@ -414,10 +519,11 @@ export const customerSignUpSchema = z.object({
   phone: z
     .string()
     .trim()
-    .regex(PHONE_REGEX, "Enter a valid phone number.")
+    .optional()
+    .default("")
     .refine(
-      (v) => /^\d{7,15}$/.test(v.replace(/\D/g, "")),
-      "Phone number must contain 7 to 15 digits.",
+      (v) => v === "" || (PHONE_REGEX.test(v) && /^\d{7,15}$/.test(v.replace(/\D/g, ""))),
+      "Phone number must contain 7 to 15 digits if provided.",
     ),
   email: z.string().trim().email("Enter a valid email address.").max(254),
   gstin: z
@@ -537,10 +643,11 @@ export const publicEnquirySchema = z.object({
   phone: z
     .string()
     .trim()
-    .regex(PHONE_REGEX, "Enter a valid phone number.")
+    .optional()
+    .default("")
     .refine(
-      (v) => /^\d{7,15}$/.test(v.replace(/\D/g, "")),
-      "Phone number must contain 7 to 15 digits.",
+      (v) => v === "" || (PHONE_REGEX.test(v) && /^\d{7,15}$/.test(v.replace(/\D/g, ""))),
+      "Phone number must contain 7 to 15 digits if provided.",
     ),
   gstin: z
     .string()

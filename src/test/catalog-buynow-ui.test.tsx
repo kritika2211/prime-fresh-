@@ -200,7 +200,7 @@ describe("Product Catalogue Cards — Clean First Sight, Product Images, Know Mo
     expect(screen.getByRole("button", { name: "Order Basket (2 items)" })).toBeInTheDocument();
   });
 
-  it("Buy Now adds product and opens Guest Checkout directly without requiring login or email", async () => {
+  it("Buy Now adds product and opens Guest Checkout directly without requiring login or password", async () => {
     submitBulkOrderMock.mockResolvedValueOnce({
       ok: true,
       data: {
@@ -227,7 +227,7 @@ describe("Product Catalogue Cards — Clean First Sight, Product Images, Know Mo
       within(drawer).getByText(/Guest Checkout — No account or password required/i),
     ).toBeInTheDocument();
 
-    // Fill guest details WITHOUT email or password
+    // Fill guest details with email for order confirmations (no login or password required)
     fireEvent.change(within(drawer).getByLabelText(/Business \/ Company Name/i), {
       target: { value: "Pink City Oils" },
     });
@@ -236,6 +236,9 @@ describe("Product Catalogue Cards — Clean First Sight, Product Images, Know Mo
     });
     fireEvent.change(within(drawer).getByLabelText(/Phone Number/i), {
       target: { value: "9829012345" },
+    });
+    fireEvent.change(within(drawer).getByLabelText(/Email Address/i), {
+      target: { value: "vikram@pinkcityoils.in" },
     });
     fireEvent.change(within(drawer).getByLabelText(/Delivery Location \/ Complete Address/i), {
       target: { value: "MI Road, Jaipur" },

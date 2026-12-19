@@ -35,6 +35,8 @@ import { mapCategoryToFamily } from "@frontend/services/cart";
 import {
   AdminAlert,
   AdminLoading,
+  AdminSegmentedTabs,
+  adminBtnCompact,
   adminBtnDanger,
   adminBtnPrimary,
   adminBtnSecondary,
@@ -67,7 +69,13 @@ function bpsToPercentStr(bps: number | null | undefined): string {
   return String(Number((bps / 100).toFixed(2)));
 }
 
-export function PricingLogisticsModule({ principal }: { principal: StaffPrincipal }) {
+export function PricingLogisticsModule({
+  principal,
+  onAddProduct,
+}: {
+  principal: StaffPrincipal;
+  onAddProduct?: () => void;
+}) {
   const [tab, setTab] = useState<PricingTab>("products");
   const [products, setProducts] = useState<ProductDetail[]>([]);
   const [categories, setCategories] = useState<ProductCategoryRow[]>([]);
@@ -384,7 +392,7 @@ export function PricingLogisticsModule({ principal }: { principal: StaffPrincipa
   if (loading) return <AdminLoading label="Loading vendor pricing & delivery settings…" />;
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-4 lg:space-y-6">
       {notice && (
         <AdminAlert
           type={notice.type}
@@ -394,42 +402,35 @@ export function PricingLogisticsModule({ principal }: { principal: StaffPrincipa
       )}
 
       {/* Clean Top Controls */}
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="flex flex-wrap gap-2">
-          {(
-            [
-              ["products", "Product Prices"],
-              ["transport", "Delivery Charges"],
-              ["delivery", "Delivery Time & GST"],
-              ...(config.pricingChangeLog.length > 0
-                ? ([["history", `History (${config.pricingChangeLog.length})`]] as const)
-                : []),
-            ] as const
-          ).map(([key, label]) => (
-            <button
-              key={key}
-              type="button"
-              onClick={() => setTab(key)}
-              className={`rounded-lg border px-3.5 py-2 text-sm font-medium transition cursor-pointer ${
-                tab === key
-                  ? "border-primary/40 bg-primary/15 text-primary"
-                  : "border-border bg-card text-muted-foreground hover:text-foreground"
-              }`}
-            >
-              {label}
-            </button>
-          ))}
-        </div>
+      <div className="flex flex-col gap-2.5 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between sm:gap-3">
+        <AdminSegmentedTabs
+          ariaLabel="Pricing sections"
+          variant="chips"
+          active={tab}
+          onChange={setTab}
+          tabs={[
+            { key: "products", label: "Product Rates" },
+            { key: "transport", label: "Zones" },
+            { key: "delivery", label: "GST & Delivery" },
+            ...(config.pricingChangeLog.length > 0
+              ? [{ key: "history" as const, label: "History", count: config.pricingChangeLog.length }]
+              : []),
+          ]}
+        />
 
-        <div className="flex flex-wrap items-center gap-2">
+        <div
+          className={`grid gap-2 w-full sm:flex sm:w-auto sm:flex-wrap sm:items-center sm:justify-end ${
+            canManage && tab === "products" ? "grid-cols-2" : "grid-cols-1"
+          }`}
+        >
           {canManage && tab === "products" && (
             <button
               type="button"
-              onClick={() => setShowAddProduct((v) => !v)}
-              className={adminBtnSecondary}
+              onClick={() => (onAddProduct ? onAddProduct() : setShowAddProduct((v) => !v))}
+              className={`${adminBtnSecondary} w-full sm:w-auto`}
             >
               <Plus className="h-4 w-4" />
-              {showAddProduct ? "Close" : "Add Product"}
+              {showAddProduct && !onAddProduct ? "Close" : "Add Product"}
             </button>
           )}
           {canManage && tab !== "history" && (
@@ -442,10 +443,17 @@ export function PricingLogisticsModule({ principal }: { principal: StaffPrincipa
                   "Pricing & delivery settings saved and synced live to the website.",
                 )
               }
-              className={adminBtnPrimary}
+              className={`${adminBtnPrimary} w-full sm:w-auto px-3 sm:px-4`}
             >
               <Save className="h-4 w-4" />
-              {saving ? "Saving…" : "Save Changes"}
+              {saving ? (
+                "Saving…"
+              ) : (
+                <>
+                  <span className="min-[360px]:hidden">Save</span>
+                  <span className="hidden min-[360px]:inline">Save Changes</span>
+                </>
+              )}
             </button>
           )}
         </div>
@@ -458,7 +466,7 @@ export function PricingLogisticsModule({ principal }: { principal: StaffPrincipa
           {showAddProduct && canManage && (
             <form
               onSubmit={handleAddNewProduct}
-              className="rounded-xl border border-primary/35 bg-card p-5 grid gap-4 sm:grid-cols-2 lg:grid-cols-3"
+              className="rounded-xl border border-primary/35 bg-card p-3.5 sm:p-5 grid gap-3 sm:gap-4 sm:grid-cols-2 lg:grid-cols-3"
             >
               <h3 className="sm:col-span-2 lg:col-span-3 text-base font-semibold text-foreground">
                 Add New Oil or Seed Product
@@ -543,10 +551,14 @@ export function PricingLogisticsModule({ principal }: { principal: StaffPrincipa
                 key={product.id}
                 className={product.is_active === 0 ? "opacity-70" : ""}
               >
-                <div className="flex flex-wrap items-center justify-between gap-3 px-5 py-3.5 hover:bg-white/[0.02]">
+                <button
+                  type="button"
+                  onClick={() => setExpandedProductId(isExpanded ? null : product.id)}
+                  className="flex w-full flex-wrap items-center justify-between gap-2.5 px-4 py-3.5 text-left hover:bg-white/[0.02] cursor-pointer"
+                >
                   <div className="min-w-0">
                     <div className="flex flex-wrap items-center gap-2">
-                      <h3 className="text-sm font-semibold text-foreground">{product.name}</h3>
+                      <h3 className="text-[15px] font-semibold text-foreground">{product.name}</h3>
                       <span className="text-xs text-muted-foreground">
                         ·{" "}
                         {family === "Oils"
@@ -563,51 +575,49 @@ export function PricingLogisticsModule({ principal }: { principal: StaffPrincipa
                     </div>
                   </div>
 
-                  <div className="flex flex-wrap items-center gap-3">
+                  <div className="flex w-full sm:w-auto flex-wrap items-center justify-between sm:justify-end gap-2 sm:gap-3">
                     <span className="text-sm font-semibold tabular-nums text-primary">
                       {rule.ratePerUnitPaise && rule.ratePerUnitPaise > 0
                         ? `${formatINR(rule.ratePerUnitPaise)} / ${rule.rateUnit === "litres" ? "litre" : "kg"}`
-                        : "Not set"}
+                        : "Rate not set"}
                     </span>
-                    <span
-                      className={`rounded-full px-2.5 py-0.5 text-[11px] font-medium ${
-                        rule.availability === "out_of_stock"
-                          ? "bg-destructive/15 text-destructive"
+                    <div className="flex items-center gap-2">
+                      <span
+                        className={`rounded-full px-2.5 py-0.5 text-xs font-medium ${
+                          rule.availability === "out_of_stock"
+                            ? "bg-rose-500/15 text-rose-300"
+                            : rule.availability === "limited"
+                              ? "bg-amber-500/15 text-amber-300"
+                              : "bg-emerald-500/15 text-emerald-300"
+                        }`}
+                      >
+                        {rule.availability === "out_of_stock"
+                          ? "Out of Stock"
                           : rule.availability === "limited"
-                            ? "bg-amber-500/15 text-amber-300"
-                            : "bg-emerald-500/15 text-emerald-300"
-                      }`}
-                    >
-                      {rule.availability === "out_of_stock"
-                        ? "Out of Stock"
-                        : rule.availability === "limited"
-                          ? "Limited"
-                          : "Available"}
-                    </span>
-                    <button
-                      type="button"
-                      onClick={() => setExpandedProductId(isExpanded ? null : product.id)}
-                      className={adminBtnSecondary}
-                    >
-                      {isExpanded ? (
-                        <>
-                          Close <ChevronUp className="h-3.5 w-3.5" />
-                        </>
-                      ) : (
-                        <>
-                          Edit <ChevronDown className="h-3.5 w-3.5" />
-                        </>
-                      )}
-                    </button>
+                            ? "Limited"
+                            : "Available"}
+                      </span>
+                      <span className="inline-flex items-center gap-1 rounded-lg border border-white/[0.1] bg-white/[0.04] px-2.5 py-1 text-xs font-medium text-foreground">
+                        {isExpanded ? (
+                          <>
+                            Close <ChevronUp className="h-3.5 w-3.5" />
+                          </>
+                        ) : (
+                          <>
+                            Edit <ChevronDown className="h-3.5 w-3.5" />
+                          </>
+                        )}
+                      </span>
+                    </div>
                   </div>
-                </div>
+                </button>
 
                 {isExpanded && (
-                <div className="border-t border-border/70 bg-background/40 px-5 py-4 space-y-4">
+                <div className="border-t border-border/70 bg-background/40 px-3.5 py-3.5 lg:px-5 lg:py-4 space-y-3.5 lg:space-y-4">
                 {/* Essential Product Pricing Fields */}
-                <div className="grid gap-3.5 sm:grid-cols-2 lg:grid-cols-5">
+                <div className="grid grid-cols-2 gap-2.5 sm:gap-3.5 sm:grid-cols-2 lg:grid-cols-5">
                   <label className="text-xs font-medium">
-                    Ex-Factory Price (₹)
+                    Price (₹)
                     <input
                       type="number"
                       min="0"
@@ -687,7 +697,7 @@ export function PricingLogisticsModule({ principal }: { principal: StaffPrincipa
                     />
                   </label>
 
-                  <label className="text-xs font-medium">
+                  <label className="text-xs font-medium col-span-2 lg:col-span-1">
                     Availability
                     <select
                       disabled={!canManage}
@@ -736,7 +746,7 @@ export function PricingLogisticsModule({ principal }: { principal: StaffPrincipa
                         return (
                           <div
                             key={pk.id}
-                            className="flex flex-wrap items-center justify-between gap-3 px-3.5 py-2.5 text-xs"
+                            className="flex flex-wrap items-center justify-between gap-2 sm:gap-3 px-3 py-2 sm:px-3.5 sm:py-2.5 text-xs"
                           >
                             <div className="min-w-0">
                               <p className="font-medium text-foreground">
@@ -747,7 +757,7 @@ export function PricingLogisticsModule({ principal }: { principal: StaffPrincipa
                               </p>
                             </div>
 
-                            <div className="flex flex-wrap items-center gap-2">
+                            <div className="flex w-full sm:w-auto flex-wrap items-center justify-between sm:justify-end gap-2">
                               <label className="flex items-center gap-1.5 text-muted-foreground">
                                 <span>Pack Price (₹):</span>
                                 <input
@@ -766,7 +776,7 @@ export function PricingLogisticsModule({ principal }: { principal: StaffPrincipa
                                       },
                                     }))
                                   }
-                                  className="w-24 rounded-md border border-input bg-card px-2 py-1 text-xs text-foreground tabular-nums outline-none focus:border-primary"
+                                  className="w-20 sm:w-24 rounded-md border border-input bg-card px-2 py-1 text-xs text-foreground tabular-nums outline-none focus:border-primary"
                                 />
                               </label>
 
@@ -776,15 +786,16 @@ export function PricingLogisticsModule({ principal }: { principal: StaffPrincipa
                                     type="button"
                                     disabled={busyId === pk.id}
                                     onClick={() => void handleTogglePackaging(product, pk)}
-                                    className={adminBtnSecondary}
+                                    className={adminBtnCompact}
                                   >
                                     {pk.is_active === 0 ? "Enable" : "Disable"}
                                   </button>
                                   <button
                                     type="button"
+                                    aria-label={`Remove ${pk.name}`}
                                     disabled={busyId === pk.id}
                                     onClick={() => void handleRemovePackaging(product, pk)}
-                                    className={adminBtnDanger}
+                                    className={`${adminBtnDanger} !min-h-10 px-2.5`}
                                   >
                                     <Trash2 className="h-3.5 w-3.5" />
                                   </button>
@@ -800,9 +811,9 @@ export function PricingLogisticsModule({ principal }: { principal: StaffPrincipa
                   {isAddingPack && canManage && (
                     <form
                       onSubmit={(e) => void handleAddPackagingOption(e, product)}
-                      className="grid gap-3 rounded-lg border border-primary/30 bg-primary/[0.04] p-3.5 sm:grid-cols-5"
+                      className="grid grid-cols-2 gap-2.5 sm:gap-3 rounded-lg border border-primary/30 bg-primary/[0.04] p-3 sm:p-3.5 sm:grid-cols-5"
                     >
-                      <label className="text-xs font-medium">
+                      <label className="text-xs font-medium col-span-2 sm:col-span-1">
                         Packaging Name *
                         <input
                           name="name"
@@ -850,7 +861,7 @@ export function PricingLogisticsModule({ principal }: { principal: StaffPrincipa
                           className={`${adminInput} mt-1 tabular-nums`}
                         />
                       </label>
-                      <div className="sm:col-span-5 flex justify-end">
+                      <div className="col-span-2 sm:col-span-5 flex justify-end">
                         <button
                           type="submit"
                           disabled={busyId === product.id}
@@ -960,10 +971,8 @@ export function PricingLogisticsModule({ principal }: { principal: StaffPrincipa
               <h2 className="text-base font-semibold text-foreground">
                 Delivery Zones &amp; Transportation Rates
               </h2>
-              <p className="text-xs text-muted-foreground">
-                Match orders by PIN code prefix (highest priority), State name, or <code>*</code>{" "}
-                for Rest of India. Unmatched locations show{" "}
-                <strong>Transportation charges to be confirmed.</strong>
+              <p className="text-[13px] text-muted-foreground">
+                Match by PIN prefix, state name, or <code>*</code> for rest of India.
               </p>
             </div>
             {canManage && (
@@ -983,15 +992,15 @@ export function PricingLogisticsModule({ principal }: { principal: StaffPrincipa
               {config.deliveryZones.map((zone) => (
                 <div
                   key={zone.id}
-                  className="rounded-xl border border-border bg-card p-5 space-y-4"
+                  className="rounded-xl border border-border bg-card p-3.5 sm:p-5 space-y-3 sm:space-y-4"
                 >
                   <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border/70 pb-3">
-                    <div className="flex flex-wrap items-center gap-3">
+                    <div className="flex min-w-0 flex-1 flex-wrap items-center gap-2.5 sm:gap-3">
                       <input
                         disabled={!canManage}
                         value={zone.name}
                         onChange={(e) => updateZone(zone.id, { name: e.target.value })}
-                        className="rounded-lg border border-input bg-background px-3 py-1.5 text-sm font-semibold text-foreground outline-none focus:border-primary"
+                        className="w-full sm:w-auto min-w-0 sm:flex-none rounded-lg border border-input bg-background px-3 py-1.5 text-sm font-semibold text-foreground outline-none focus:border-primary"
                       />
                       <label className="inline-flex items-center gap-1.5 text-xs text-muted-foreground cursor-pointer">
                         <input
@@ -1200,7 +1209,7 @@ export function PricingLogisticsModule({ principal }: { principal: StaffPrincipa
             {config.otherCharges.map((chg) => (
               <div
                 key={chg.id}
-                className="grid gap-3 rounded-xl border border-border bg-card p-4 sm:grid-cols-[1.5fr_1fr_1fr_auto_auto]"
+                className="grid gap-2.5 sm:gap-3 rounded-xl border border-border bg-card p-3.5 sm:p-4 sm:grid-cols-[1.5fr_1fr_1fr_auto_auto]"
               >
                 <input
                   disabled={!canManage}
@@ -1265,14 +1274,13 @@ export function PricingLogisticsModule({ principal }: { principal: StaffPrincipa
 
       {/* TAB 3: DEFAULT DELIVERY WINDOW & GST */}
       {tab === "delivery" && (
-        <div className="rounded-xl border border-border bg-card p-6 space-y-5 max-w-2xl">
+        <div className="rounded-xl border border-border bg-card p-3.5 sm:p-6 space-y-4 sm:space-y-5 max-w-2xl">
           <div>
             <h2 className="text-base font-semibold text-foreground">
               Default Delivery Window &amp; GST Settings
             </h2>
-            <p className="mt-1 text-xs text-muted-foreground">
-              Leave Default GST blank until confirmed by your CA/vendor — unconfigured GST displays
-              as <strong>To be confirmed</strong> on the website rather than inventing a rate.
+            <p className="mt-1 text-[13px] text-muted-foreground">
+              Leave Default GST blank if you prefer to show <strong>To be confirmed</strong> on the website.
             </p>
           </div>
 
@@ -1338,7 +1346,7 @@ export function PricingLogisticsModule({ principal }: { principal: StaffPrincipa
 
       {/* TAB 4: PRICING CHANGE HISTORY */}
       {tab === "history" && (
-        <div className="rounded-xl border border-border bg-card p-6 space-y-4">
+        <div className="rounded-xl border border-border bg-card p-3.5 sm:p-6 space-y-3 sm:space-y-4">
           <div className="flex items-center gap-2">
             <History className="h-4 w-4 text-primary" />
             <h2 className="text-base font-semibold text-foreground">Pricing Change History</h2>

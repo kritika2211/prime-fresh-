@@ -549,9 +549,12 @@ CREATE TABLE IF NOT EXISTS customer_notifications (
   customer_id TEXT REFERENCES customers(id) ON DELETE SET NULL,
   order_number TEXT NOT NULL DEFAULT '',
   phone_normalized TEXT NOT NULL DEFAULT '',
+  email_normalized TEXT NOT NULL DEFAULT '',
   event_type TEXT NOT NULL CHECK (
     event_type IN (
       'order_received',
+      'order_accepted',
+      'status_updated',
       'quotation_sent',
       'quotation_revised',
       'quotation_accepted',
@@ -560,9 +563,14 @@ CREATE TABLE IF NOT EXISTS customer_notifications (
       'order_confirmed',
       'payment_received',
       'processing_started',
+      'ready_for_dispatch',
+      'delivery_scheduled',
       'order_dispatched',
       'order_delivered',
-      'order_cancelled'
+      'order_cancelled',
+      'enquiry_received',
+      'account_welcome',
+      'account_otp'
     )
   ),
   channel TEXT NOT NULL CHECK (channel IN ('whatsapp', 'sms', 'email', 'in_app')),
@@ -588,9 +596,12 @@ CREATE INDEX IF NOT EXISTS idx_customer_notifications_phone_read
 
 CREATE TABLE IF NOT EXISTS guest_otp_challenges (
   id TEXT PRIMARY KEY,
-  purpose TEXT NOT NULL DEFAULT 'track_order' CHECK (purpose IN ('track_order', 'link_account')),
+  purpose TEXT NOT NULL DEFAULT 'track_order' CHECK (
+    purpose IN ('track_order', 'link_account', 'buyer_login', 'buyer_signup')
+  ),
   order_number TEXT NOT NULL DEFAULT '',
-  phone_normalized TEXT NOT NULL,
+  phone_normalized TEXT NOT NULL DEFAULT '',
+  email_normalized TEXT NOT NULL DEFAULT '',
   otp_hash TEXT NOT NULL,
   attempts INTEGER NOT NULL DEFAULT 0,
   max_attempts INTEGER NOT NULL DEFAULT 5,
@@ -928,6 +939,104 @@ export async function initializeSchemaAndSeed(db: DbClient) {
       await db.exec(`ALTER TABLE orders ADD COLUMN ${name} ${definition}`);
     }
   }
+
+  // Additive migration for existing local SQLite DBs: expand customer_notifications and
+  // guest_otp_challenges with email_normalized + expanded CHECK constraints (preserve all rows!)
+  const notifTableRow = await db.get<{ sql: string }>(
+    "SELECT sql FROM sqlite_master WHERE type='table' AND name='customer_notifications'",
+  );
+  if (notifTableRow?.sql && !notifTableRow.sql.includes("email_normalized")) {
+    await db.exec(`
+      ALTER TABLE customer_notifications RENAME TO customer_notifications_legacy;
+      CREATE TABLE customer_notifications (
+        id TEXT PRIMARY KEY,
+        order_id TEXT REFERENCES orders(id) ON DELETE CASCADE,
+        customer_id TEXT REFERENCES customers(id) ON DELETE SET NULL,
+        order_number TEXT NOT NULL DEFAULT '',
+        phone_normalized TEXT NOT NULL DEFAULT '',
+        email_normalized TEXT NOT NULL DEFAULT '',
+        event_type TEXT NOT NULL CHECK (
+          event_type IN (
+            'order_received','order_accepted','status_updated',
+            'quotation_sent','quotation_revised','quotation_accepted','quotation_rejected','changes_requested',
+            'order_confirmed','payment_received','processing_started','ready_for_dispatch',
+            'delivery_scheduled','order_dispatched','order_delivered','order_cancelled',
+            'enquiry_received','account_welcome','account_otp'
+          )
+        ),
+        channel TEXT NOT NULL CHECK (channel IN ('whatsapp', 'sms', 'email', 'in_app')),
+        recipient TEXT NOT NULL DEFAULT '',
+        subject TEXT NOT NULL DEFAULT '',
+        body TEXT NOT NULL DEFAULT '',
+        status TEXT NOT NULL DEFAULT 'skipped_not_configured' CHECK (
+          status IN ('sent', 'skipped_not_configured', 'failed')
+        ),
+        provider_name TEXT NOT NULL DEFAULT '',
+        error_message TEXT NOT NULL DEFAULT '',
+        is_read INTEGER NOT NULL DEFAULT 0,
+        read_at TEXT,
+        created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+      );
+      INSERT INTO customer_notifications (
+        id, order_id, customer_id, order_number, phone_normalized, email_normalized,
+        event_type, channel, recipient, subject, body, status, provider_name, error_message,
+        is_read, read_at, created_at
+      )
+      SELECT
+        id, order_id, customer_id, order_number, phone_normalized,
+        CASE WHEN channel = 'email' THEN LOWER(TRIM(recipient)) ELSE '' END,
+        event_type, channel, recipient, subject, body, status, provider_name, error_message,
+        is_read, read_at, created_at
+      FROM customer_notifications_legacy;
+      DROP TABLE customer_notifications_legacy;
+      CREATE INDEX IF NOT EXISTS idx_customer_notifications_order ON customer_notifications(order_id, created_at DESC);
+      CREATE INDEX IF NOT EXISTS idx_customer_notifications_customer_read ON customer_notifications(customer_id, is_read, created_at DESC);
+      CREATE INDEX IF NOT EXISTS idx_customer_notifications_phone_read ON customer_notifications(phone_normalized, is_read, created_at DESC);
+      CREATE INDEX IF NOT EXISTS idx_customer_notifications_email_read ON customer_notifications(email_normalized, is_read, created_at DESC);
+    `);
+  }
+
+  const otpTableRow = await db.get<{ sql: string }>(
+    "SELECT sql FROM sqlite_master WHERE type='table' AND name='guest_otp_challenges'",
+  );
+  if (otpTableRow?.sql && !otpTableRow.sql.includes("email_normalized")) {
+    await db.exec(`
+      ALTER TABLE guest_otp_challenges RENAME TO guest_otp_challenges_legacy;
+      CREATE TABLE guest_otp_challenges (
+        id TEXT PRIMARY KEY,
+        purpose TEXT NOT NULL DEFAULT 'track_order' CHECK (
+          purpose IN ('track_order', 'link_account', 'buyer_login', 'buyer_signup')
+        ),
+        order_number TEXT NOT NULL DEFAULT '',
+        phone_normalized TEXT NOT NULL DEFAULT '',
+        email_normalized TEXT NOT NULL DEFAULT '',
+        otp_hash TEXT NOT NULL,
+        attempts INTEGER NOT NULL DEFAULT 0,
+        max_attempts INTEGER NOT NULL DEFAULT 5,
+        expires_at TEXT NOT NULL,
+        verified_at TEXT,
+        created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+      );
+      INSERT INTO guest_otp_challenges (
+        id, purpose, order_number, phone_normalized, email_normalized,
+        otp_hash, attempts, max_attempts, expires_at, verified_at, created_at
+      )
+      SELECT
+        id, purpose, order_number, phone_normalized, '',
+        otp_hash, attempts, max_attempts, expires_at, verified_at, created_at
+      FROM guest_otp_challenges_legacy;
+      DROP TABLE guest_otp_challenges_legacy;
+      CREATE INDEX IF NOT EXISTS idx_guest_otp_phone_created ON guest_otp_challenges(phone_normalized, created_at DESC);
+      CREATE INDEX IF NOT EXISTS idx_guest_otp_email_created ON guest_otp_challenges(email_normalized, purpose, created_at DESC);
+    `);
+  }
+
+  await db.exec(`
+    CREATE INDEX IF NOT EXISTS idx_customer_notifications_email_read
+      ON customer_notifications(email_normalized, is_read, created_at DESC);
+    CREATE INDEX IF NOT EXISTS idx_guest_otp_email_created
+      ON guest_otp_challenges(email_normalized, purpose, created_at DESC);
+  `);
 
   // 1. Seed Roles & Permissions idempotently
   const roleIds = new Map<string, string>();

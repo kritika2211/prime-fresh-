@@ -27,17 +27,24 @@ function formatNotificationTime(iso: string): string {
 
 const EVENT_LABELS: Record<string, string> = {
   order_received: "Order Received",
+  order_accepted: "Order Accepted",
+  status_updated: "Status Update",
   quotation_sent: "Quotation Ready",
   quotation_revised: "Quotation Revised",
   quotation_accepted: "Quotation Accepted",
   quotation_rejected: "Quotation Rejected",
   changes_requested: "Changes Requested",
   order_confirmed: "Order Confirmed",
-  payment_received: "Payment Recorded",
+  payment_received: "Payment Confirmed",
   processing_started: "Processing",
+  ready_for_dispatch: "Ready for Dispatch",
+  delivery_scheduled: "Dispatch Scheduled",
   order_dispatched: "Dispatched",
   order_delivered: "Delivered",
   order_cancelled: "Order Cancelled",
+  enquiry_received: "Enquiry Received",
+  account_welcome: "Account Verified",
+  account_otp: "Verification OTP",
 };
 
 export function NotificationBell({
@@ -205,8 +212,9 @@ export function NotificationBell({
                 <div className="space-y-1">
                   <p className="text-xs font-medium text-foreground">No active order session</p>
                   <p className="text-[11px] leading-relaxed text-muted-foreground">
-                    Submit an order or verify your mobile number on Track Order to view your
-                    real-time order confirmations, quotations, and dispatch updates.
+                    Sign in with Email OTP or verify your order on Track Order to view your
+                    real-time order confirmations, quotations, payment confirmations, and delivery
+                    updates.
                   </p>
                 </div>
                 <div className="flex items-center justify-center gap-2 pt-1">

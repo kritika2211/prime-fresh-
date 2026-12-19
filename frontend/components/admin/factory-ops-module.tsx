@@ -1,5 +1,5 @@
 import { useEffect, useState, type FormEvent } from "react";
-import { AlertCircle, Edit3, Factory, Plus, ShoppingBag, Trash2 } from "lucide-react";
+import { AlertCircle, Edit3, Factory, Phone, Plus, ShoppingBag, Trash2 } from "lucide-react";
 import {
   createProductionBatchFn,
   createPurchaseFn,
@@ -47,14 +47,14 @@ const SUPPLIER_TYPES = ["Raw Seeds", "Packaging", "Transport", "Other"] as const
 
 function SchemaSetupNotice() {
   return (
-    <div className="rounded-2xl border border-amber-500/35 bg-amber-500/10 p-6 space-y-2">
+    <div className="rounded-xl lg:rounded-2xl border border-amber-500/35 bg-amber-500/10 p-3.5 sm:p-6 space-y-2">
       <p className="flex items-center gap-2 text-sm font-semibold text-amber-300">
         <AlertCircle className="h-4 w-4 shrink-0" /> One-Time Database Setup Needed
       </p>
-      <p className="text-sm text-amber-100/90">
+      <p className="text-xs sm:text-sm text-amber-100/90">
         To activate Suppliers, Raw Material Purchases, Production Records, Expenses, Payment
         History, and GST Invoices, run{" "}
-        <code className="rounded bg-black/30 px-1.5 py-0.5 text-xs">
+        <code className="break-all rounded bg-black/30 px-1.5 py-0.5 text-xs">
           database/migrations/004_factory_operations_and_accounting.sql
         </code>{" "}
         once in your Supabase SQL Editor, then refresh this page.
@@ -178,13 +178,13 @@ export function FactoryOpsModule({
     }
 
     return (
-      <div className="space-y-6">
+      <div className="space-y-4 lg:space-y-6">
         {notice && (
           <AdminAlert type={notice.type} message={notice.text} onDismiss={() => setNotice(null)} />
         )}
 
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <p className="text-sm text-muted-foreground">
+        <div className="flex flex-wrap items-center justify-between gap-2.5 sm:gap-3">
+          <p className="text-xs sm:text-sm text-muted-foreground">
             Seed, packaging, and transport suppliers for your factory.
           </p>
           {canManage && (
@@ -205,7 +205,7 @@ export function FactoryOpsModule({
           <form
             key={editingSupplier?.id ?? "new-supplier"}
             onSubmit={handleSaveSupplier}
-            className="grid gap-4 rounded-2xl border border-border bg-card p-6 sm:grid-cols-2"
+            className="grid gap-3 sm:gap-4 rounded-xl lg:rounded-2xl border border-border bg-card p-3.5 sm:p-5 lg:p-6 sm:grid-cols-2"
           >
             <h3 className="sm:col-span-2 text-base font-semibold">
               {editingSupplier ? `Edit Supplier — ${editingSupplier.name}` : "New Supplier"}
@@ -272,17 +272,17 @@ export function FactoryOpsModule({
             description="Add your raw seed, tin/drum packaging, or transport suppliers here."
           />
         ) : (
-          <div className="grid gap-4 md:grid-cols-2">
+          <div className="grid gap-3 sm:gap-4 md:grid-cols-2">
             {suppliers
               .filter((s) => s.is_active)
               .map((s) => (
-                <div key={s.id} className="rounded-2xl border border-border bg-card p-5 space-y-2">
+                <div key={s.id} className="rounded-xl lg:rounded-2xl border border-border bg-card p-3.5 sm:p-4 lg:p-5 space-y-2">
                   <div className="flex items-start justify-between gap-2">
-                    <div>
+                    <div className="min-w-0">
                       <p className="font-mono text-xs text-primary">{s.supplier_code}</p>
-                      <h4 className="mt-0.5 font-display text-2xl">{s.name}</h4>
+                      <h4 className="mt-0.5 text-base font-semibold text-foreground">{s.name}</h4>
                     </div>
-                    <span className="rounded-full border border-border bg-secondary/60 px-2.5 py-0.5 text-xs">
+                    <span className="shrink-0 rounded-full border border-border bg-secondary/60 px-2.5 py-0.5 text-xs">
                       {s.supply_type}
                     </span>
                   </div>
@@ -296,44 +296,54 @@ export function FactoryOpsModule({
                     </p>
                   )}
                   {s.address && <p className="text-xs text-muted-foreground">{s.address}</p>}
-                  {canManage && (
-                    <div className="flex gap-2 border-t border-border pt-3 mt-2">
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setEditingSupplier(s);
-                          setShowForm(true);
-                        }}
+                  <div className="flex flex-wrap gap-2 border-t border-border pt-3 mt-2">
+                    {s.phone && (
+                      <a
+                        href={`tel:${s.phone.replace(/[^+\d]/g, "")}`}
                         className={adminBtnSecondary}
                       >
-                        <Edit3 className="h-3.5 w-3.5" /> Edit
-                      </button>
-                      <button
-                        type="button"
-                        disabled={busy}
-                        onClick={async () => {
-                          if (!window.confirm(`Remove supplier "${s.name}"?`)) return;
-                          setBusy(true);
-                          const res = await deleteSupplierFn({ data: { id: s.id } });
-                          setBusy(false);
-                          if (res.ok) {
-                            setNotice({
-                              type: "success",
-                              text: res.data.archived
-                                ? `${s.name} archived (linked to past purchases).`
-                                : `${s.name} deleted.`,
-                            });
-                            void load();
-                          } else {
-                            setNotice({ type: "error", text: res.message });
-                          }
-                        }}
-                        className={adminBtnDanger}
-                      >
-                        <Trash2 className="h-3.5 w-3.5" /> Remove
-                      </button>
-                    </div>
-                  )}
+                        <Phone className="h-3.5 w-3.5" /> Call
+                      </a>
+                    )}
+                    {canManage && (
+                      <>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setEditingSupplier(s);
+                            setShowForm(true);
+                          }}
+                          className={adminBtnSecondary}
+                        >
+                          <Edit3 className="h-3.5 w-3.5" /> Edit
+                        </button>
+                        <button
+                          type="button"
+                          disabled={busy}
+                          onClick={async () => {
+                            if (!window.confirm(`Remove supplier "${s.name}"?`)) return;
+                            setBusy(true);
+                            const res = await deleteSupplierFn({ data: { id: s.id } });
+                            setBusy(false);
+                            if (res.ok) {
+                              setNotice({
+                                type: "success",
+                                text: res.data.archived
+                                  ? `${s.name} archived (linked to past purchases).`
+                                  : `${s.name} deleted.`,
+                              });
+                              void load();
+                            } else {
+                              setNotice({ type: "error", text: res.message });
+                            }
+                          }}
+                          className={adminBtnDanger}
+                        >
+                          <Trash2 className="h-3.5 w-3.5" /> Remove
+                        </button>
+                      </>
+                    )}
+                  </div>
                 </div>
               ))}
           </div>
@@ -387,13 +397,13 @@ export function FactoryOpsModule({
     }
 
     return (
-      <div className="space-y-6">
+      <div className="space-y-4 lg:space-y-6">
         {notice && (
           <AdminAlert type={notice.type} message={notice.text} onDismiss={() => setNotice(null)} />
         )}
 
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <p className="text-sm text-muted-foreground">
+        <div className="flex flex-wrap items-center justify-between gap-2.5 sm:gap-3">
+          <p className="text-xs sm:text-sm text-muted-foreground">
             Record incoming raw seed and packaging purchases from suppliers.
           </p>
           {canManage && (
@@ -410,7 +420,7 @@ export function FactoryOpsModule({
         {showForm && canManage && (
           <form
             onSubmit={handleCreatePurchase}
-            className="space-y-5 rounded-2xl border border-border bg-card p-6"
+            className="space-y-4 lg:space-y-5 rounded-xl lg:rounded-2xl border border-border bg-card p-3.5 sm:p-5 lg:p-6"
           >
             <h3 className="text-base font-semibold">Record Purchase</h3>
             {suppliers.length === 0 ? (
@@ -419,7 +429,7 @@ export function FactoryOpsModule({
               </p>
             ) : (
               <>
-                <div className="grid gap-4 sm:grid-cols-4">
+                <div className="grid gap-3 sm:gap-4 sm:grid-cols-4">
                   <label className="text-xs font-medium sm:col-span-2">
                     Supplier *
                     <select name="supplierId" required className={`${adminInput} mt-1`}>
@@ -453,9 +463,9 @@ export function FactoryOpsModule({
                   {purchaseLines.map((line, idx) => (
                     <div
                       key={idx}
-                      className="grid gap-3 rounded-xl border border-border bg-background/40 p-3 sm:grid-cols-6 items-end"
+                      className="grid grid-cols-2 gap-2.5 sm:gap-3 rounded-xl border border-border bg-background/40 p-2.5 sm:p-3 sm:grid-cols-3 lg:grid-cols-6 items-end"
                     >
-                      <label className="text-xs sm:col-span-2">
+                      <label className="text-xs col-span-2">
                         Item Name *
                         <input
                           required
@@ -613,10 +623,10 @@ export function FactoryOpsModule({
             description="Record raw seed and packaging purchases to track incoming stock and supplier balances."
           />
         ) : (
-          <div className="space-y-4">
+          <div className="space-y-3 lg:space-y-4">
             {purchases.map((p) => (
-              <div key={p.id} className="rounded-2xl border border-border bg-card p-5 space-y-3">
-                <div className="flex flex-wrap items-start justify-between gap-3">
+              <div key={p.id} className="rounded-xl lg:rounded-2xl border border-border bg-card p-3.5 sm:p-4 lg:p-5 space-y-2.5 lg:space-y-3">
+                <div className="flex flex-wrap items-start justify-between gap-2.5 sm:gap-3">
                   <div>
                     <div className="flex flex-wrap items-center gap-2">
                       <span className="font-mono text-sm font-semibold text-primary">
@@ -629,14 +639,14 @@ export function FactoryOpsModule({
                         </span>
                       )}
                     </div>
-                    <h4 className="mt-1 font-display text-2xl">{p.supplier_name}</h4>
+                    <h4 className="mt-1 text-base font-semibold text-foreground">{p.supplier_name}</h4>
                     <p className="text-xs text-muted-foreground">
                       Date: {formatDateIN(p.purchase_date)}
                       {p.bill_number ? ` · Bill #${p.bill_number}` : ""} · {p.warehouse}
                     </p>
                   </div>
-                  <div className="text-right">
-                    <p className="font-display text-3xl tabular-nums">{formatINR(p.total_paise)}</p>
+                  <div className="w-full sm:w-auto flex items-baseline justify-between gap-2 border-t border-border/60 pt-2 sm:block sm:border-0 sm:pt-0 sm:text-right">
+                    <p className="text-lg sm:text-xl font-semibold tabular-nums text-foreground">{formatINR(p.total_paise)}</p>
                     <p className="text-xs text-muted-foreground tabular-nums">
                       Paid: {formatINR(p.paid_paise)} · Balance:{" "}
                       {formatINR(Math.max(0, p.total_paise - p.paid_paise))}
@@ -717,13 +727,13 @@ export function FactoryOpsModule({
   }
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-4 lg:space-y-6">
       {notice && (
         <AdminAlert type={notice.type} message={notice.text} onDismiss={() => setNotice(null)} />
       )}
 
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <p className="text-sm text-muted-foreground">
+      <div className="flex flex-wrap items-center justify-between gap-2.5 sm:gap-3">
+        <p className="text-xs sm:text-sm text-muted-foreground">
           Record daily seed crushing — raw seeds used and finished oil &amp; de-oiled cake produced.
         </p>
         {canManage && (
@@ -740,10 +750,10 @@ export function FactoryOpsModule({
       {showForm && canManage && (
         <form
           onSubmit={handleCreateBatch}
-          className="space-y-5 rounded-2xl border border-border bg-card p-6"
+          className="space-y-4 lg:space-y-5 rounded-xl lg:rounded-2xl border border-border bg-card p-3.5 sm:p-5 lg:p-6"
         >
           <h3 className="text-base font-semibold">Record Production</h3>
-          <div className="grid gap-4 sm:grid-cols-2">
+          <div className="grid gap-3 sm:gap-4 sm:grid-cols-2">
             <label className="text-xs font-medium">
               Date
               <input
@@ -763,8 +773,8 @@ export function FactoryOpsModule({
             </label>
           </div>
 
-          <div className="grid gap-4 rounded-xl border border-border bg-background/40 p-4 sm:grid-cols-3">
-            <label className="text-xs font-medium">
+          <div className="grid grid-cols-2 gap-3 sm:gap-4 rounded-xl border border-border bg-background/40 p-3 sm:p-4 sm:grid-cols-3">
+            <label className="text-xs font-medium col-span-2 sm:col-span-1">
               Raw Seeds Used *
               <input
                 name="rawMaterialName"
@@ -794,8 +804,8 @@ export function FactoryOpsModule({
             </label>
           </div>
 
-          <div className="grid gap-4 rounded-xl border border-border bg-background/40 p-4 sm:grid-cols-3">
-            <label className="text-xs font-medium">
+          <div className="grid grid-cols-2 gap-3 sm:gap-4 rounded-xl border border-border bg-background/40 p-3 sm:p-4 sm:grid-cols-3">
+            <label className="text-xs font-medium col-span-2 sm:col-span-1">
               Finished Oil Produced *
               <input
                 name="oilProductName"
@@ -825,8 +835,8 @@ export function FactoryOpsModule({
             </label>
           </div>
 
-          <div className="grid gap-4 rounded-xl border border-border bg-background/40 p-4 sm:grid-cols-3">
-            <label className="text-xs font-medium">
+          <div className="grid grid-cols-2 gap-3 sm:gap-4 rounded-xl border border-border bg-background/40 p-3 sm:p-4 sm:grid-cols-3">
+            <label className="text-xs font-medium col-span-2 sm:col-span-1">
               De-oiled Cake Produced (optional)
               <input
                 name="cakeProductName"
@@ -879,11 +889,11 @@ export function FactoryOpsModule({
           description="Log daily crushing batches to track raw seeds used and oil & cake produced."
         />
       ) : (
-        <div className="space-y-4">
+        <div className="space-y-3 lg:space-y-4">
           {batches.map((b) => (
-            <div key={b.id} className="rounded-2xl border border-border bg-card p-5 space-y-3">
+            <div key={b.id} className="rounded-xl lg:rounded-2xl border border-border bg-card p-3.5 sm:p-4 lg:p-5 space-y-2.5 lg:space-y-3">
               <div className="flex flex-wrap items-center justify-between gap-2">
-                <div className="flex items-center gap-2.5">
+                <div className="flex flex-wrap items-center gap-2">
                   <span className="font-mono text-sm font-semibold text-primary">
                     {b.batch_number}
                   </span>
@@ -897,20 +907,20 @@ export function FactoryOpsModule({
                   </span>
                 )}
               </div>
-              <div className="grid gap-3 text-xs sm:grid-cols-3">
-                <div className="rounded-xl bg-background/40 p-3">
+              <div className="grid gap-2 sm:gap-3 text-xs sm:grid-cols-3">
+                <div className="rounded-lg sm:rounded-xl bg-background/40 p-2.5 sm:p-3">
                   <p className="text-muted-foreground">Raw Material Used</p>
                   <p className="mt-1 font-semibold text-foreground">
                     {b.raw_material_name}: {b.raw_quantity} {b.raw_unit}
                   </p>
                 </div>
-                <div className="rounded-xl bg-background/40 p-3">
+                <div className="rounded-lg sm:rounded-xl bg-background/40 p-2.5 sm:p-3">
                   <p className="text-muted-foreground">Oil Produced</p>
                   <p className="mt-1 font-semibold text-primary">
                     {b.oil_product_name}: {b.oil_quantity} {b.oil_unit}
                   </p>
                 </div>
-                <div className="rounded-xl bg-background/40 p-3">
+                <div className="rounded-lg sm:rounded-xl bg-background/40 p-2.5 sm:p-3">
                   <p className="text-muted-foreground">Cake Produced</p>
                   <p className="mt-1 font-semibold text-foreground">
                     {b.cake_product_name && b.cake_quantity > 0

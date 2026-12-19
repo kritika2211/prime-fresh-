@@ -1,16 +1,30 @@
-import { businessSettingsSchema } from "@backend/models/types";
+import { businessSettingsSchema, type StaffPrincipal } from "@backend/models/types";
 import { useEffect, useState, type FormEvent } from "react";
-import { CheckCircle2, KeyRound, Shield, UserPlus, XCircle } from "lucide-react";
+import {
+  Bell,
+  CheckCheck,
+  CheckCircle2,
+  ChevronRight,
+  KeyRound,
+  Plus,
+  Shield,
+  UserPlus,
+  X,
+  XCircle,
+} from "lucide-react";
 import {
   createStaffMemberFn,
   fetchAdminAuditLogs,
+  fetchAdminDashboard,
   fetchAdminSettings,
   fetchAdminStaff,
+  markNotificationsReadFn,
   resetStaffPasswordFn,
   saveAdminSettingsFn,
   updateRolePermissionsFn,
   updateStaffMemberFn,
 } from "@backend/routes/admin.routes";
+import { hasPermission } from "@backend/middlewares/rbac";
 import {
   formatDateIN,
   type BusinessProfile,
@@ -18,27 +32,49 @@ import {
 } from "@backend/models/types";
 import {
   AdminAlert,
+  AdminEmpty,
+  AdminExpandable,
   AdminLoading,
+  AdminSegmentedTabs,
+  adminBtnCompact,
   adminBtnPrimary,
   adminBtnSecondary,
   adminInput,
+  cleanAlertText,
+  humanizeActionLabel,
 } from "./admin-ui";
 
 type StaffData = Extract<Awaited<ReturnType<typeof fetchAdminStaff>>, { ok: true }>["data"];
 type SettingsData = Extract<Awaited<ReturnType<typeof fetchAdminSettings>>, { ok: true }>["data"];
 type AuditData = Extract<Awaited<ReturnType<typeof fetchAdminAuditLogs>>, { ok: true }>["data"];
+type DashboardData = Extract<Awaited<ReturnType<typeof fetchAdminDashboard>>, { ok: true }>["data"];
 
 export function SystemModule({
   section,
+  principal,
+  onNavigateEntity,
+  onNotificationsRead,
 }: {
   section: "staff" | "settings" | "audit";
+  principal?: StaffPrincipal;
+  onNavigateEntity?: (entityType: string, entityId: string) => void;
+  onNotificationsRead?: () => void;
 }) {
   const [staffData, setStaffData] = useState<StaffData | null>(null);
   const [settingsData, setSettingsData] = useState<SettingsData | null>(null);
   const [auditData, setAuditData] = useState<AuditData | null>(null);
+  const [inboxData, setInboxData] = useState<{
+    notifications: DashboardData["notifications"];
+    unreadNotifications: number;
+  }>({ notifications: [], unreadNotifications: 0 });
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState<{ type: "success" | "error"; text: string } | null>(null);
+  const [auditTab, setAuditTab] = useState<"inbox" | "alerts" | "activity" | "logins">("inbox");
+  const [showAddStaff, setShowAddStaff] = useState(false);
+
+  const canAudit = principal ? hasPermission(principal.permissions, "audit.view") : true;
+  const canDashboard = principal ? hasPermission(principal.permissions, "dashboard.view") : true;
 
   async function load() {
     setLoading(true);
@@ -51,9 +87,21 @@ export function SystemModule({
       if (res.ok) setSettingsData(res.data);
       else setNotice({ type: "error", text: res.message });
     } else {
-      const res = await fetchAdminAuditLogs();
-      if (res.ok) setAuditData(res.data);
-      else setNotice({ type: "error", text: res.message });
+      const [dashRes, auditRes] = await Promise.all([
+        canDashboard ? fetchAdminDashboard().catch(() => null) : Promise.resolve(null),
+        canAudit ? fetchAdminAuditLogs().catch(() => null) : Promise.resolve(null),
+      ]);
+      if (dashRes && dashRes.ok) {
+        setInboxData({
+          notifications: dashRes.data.notifications ?? [],
+          unreadNotifications: dashRes.data.unreadNotifications ?? 0,
+        });
+      }
+      if (auditRes && auditRes.ok) {
+        setAuditData(auditRes.data);
+      } else if (auditRes && !auditRes.ok && !dashRes?.ok) {
+        setNotice({ type: "error", text: auditRes.message });
+      }
     }
     setLoading(false);
   }
@@ -62,240 +110,274 @@ export function SystemModule({
     void load();
   }, [section]);
 
-  if (loading) return <AdminLoading label={`Loading ${section}…`} />;
+  if (loading) return <AdminLoading label={`Loading ${section === "audit" ? "notifications" : section}…`} />;
 
   // 1. STAFF & PERMISSIONS
   if (section === "staff" && staffData) {
     return (
-      <div className="space-y-6">
+      <div className="space-y-4 lg:space-y-5">
         {notice && <AdminAlert type={notice.type} message={notice.text} onDismiss={() => setNotice(null)} />}
 
-        <form
-          onSubmit={async (e) => {
-            e.preventDefault();
-            const form = e.currentTarget;
-            const fd = new FormData(form);
-            setBusy(true);
-            const res = await createStaffMemberFn({
-              data: {
-                fullName: String(fd.get("fullName") ?? ""),
-                email: String(fd.get("email") ?? ""),
-                phone: String(fd.get("phone") ?? ""),
-                roleId: String(fd.get("roleId") ?? ""),
-                password: String(fd.get("password") ?? ""),
-              },
-            });
-            setBusy(false);
-            if (res.ok) {
-              form.reset();
-              setNotice({ type: "success", text: "Staff account created." });
-              void load();
-            } else {
-              setNotice({ type: "error", text: res.message });
-            }
-          }}
-          className="rounded-xl border border-border bg-card p-5 grid gap-4 sm:grid-cols-3"
-        >
-          <h3 className="sm:col-span-3 flex items-center gap-2 text-base font-semibold">
-            <UserPlus className="h-4 w-4 text-primary" /> Create Staff Account
-          </h3>
-          <label className="text-xs font-medium">
-            Full Name *
-            <input name="fullName" required className={`${adminInput} mt-1`} />
-          </label>
-          <label className="text-xs font-medium">
-            Staff Email *
-            <input name="email" type="email" required className={`${adminInput} mt-1`} />
-          </label>
-          <label className="text-xs font-medium">
-            Phone
-            <input name="phone" className={`${adminInput} mt-1`} />
-          </label>
-          <label className="text-xs font-medium">
-            Assigned Role *
-            <select name="roleId" required className={`${adminInput} mt-1`}>
-              {staffData.roles.map((r) => (
-                <option key={r.id} value={r.id}>
-                  {r.name}
-                </option>
-              ))}
-            </select>
-          </label>
-          <label className="text-xs font-medium">
-            Initial Password (12+ chars) *
-            <input name="password" type="password" required minLength={12} className={`${adminInput} mt-1`} />
-          </label>
-          <div className="flex items-end">
-            <button type="submit" disabled={busy} className={adminBtnPrimary}>
-              Create Staff Member
-            </button>
-          </div>
-        </form>
+        <div className="flex items-center justify-between gap-3">
+          <p className="text-[13px] font-medium text-muted-foreground">
+            {staffData.profiles.length} team {staffData.profiles.length === 1 ? "member" : "members"}
+          </p>
+          <button
+            type="button"
+            onClick={() => setShowAddStaff((v) => !v)}
+            className={adminBtnPrimary}
+          >
+            {showAddStaff ? (
+              <>
+                <X className="h-4 w-4" /> Close
+              </>
+            ) : (
+              <>
+                <Plus className="h-4 w-4" /> Add Team Member
+              </>
+            )}
+          </button>
+        </div>
+
+        {showAddStaff && (
+          <form
+            onSubmit={async (e) => {
+              e.preventDefault();
+              const form = e.currentTarget;
+              const fd = new FormData(form);
+              setBusy(true);
+              const res = await createStaffMemberFn({
+                data: {
+                  fullName: String(fd.get("fullName") ?? ""),
+                  email: String(fd.get("email") ?? ""),
+                  phone: String(fd.get("phone") ?? ""),
+                  roleId: String(fd.get("roleId") ?? ""),
+                  password: String(fd.get("password") ?? ""),
+                },
+              });
+              setBusy(false);
+              if (res.ok) {
+                form.reset();
+                setShowAddStaff(false);
+                setNotice({ type: "success", text: "Team member account created." });
+                void load();
+              } else {
+                setNotice({ type: "error", text: res.message });
+              }
+            }}
+            className="admin-card rounded-2xl p-4 sm:p-5 grid gap-3 sm:grid-cols-3"
+          >
+            <h3 className="sm:col-span-3 flex items-center gap-2 text-base font-semibold">
+              <UserPlus className="h-4 w-4 text-primary" /> New Team Member
+            </h3>
+            <label className="text-xs font-medium">
+              Full Name *
+              <input name="fullName" required className={`${adminInput} mt-1`} />
+            </label>
+            <label className="text-xs font-medium">
+              Email *
+              <input name="email" type="email" required className={`${adminInput} mt-1`} />
+            </label>
+            <label className="text-xs font-medium">
+              Phone
+              <input name="phone" className={`${adminInput} mt-1`} />
+            </label>
+            <label className="text-xs font-medium">
+              Role *
+              <select name="roleId" required className={`${adminInput} mt-1`}>
+                {staffData.roles.map((r) => (
+                  <option key={r.id} value={r.id}>
+                    {r.name}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label className="text-xs font-medium">
+              Password (12+ chars) *
+              <input name="password" type="password" required minLength={12} className={`${adminInput} mt-1`} />
+            </label>
+            <div className="flex items-end">
+              <button type="submit" disabled={busy} className={`${adminBtnPrimary} w-full sm:w-auto`}>
+                Create Account
+              </button>
+            </div>
+          </form>
+        )}
 
         {/* Staff Directory */}
-        <div className="space-y-3">
-          <h3 className="text-sm font-semibold">Staff Accounts ({staffData.profiles.length})</h3>
+        <div className="space-y-2.5">
           {staffData.profiles.map((member) => (
-            <details key={member.id} className="rounded-xl border border-border bg-card p-4">
-              <summary className="flex cursor-pointer flex-wrap items-center justify-between gap-2 text-sm">
-                <span>
-                  <strong>{member.full_name}</strong> ({member.email}) ·{" "}
-                  <span className="text-primary font-medium">{member.role_name}</span>
+            <AdminExpandable
+              key={member.id}
+              title={
+                <span className="min-w-0 truncate">
+                  <span className="font-semibold text-foreground">{member.full_name}</span>
+                  <span className="ml-2 text-xs font-medium text-primary">{member.role_name}</span>
                 </span>
-                <span className="text-xs text-muted-foreground">
-                  {member.is_active ? "Active" : "Disabled"} · Last login:{" "}
-                  {formatDateIN(member.last_login_at)}
-                </span>
-              </summary>
-              <div className="mt-4 grid gap-4 border-t border-border pt-4 md:grid-cols-2">
-                <form
-                  onSubmit={async (e) => {
-                    e.preventDefault();
-                    const fd = new FormData(e.currentTarget);
-                    setBusy(true);
-                    const res = await updateStaffMemberFn({
-                      data: {
-                        id: member.id,
-                        fullName: String(fd.get("fullName") ?? member.full_name),
-                        phone: String(fd.get("phone") ?? member.phone),
-                        roleId: String(fd.get("roleId") ?? member.role_id),
-                        isActive: fd.has("isActive"),
-                      },
-                    });
-                    setBusy(false);
-                    if (res.ok) {
-                      setNotice({ type: "success", text: `Updated ${member.email}.` });
-                      void load();
-                    } else {
-                      setNotice({ type: "error", text: res.message });
-                    }
-                  }}
-                  className="space-y-3 text-xs"
-                >
-                  <label className="block">
-                    Full Name
-                    <input name="fullName" defaultValue={member.full_name} className={`${adminInput} mt-1`} />
-                  </label>
-                  <label className="block">
-                    Role
-                    <select name="roleId" defaultValue={member.role_id} className={`${adminInput} mt-1`}>
-                      {staffData.roles.map((r) => (
-                        <option key={r.id} value={r.id}>
-                          {r.name}
-                        </option>
-                      ))}
-                    </select>
-                  </label>
-                  <label className="inline-flex items-center gap-2">
-                    <input type="checkbox" name="isActive" defaultChecked={Boolean(member.is_active)} />
-                    Account Active
-                  </label>
-                  <div>
-                    <button type="submit" disabled={busy} className={adminBtnSecondary}>
-                      Save Role &amp; Status
-                    </button>
-                  </div>
-                </form>
+              }
+              badge={member.is_active ? "Active" : "Disabled"}
+            >
+              <div className="space-y-4">
+                <p className="text-xs text-muted-foreground break-all">
+                  {member.email} · Last login: {formatDateIN(member.last_login_at)}
+                </p>
+                <div className="grid gap-4 md:grid-cols-2">
+                  <form
+                    onSubmit={async (e) => {
+                      e.preventDefault();
+                      const fd = new FormData(e.currentTarget);
+                      setBusy(true);
+                      const res = await updateStaffMemberFn({
+                        data: {
+                          id: member.id,
+                          fullName: String(fd.get("fullName") ?? member.full_name),
+                          phone: String(fd.get("phone") ?? member.phone),
+                          roleId: String(fd.get("roleId") ?? member.role_id),
+                          isActive: fd.has("isActive"),
+                        },
+                      });
+                      setBusy(false);
+                      if (res.ok) {
+                        setNotice({ type: "success", text: `Updated ${member.full_name}.` });
+                        void load();
+                      } else {
+                        setNotice({ type: "error", text: res.message });
+                      }
+                    }}
+                    className="space-y-3 text-xs"
+                  >
+                    <label className="block font-medium">
+                      Full Name
+                      <input name="fullName" defaultValue={member.full_name} className={`${adminInput} mt-1`} />
+                    </label>
+                    <label className="block font-medium">
+                      Role
+                      <select name="roleId" defaultValue={member.role_id} className={`${adminInput} mt-1`}>
+                        {staffData.roles.map((r) => (
+                          <option key={r.id} value={r.id}>
+                            {r.name}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                    <label className="inline-flex items-center gap-2 text-sm">
+                      <input type="checkbox" name="isActive" defaultChecked={Boolean(member.is_active)} />
+                      Account Active
+                    </label>
+                    <div>
+                      <button type="submit" disabled={busy} className={adminBtnCompact}>
+                        Save Role &amp; Status
+                      </button>
+                    </div>
+                  </form>
 
-                <form
-                  onSubmit={async (e) => {
-                    e.preventDefault();
-                    const form = e.currentTarget;
-                    const pw = String(new FormData(form).get("password") ?? "");
-                    setBusy(true);
-                    const res = await resetStaffPasswordFn({ data: { id: member.id, password: pw } });
-                    setBusy(false);
-                    if (res.ok) {
-                      form.reset();
-                      setNotice({ type: "success", text: "Password reset and active sessions revoked." });
-                    } else {
-                      setNotice({ type: "error", text: res.message });
-                    }
-                  }}
-                  className="space-y-3 text-xs"
-                >
-                  <label className="block">
-                    Reset Password (min. 12 characters)
-                    <input name="password" type="password" required minLength={12} className={`${adminInput} mt-1`} />
-                  </label>
-                  <button type="submit" disabled={busy} className={adminBtnSecondary}>
-                    <KeyRound className="h-3.5 w-3.5" /> Reset Password
-                  </button>
-                </form>
+                  <form
+                    onSubmit={async (e) => {
+                      e.preventDefault();
+                      const form = e.currentTarget;
+                      const pw = String(new FormData(form).get("password") ?? "");
+                      setBusy(true);
+                      const res = await resetStaffPasswordFn({ data: { id: member.id, password: pw } });
+                      setBusy(false);
+                      if (res.ok) {
+                        form.reset();
+                        setNotice({ type: "success", text: "Password reset and active sessions revoked." });
+                      } else {
+                        setNotice({ type: "error", text: res.message });
+                      }
+                    }}
+                    className="space-y-3 text-xs"
+                  >
+                    <label className="block font-medium">
+                      Reset Password (12+ chars)
+                      <input name="password" type="password" required minLength={12} className={`${adminInput} mt-1`} />
+                    </label>
+                    <button type="submit" disabled={busy} className={adminBtnCompact}>
+                      <KeyRound className="h-3.5 w-3.5" /> Reset Password
+                    </button>
+                  </form>
+                </div>
               </div>
-            </details>
+            </AdminExpandable>
           ))}
         </div>
 
-        {/* Role Permission Matrix */}
-        <div className="rounded-xl border border-border bg-card p-5 space-y-4">
-          <h3 className="flex items-center gap-2 text-sm font-semibold">
-            <Shield className="h-4 w-4 text-primary" /> Role-Based Permission Matrix (Server-Enforced)
-          </h3>
-          {staffData.roles.map((role) => {
-            const assigned = new Set(
-              staffData.rolePerms.filter((rp) => rp.role_id === role.id).map((rp) => rp.permission_id),
-            );
-            return (
-              <details key={role.id} className="rounded-lg border border-border p-3.5">
-                <summary className="cursor-pointer text-sm font-semibold">
-                  {role.name}{" "}
-                  <span className="text-xs font-normal text-muted-foreground">
-                    — {role.description} ({assigned.size} permissions)
-                  </span>
-                </summary>
-                <form
-                  onSubmit={async (e) => {
-                    e.preventDefault();
-                    const fd = new FormData(e.currentTarget);
-                    const ids = fd.getAll("perm").map(String);
-                    setBusy(true);
-                    const res = await updateRolePermissionsFn({
-                      data: { roleId: role.id, permissionIds: ids },
-                    });
-                    setBusy(false);
-                    if (res.ok) {
-                      setNotice({ type: "success", text: `Updated permissions for ${role.name}.` });
-                      void load();
-                    } else {
-                      setNotice({ type: "error", text: res.message });
-                    }
-                  }}
-                  className="mt-3 space-y-3"
-                >
-                  <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3 text-xs">
-                    {staffData.permissions.map((perm) => (
-                      <label key={perm.id} className="flex items-start gap-2 rounded border border-border/60 p-2">
-                        <input
-                          type="checkbox"
-                          name="perm"
-                          value={perm.id}
-                          disabled={role.name === "Super Admin"}
-                          defaultChecked={assigned.has(perm.id)}
-                          className="mt-0.5"
-                        />
-                        <span>
-                          <strong className="block">{perm.code}</strong>
-                          <span className="text-muted-foreground">{perm.description}</span>
-                        </span>
-                      </label>
-                    ))}
-                  </div>
-                  {role.name !== "Super Admin" && (
-                    <button type="submit" disabled={busy} className={adminBtnPrimary}>
-                      Save {role.name} Permissions
-                    </button>
-                  )}
-                </form>
-              </details>
-            );
-          })}
-        </div>
+        {/* Role Permissions */}
+        <AdminExpandable
+          title={
+            <span className="flex items-center gap-2">
+              <Shield className="h-4 w-4 text-primary" />
+              Role Permissions
+            </span>
+          }
+          badge={staffData.roles.length}
+        >
+          <div className="space-y-3">
+            {staffData.roles.map((role) => {
+              const assigned = new Set(
+                staffData.rolePerms.filter((rp) => rp.role_id === role.id).map((rp) => rp.permission_id),
+              );
+              return (
+                <details key={role.id} className="rounded-xl border border-border p-3.5">
+                  <summary className="cursor-pointer text-sm font-semibold">
+                    {role.name}{" "}
+                    <span className="text-xs font-normal text-muted-foreground">
+                      ({assigned.size} permissions)
+                    </span>
+                  </summary>
+                  <form
+                    onSubmit={async (e) => {
+                      e.preventDefault();
+                      const fd = new FormData(e.currentTarget);
+                      const ids = fd.getAll("perm").map(String);
+                      setBusy(true);
+                      const res = await updateRolePermissionsFn({
+                        data: { roleId: role.id, permissionIds: ids },
+                      });
+                      setBusy(false);
+                      if (res.ok) {
+                        setNotice({ type: "success", text: `Updated permissions for ${role.name}.` });
+                        void load();
+                      } else {
+                        setNotice({ type: "error", text: res.message });
+                      }
+                    }}
+                    className="mt-3 space-y-3"
+                  >
+                    <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3 text-xs">
+                      {staffData.permissions.map((perm) => (
+                        <label key={perm.id} className="flex items-start gap-2 rounded-lg border border-border/60 p-2.5">
+                          <input
+                            type="checkbox"
+                            name="perm"
+                            value={perm.id}
+                            disabled={role.name === "Super Admin"}
+                            defaultChecked={assigned.has(perm.id)}
+                            className="mt-0.5"
+                          />
+                          <span className="min-w-0 break-words">
+                            <strong className="block">{perm.code}</strong>
+                            <span className="text-muted-foreground">{perm.description}</span>
+                          </span>
+                        </label>
+                      ))}
+                    </div>
+                    {role.name !== "Super Admin" && (
+                      <button type="submit" disabled={busy} className={adminBtnPrimary}>
+                        Save {role.name} Permissions
+                      </button>
+                    )}
+                  </form>
+                </details>
+              );
+            })}
+          </div>
+        </AdminExpandable>
       </div>
     );
   }
 
-  // 2. SETTINGS & INTEGRATIONS
+  // 2. BUSINESS INFO & SETTINGS
   if (section === "settings" && settingsData) {
     const b = settingsData.business;
     const i = settingsData.integrations;
@@ -339,7 +421,7 @@ export function SystemModule({
         whatsapp: {
           ...i.whatsapp,
           enabled: fd.has("whatsappEnabled"),
-          phoneNumber: String(fd.get("whatsappNumber") ?? ""),
+          phoneNumber: String(fd.get("whatsappNumber") ?? b.whatsappNumber),
         },
         maps: {
           ...i.maps,
@@ -362,10 +444,13 @@ export function SystemModule({
         setBusy(false);
         return;
       }
-      const res = await saveAdminSettingsFn({ data: parsed.data }).catch(() => ({ ok: false as const, message: "Could not save business settings. Please retry." }));
+      const res = await saveAdminSettingsFn({ data: parsed.data }).catch(() => ({
+        ok: false as const,
+        message: "Could not save business settings. Please retry.",
+      }));
       setBusy(false);
       if (res.ok) {
-        setNotice({ type: "success", text: "Business settings and integration preferences saved." });
+        setNotice({ type: "success", text: "Business details saved." });
         void load();
       } else {
         setNotice({ type: "error", text: res.message });
@@ -373,39 +458,14 @@ export function SystemModule({
     }
 
     return (
-      <div className="space-y-6">
+      <div className="space-y-4 lg:space-y-5">
         {notice && <AdminAlert type={notice.type} message={notice.text} onDismiss={() => setNotice(null)} />}
 
-        <form onSubmit={handleSaveSettings} className="space-y-6">
-          <div className="rounded-xl border border-border bg-card p-5 flex flex-wrap items-center justify-between gap-3 text-xs">
-            <div>
-              <p className="text-sm font-semibold text-foreground">
-                Database &amp; Storage Backend:{" "}
-                <span className="text-primary">
-                  {settingsData.envStatus.supabaseStatus?.connected
-                    ? `Supabase (${settingsData.envStatus.supabaseStatus.projectHost})`
-                    : "Local SQLite Fallback"}
-                </span>
-              </p>
-              <p className="mt-0.5 text-muted-foreground">
-                {settingsData.envStatus.supabaseStatus?.message}
-              </p>
-            </div>
-            <span
-              className={`rounded-full border px-3 py-1 font-medium ${
-                settingsData.envStatus.supabaseStatus?.schemaReady
-                  ? "border-emerald-500/25 bg-emerald-500/15 text-emerald-300"
-                  : "border-amber-500/25 bg-amber-500/15 text-amber-300"
-              }`}
-            >
-              {settingsData.envStatus.supabaseStatus?.schemaReady
-                ? "Supabase Connected"
-                : "Awaiting Supabase Credentials"}
-            </span>
-          </div>
-
-          <div className="rounded-xl border border-border bg-card p-6 grid gap-4 sm:grid-cols-2">
-            <h3 className="sm:col-span-2 font-display text-2xl">Business &amp; Statutory Settings</h3>
+        <form onSubmit={handleSaveSettings} className="space-y-4 lg:space-y-5">
+          <div className="admin-card rounded-2xl p-4 sm:p-5 grid gap-3 sm:grid-cols-2">
+            <h3 className="sm:col-span-2 text-base font-semibold text-foreground">
+              Business &amp; GST Details
+            </h3>
             <label className="text-xs font-medium">
               Legal Business Name
               <input name="legalName" defaultValue={b.legalName} className={`${adminInput} mt-1`} />
@@ -427,57 +487,63 @@ export function SystemModule({
               <input type="tel" name="phone" defaultValue={b.phone} className={`${adminInput} mt-1`} />
             </label>
             <label className="text-xs font-medium">
-              Email
-              <input type="email" name="email" defaultValue={b.email} className={`${adminInput} mt-1`} />
-            </label>
-            <label className="text-xs font-medium">
-              Address Line 1
-              <input name="addressLine1" defaultValue={b.addressLine1} className={`${adminInput} mt-1`} />
-            </label>
-            <label className="text-xs font-medium">
-              Address Line 2
-              <input name="addressLine2" defaultValue={b.addressLine2} className={`${adminInput} mt-1`} />
-            </label>
-            <label className="text-xs font-medium">
-              City
-              <input name="city" required defaultValue={b.city} className={adminInput} />
-            </label>
-            <label className="text-xs font-medium">State
-              <input name="state" required defaultValue={b.state} className={adminInput} />
-            </label>
-            <label className="text-xs font-medium">Country
-              <input name="country" required defaultValue={b.country} className={adminInput} />
-            </label>
-            <label className="text-xs font-medium">
-              Quotation Prefix
-              <input name="quotationPrefix" defaultValue={b.quotationPrefix} className={`${adminInput} mt-1`} />
-            </label>
-            <label className="text-xs font-medium">
-              Default GST Rate (%)
-              <input name="defaultGstRatePercent" type="number" step="0.01" defaultValue={b.defaultGstRatePercent} className={`${adminInput} mt-1`} />
-            </label>
-            <label className="text-xs font-medium">
-              Business Hours (optional)
+              WhatsApp Number
               <input
-                name="businessHours"
-                placeholder="e.g. Mon–Sat, 9:00 AM – 7:00 PM"
-                defaultValue={b.businessHours ?? ""}
+                type="tel"
+                name="whatsappNumber"
+                defaultValue={b.whatsappNumber}
                 className={`${adminInput} mt-1`}
               />
             </label>
             <label className="text-xs font-medium">
-              Default Payment Terms
-              <input name="defaultPaymentTerms" defaultValue={b.defaultPaymentTerms} className={`${adminInput} mt-1`} />
+              Email
+              <input type="email" name="email" defaultValue={b.email} className={`${adminInput} mt-1`} />
             </label>
           </div>
 
-          <div className="rounded-xl border border-border bg-card p-6 grid gap-4 sm:grid-cols-2">
-            <div className="sm:col-span-2">
-              <h3 className="font-display text-2xl">Bank &amp; UPI Payment Details (Optional)</h3>
-              <p className="mt-0.5 text-xs text-muted-foreground">
-                When filled in, these details automatically print on Quotations, Proforma Invoices, and GST Tax Invoices.
-              </p>
+          <AdminExpandable title="Address & Business Hours">
+            <div className="grid gap-3 sm:grid-cols-2">
+              <label className="text-xs font-medium">
+                Address Line 1
+                <input name="addressLine1" defaultValue={b.addressLine1} className={`${adminInput} mt-1`} />
+              </label>
+              <label className="text-xs font-medium">
+                Address Line 2
+                <input name="addressLine2" defaultValue={b.addressLine2} className={`${adminInput} mt-1`} />
+              </label>
+              <label className="text-xs font-medium">
+                City
+                <input name="city" required defaultValue={b.city} className={`${adminInput} mt-1`} />
+              </label>
+              <label className="text-xs font-medium">
+                State
+                <input name="state" required defaultValue={b.state} className={`${adminInput} mt-1`} />
+              </label>
+              <label className="text-xs font-medium">
+                Country
+                <input name="country" required defaultValue={b.country} className={`${adminInput} mt-1`} />
+              </label>
+              <label className="text-xs font-medium">
+                Business Hours (optional)
+                <input
+                  name="businessHours"
+                  placeholder="e.g. Mon–Sat, 9:00 AM – 7:00 PM"
+                  defaultValue={b.businessHours ?? ""}
+                  className={`${adminInput} mt-1`}
+                />
+              </label>
+              <label className="text-xs font-medium sm:col-span-2">
+                Default Payment Terms
+                <input name="defaultPaymentTerms" defaultValue={b.defaultPaymentTerms} className={`${adminInput} mt-1`} />
+              </label>
             </div>
+          </AdminExpandable>
+
+          <AdminExpandable title="Bank & UPI Details">
+            <div className="grid gap-3 sm:grid-cols-2">
+              <p className="sm:col-span-2 text-xs text-muted-foreground">
+                Shown on Quotations, Proforma Invoices, and GST Tax Invoices.
+              </p>
             <label className="text-xs font-medium">
               Account Holder Name
               <input
@@ -529,164 +595,252 @@ export function SystemModule({
                 className={`${adminInput} mt-1`}
               />
             </label>
-          </div>
+            </div>
+          </AdminExpandable>
 
-          {/* Integrations Status & Config */}
-          <div className="rounded-xl border border-border bg-card p-6 space-y-5">
-            <h3 className="font-display text-2xl">Configurable Integrations</h3>
-            <div className="grid gap-4 md:grid-cols-2 text-xs">
-              <div className="rounded-lg border border-border p-4 space-y-2.5">
-                <div className="flex items-center justify-between">
-                  <strong className="text-sm">Business Email Notifications</strong>
-                  <span className={settingsData.envStatus.emailCredentialsPresent ? "text-emerald-700 font-semibold" : "text-amber-700 font-semibold"}>
-                    {settingsData.envStatus.emailCredentialsPresent ? "Credentials Active" : "Not Configured"}
-                  </span>
+          {/* Mounted in DOM for FormData submission */}
+          <AdminExpandable
+            title="Numbering, Integrations & Database Status"
+            badge={settingsData.envStatus.supabaseStatus?.schemaReady ? "Connected" : "Optional"}
+          >
+            <div className="space-y-4">
+              <div className="grid gap-3 sm:grid-cols-3">
+                <label className="text-xs font-medium">
+                  Quotation Prefix
+                  <input name="quotationPrefix" defaultValue={b.quotationPrefix} className={`${adminInput} mt-1`} />
+                </label>
+                <label className="text-xs font-medium">
+                  Order Prefix
+                  <input name="orderPrefix" defaultValue={b.orderPrefix} className={`${adminInput} mt-1`} />
+                </label>
+                <label className="text-xs font-medium">
+                  Default GST Rate (%)
+                  <input name="defaultGstRatePercent" type="number" step="0.01" defaultValue={b.defaultGstRatePercent} className={`${adminInput} mt-1`} />
+                </label>
+              </div>
+
+              <div className="rounded-xl border border-border bg-background/40 p-3 flex flex-wrap items-center justify-between gap-2 text-xs">
+                <div>
+                  <p className="font-semibold text-foreground">
+                    Storage:{" "}
+                    <span className="text-primary">
+                      {settingsData.envStatus.supabaseStatus?.connected
+                        ? `Supabase (${settingsData.envStatus.supabaseStatus.projectHost})`
+                        : "Local SQLite"}
+                    </span>
+                  </p>
+                  <p className="mt-0.5 text-muted-foreground">
+                    {settingsData.envStatus.supabaseStatus?.message}
+                  </p>
                 </div>
-                <p className="text-muted-foreground">{i.email.statusNote}</p>
-                <label className="inline-flex items-center gap-2">
-                  <input type="checkbox" name="emailEnabled" defaultChecked={i.email.enabled} /> Enable when credentials present
-                </label>
-                <input type="email" name="notifyAdminEmail" defaultValue={i.email.notifyAdminEmail} placeholder="Admin alert email" className={adminInput} />
-                <input type="email" name="emailFrom" defaultValue={i.email.fromAddress} placeholder="Sender address" className={adminInput} />
+                <span
+                  className={`rounded-full border px-2.5 py-0.5 text-[11px] font-medium ${
+                    settingsData.envStatus.supabaseStatus?.schemaReady
+                      ? "border-emerald-500/25 bg-emerald-500/15 text-emerald-300"
+                      : "border-amber-500/25 bg-amber-500/15 text-amber-300"
+                  }`}
+                >
+                  {settingsData.envStatus.supabaseStatus?.schemaReady
+                    ? "Supabase Connected"
+                    : "Local Storage"}
+                </span>
               </div>
 
-              <div className="rounded-lg border border-border p-4 space-y-2.5">
-                <div className="flex items-center justify-between">
-                  <strong className="text-sm">WhatsApp Notifications</strong>
-                  <span className={settingsData.envStatus.whatsappCredentialsPresent ? "text-emerald-700 font-semibold" : "text-amber-700 font-semibold"}>
-                    {settingsData.envStatus.whatsappCredentialsPresent ? "API Configured" : "Click-to-Chat Only"}
-                  </span>
+              <div className="grid gap-3 md:grid-cols-2 text-xs">
+                <div className="rounded-xl border border-border p-3.5 space-y-2.5">
+                  <div className="flex flex-wrap items-center justify-between gap-1.5">
+                    <strong className="text-sm">Business Email (Primary Channel)</strong>
+                    <span className={settingsData.envStatus.emailCredentialsPresent ? "text-emerald-400 font-semibold" : "text-amber-400 font-semibold"}>
+                      {settingsData.envStatus.emailCredentialsPresent ? "Active" : "Not Set"}
+                    </span>
+                  </div>
+                  <p className="text-muted-foreground">
+                    All customer updates (order confirmations, quotations, payment receipts, delivery updates &amp; buyer login OTPs) are delivered via Email.
+                  </p>
+                  <label className="inline-flex items-center gap-2">
+                    <input type="checkbox" name="emailEnabled" defaultChecked={i.email.enabled} /> Enable when credentials present
+                  </label>
+                  <input type="email" name="notifyAdminEmail" defaultValue={i.email.notifyAdminEmail} placeholder="Admin alert email" className={adminInput} />
+                  <input type="email" name="emailFrom" defaultValue={i.email.fromAddress} placeholder="Sender address" className={adminInput} />
                 </div>
-                <p className="text-muted-foreground">{i.whatsapp.statusNote}</p>
-                <label className="inline-flex items-center gap-2">
-                  <input type="checkbox" name="whatsappEnabled" defaultChecked={i.whatsapp.enabled} /> Enable WhatsApp Business API when token set
-                </label>
-                <input type="tel" name="whatsappNumber" defaultValue={b.whatsappNumber} placeholder="WhatsApp business number" className={adminInput} />
-              </div>
 
-              <div className="rounded-lg border border-border p-4 space-y-2.5">
-                <strong className="text-sm">Maps &amp; Business Location</strong>
-                <p className="text-muted-foreground">{i.maps.statusNote}</p>
-                <input type="url" name="mapsSearchUrl" defaultValue={i.maps.searchUrl} placeholder="Google Maps search link" className={adminInput} />
-                <input type="url" name="mapsEmbedUrl" defaultValue={i.maps.embedUrl} placeholder="Verified Google Maps iframe embed URL (optional)" className={adminInput} />
-              </div>
+                <div className="rounded-xl border border-border p-3.5 space-y-2.5">
+                  <div className="flex flex-wrap items-center justify-between gap-1.5">
+                    <strong className="text-sm">WhatsApp Storefront Shortcut</strong>
+                    <span className="text-muted-foreground font-semibold">Optional Chat Only</span>
+                  </div>
+                  <p className="text-muted-foreground">
+                    Optional direct chat shortcut on storefront contact links. Mandatory customer notifications and OTPs never depend on SMS or WhatsApp.
+                  </p>
+                  <label className="inline-flex items-center gap-2">
+                    <input type="checkbox" name="whatsappEnabled" defaultChecked={i.whatsapp.enabled} /> Show optional WhatsApp contact shortcut
+                  </label>
+                </div>
 
-              <div className="rounded-lg border border-border p-4 space-y-2.5">
-                <strong className="text-sm">Website Analytics</strong>
-                <p className="text-muted-foreground">{i.analytics.statusNote}</p>
-                <label className="inline-flex items-center gap-2">
-                  <input type="checkbox" name="analyticsEnabled" defaultChecked={i.analytics.enabled} /> Enable analytics
-                </label>
-                <input name="analyticsProvider" defaultValue={i.analytics.provider} placeholder="Provider (e.g. Plausible / GA4)" className={adminInput} />
-                <input name="analyticsId" defaultValue={i.analytics.measurementId} placeholder="Measurement ID" className={adminInput} />
+                <div className="rounded-xl border border-border p-3.5 space-y-2.5">
+                  <strong className="text-sm">Maps &amp; Location</strong>
+                  <p className="text-muted-foreground">{i.maps.statusNote}</p>
+                  <input type="url" name="mapsSearchUrl" defaultValue={i.maps.searchUrl} placeholder="Google Maps search link" className={adminInput} />
+                  <input type="url" name="mapsEmbedUrl" defaultValue={i.maps.embedUrl} placeholder="Google Maps embed URL (optional)" className={adminInput} />
+                </div>
+
+                <div className="rounded-xl border border-border p-3.5 space-y-2.5">
+                  <strong className="text-sm">Website Analytics</strong>
+                  <p className="text-muted-foreground">{i.analytics.statusNote}</p>
+                  <label className="inline-flex items-center gap-2">
+                    <input type="checkbox" name="analyticsEnabled" defaultChecked={i.analytics.enabled} /> Enable analytics
+                  </label>
+                  <input name="analyticsProvider" defaultValue={i.analytics.provider} placeholder="Provider (e.g. Plausible / GA4)" className={adminInput} />
+                  <input name="analyticsId" defaultValue={i.analytics.measurementId} placeholder="Measurement ID" className={adminInput} />
+                </div>
               </div>
             </div>
-          </div>
+          </AdminExpandable>
 
-          <button type="submit" disabled={busy} className={adminBtnPrimary}>
-            {busy ? "Saving…" : "Save All Settings"}
+          <button type="submit" disabled={busy} className={`${adminBtnPrimary} w-full sm:w-auto`}>
+            {busy ? "Saving…" : "Save Business Details"}
           </button>
         </form>
       </div>
     );
   }
 
-  // 3. AUDIT LOGS, LOGIN HISTORY & NOTIFICATION DELIVERY LOGS
-  if (!auditData) return <AdminAlert type="error" message="Unable to load audit logs." />;
+  // 3. NOTIFICATIONS INBOX, SENT ALERTS & ACTIVITY LOGS
+  const notificationLogs = auditData?.notificationLogs ?? [];
+  const auditLogs = auditData?.auditLogs ?? [];
+  const loginHistory = auditData?.loginHistory ?? [];
+
+  async function handleMarkAllRead() {
+    setBusy(true);
+    const res = await markNotificationsReadFn();
+    setBusy(false);
+    if (res.ok) {
+      setInboxData((prev) => ({
+        notifications: prev.notifications.map((n) => ({ ...n, is_read: 1 })),
+        unreadNotifications: 0,
+      }));
+      onNotificationsRead?.();
+      setNotice({ type: "success", text: "All notifications marked as read." });
+    } else {
+      setNotice({ type: "error", text: res.message });
+    }
+  }
 
   return (
-    <div className="space-y-6">
-      <div className="grid gap-6 lg:grid-cols-2">
-        <div className="rounded-xl border border-border bg-card p-5 space-y-3">
-          <h3 className="text-sm font-semibold">Admin Activity Audit Trail</h3>
-          <div className="divide-y divide-border max-h-[460px] overflow-y-auto text-xs">
-            {auditData.auditLogs.length === 0 ? (
-              <p className="py-6 text-muted-foreground">No audit events recorded yet.</p>
-            ) : (
-              auditData.auditLogs.map((log) => (
-                <div key={log.id} className="py-2.5">
-                  <p className="font-semibold text-foreground">
-                    {log.action} <span className="font-normal text-muted-foreground">({log.entity_type})</span>
-                  </p>
-                  <p className="text-muted-foreground mt-0.5">
-                    By {log.actor_email} · {formatDateIN(log.created_at)}
-                  </p>
-                </div>
-              ))
-            )}
-          </div>
-        </div>
+    <div className="space-y-4">
+      {notice && <AdminAlert type={notice.type} message={notice.text} onDismiss={() => setNotice(null)} />}
 
-        <div className="rounded-xl border border-border bg-card p-5 space-y-3">
-          <h3 className="text-sm font-semibold">Staff Login History</h3>
-          <div className="divide-y divide-border max-h-[460px] overflow-y-auto text-xs">
-            {auditData.loginHistory.length === 0 ? (
-              <p className="py-6 text-muted-foreground">No sign-in attempts logged yet.</p>
-            ) : (
-              auditData.loginHistory.map((h) => (
-                <div key={h.id} className="flex items-start justify-between gap-2 py-2.5">
-                  <div className="flex items-start gap-2">
-                    {h.succeeded ? (
-                      <CheckCircle2 className="h-4 w-4 text-emerald-600 shrink-0 mt-0.5" />
-                    ) : (
-                      <XCircle className="h-4 w-4 text-rose-600 shrink-0 mt-0.5" />
-                    )}
-                    <div>
-                      <p className="font-semibold text-foreground">{h.email}</p>
-                      <p className="text-muted-foreground">{h.reason}</p>
-                    </div>
-                  </div>
-                  <span className="text-muted-foreground whitespace-nowrap">
-                    {formatDateIN(h.created_at)}
-                  </span>
-                </div>
-              ))
-            )}
-          </div>
-        </div>
+      <div className="flex flex-wrap items-center justify-between gap-2.5">
+        <AdminSegmentedTabs
+          active={auditTab}
+          onChange={setAuditTab}
+          ariaLabel="Notifications and activity"
+          tabs={[
+            {
+              key: "inbox",
+              label: "Inbox",
+              count: inboxData.unreadNotifications,
+              highlight: inboxData.unreadNotifications > 0,
+            },
+            ...(canAudit
+              ? [
+                  { key: "alerts" as const, label: "Sent Alerts", count: notificationLogs.length },
+                  { key: "activity" as const, label: "Activity", count: auditLogs.length },
+                  { key: "logins" as const, label: "Sign-Ins", count: loginHistory.length },
+                ]
+              : []),
+          ]}
+        />
+
+        {auditTab === "inbox" && inboxData.unreadNotifications > 0 && (
+          <button
+            type="button"
+            disabled={busy}
+            onClick={() => void handleMarkAllRead()}
+            className={adminBtnCompact}
+          >
+            <CheckCheck className="h-3.5 w-3.5 text-primary" /> Mark all read
+          </button>
+        )}
       </div>
 
-      {/* Centralized Notification Delivery Logs (WhatsApp / SMS / Email) */}
-      <div className="rounded-xl border border-border bg-card p-5 space-y-3">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <div>
-            <h3 className="text-sm font-semibold">Notification Delivery Logs</h3>
-            <p className="text-xs text-muted-foreground">
-              Every customer WhatsApp, SMS, and Email delivery attempt across orders and payments.
-            </p>
-          </div>
-          <span className="text-xs text-muted-foreground">
-            {(auditData.notificationLogs ?? []).length} recent records
-          </span>
+      {auditTab === "inbox" && (
+        <div className="space-y-2.5">
+          {inboxData.notifications.length === 0 ? (
+            <AdminEmpty
+              icon={<Bell className="h-5 w-5" />}
+              title="No notifications yet"
+              description="New enquiries, orders, and buyer updates will appear here."
+            />
+          ) : (
+            <div className="divide-y divide-border/70 overflow-hidden rounded-2xl border border-border bg-card">
+              {inboxData.notifications.map((n) => {
+                const isUnread = !n.is_read;
+                const canJump =
+                  Boolean(onNavigateEntity) &&
+                  (n.entity_type === "order" || n.entity_type === "enquiry") &&
+                  Boolean(n.entity_id);
+                return (
+                  <button
+                    key={n.id}
+                    type="button"
+                    disabled={!canJump}
+                    onClick={() => {
+                      if (canJump && onNavigateEntity) {
+                        onNavigateEntity(n.entity_type, n.entity_id);
+                      }
+                    }}
+                    className={`flex w-full items-center justify-between gap-3 px-4 py-3.5 text-left transition ${
+                      canJump ? "hover:bg-white/[0.03] active:bg-white/[0.05] cursor-pointer" : "cursor-default"
+                    } ${isUnread ? "bg-primary/[0.05]" : ""}`}
+                  >
+                    <div className="min-w-0 flex-1 space-y-0.5">
+                      <div className="flex items-center gap-2">
+                        {isUnread && <span className="h-2 w-2 shrink-0 rounded-full bg-primary" />}
+                        <p className="truncate text-[14px] font-semibold text-foreground">
+                          {cleanAlertText(n.title)}
+                        </p>
+                      </div>
+                      {n.body && (
+                        <p className="text-[13px] text-muted-foreground line-clamp-2">
+                          {cleanAlertText(n.body)}
+                        </p>
+                      )}
+                      <p className="text-xs text-muted-foreground/80">
+                        {formatDateIN(n.created_at)}
+                      </p>
+                    </div>
+                    {canJump && <ChevronRight className="h-4 w-4 shrink-0 text-muted-foreground" />}
+                  </button>
+                );
+              })}
+            </div>
+          )}
         </div>
-        {(auditData.notificationLogs ?? []).length === 0 ? (
-          <p className="py-4 text-xs text-muted-foreground">
-            No outbound customer notifications logged yet.
-          </p>
-        ) : (
-          <div className="overflow-x-auto max-h-[420px] overflow-y-auto">
-            <table className="responsive-table w-full text-left text-xs">
-              <thead className="border-b border-border bg-secondary/40 text-[11px] uppercase text-muted-foreground">
-                <tr>
-                  <th className="px-3 py-2">Event</th>
-                  <th className="px-3 py-2">Channel</th>
-                  <th className="px-3 py-2">Recipient</th>
-                  <th className="px-3 py-2">Status</th>
-                  <th className="px-3 py-2">Note / Provider</th>
-                  <th className="px-3 py-2 text-right">Date</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-border">
-                {(auditData.notificationLogs ?? []).map((n) => (
-                  <tr key={n.id}>
-                    <td data-label="Event" className="px-3 py-2 font-medium capitalize text-foreground">
-                      {n.eventType.replace(/_/g, " ")}
-                    </td>
-                    <td data-label="Channel" className="px-3 py-2 uppercase text-muted-foreground">{n.channel}</td>
-                    <td data-label="Recipient" className="px-3 py-2 font-mono text-[11px]">{n.recipient || "—"}</td>
-                    <td data-label="Status" className="px-3 py-2">
+      )}
+
+      {auditTab === "alerts" && canAudit && (
+        <div className="space-y-3">
+          {notificationLogs.length === 0 ? (
+            <div className="admin-card rounded-2xl p-6 text-center text-sm text-muted-foreground">
+              No outbound customer notifications logged yet.
+            </div>
+          ) : (
+            <>
+              <div className="space-y-2.5 lg:hidden">
+                {notificationLogs.map((n) => (
+                  <div key={n.id} className="admin-card rounded-2xl p-4 space-y-1.5">
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="min-w-0">
+                        <p className="truncate text-sm font-semibold text-foreground">
+                          {humanizeActionLabel(n.eventType)}
+                        </p>
+                        <p className="text-[13px] text-muted-foreground">
+                          {n.channel.toUpperCase()} · {n.recipient || "—"}
+                        </p>
+                      </div>
                       <span
-                        className={`rounded-full border px-2 py-0.5 text-[10px] font-medium ${
+                        className={`shrink-0 rounded-full border px-2.5 py-0.5 text-xs font-medium ${
                           n.status === "sent"
                             ? "border-emerald-500/30 bg-emerald-500/15 text-emerald-300"
                             : n.status === "failed"
@@ -698,22 +852,122 @@ export function SystemModule({
                           ? "Sent"
                           : n.status === "failed"
                             ? "Failed"
-                            : "Not Configured"}
+                            : "Queued"}
                       </span>
-                    </td>
-                    <td data-label="Note / Provider" className="px-3 py-2 text-muted-foreground max-w-xs truncate">
-                      {n.errorMessage || n.providerName || "—"}
-                    </td>
-                    <td data-label="Date" className="px-3 py-2 text-right text-muted-foreground whitespace-nowrap">
-                      {formatDateIN(n.createdAt)}
-                    </td>
-                  </tr>
+                    </div>
+                    <div className="flex items-center justify-between gap-2 text-xs text-muted-foreground">
+                      <span className="truncate">{n.errorMessage || n.providerName || "—"}</span>
+                      <span className="shrink-0">{formatDateIN(n.createdAt)}</span>
+                    </div>
+                  </div>
                 ))}
-              </tbody>
-            </table>
+              </div>
+
+              <div className="hidden lg:block overflow-hidden rounded-2xl border border-border bg-card">
+                <div className="overflow-x-auto max-h-[520px] overflow-y-auto">
+                  <table className="w-full text-left text-xs">
+                    <thead className="border-b border-border bg-secondary/40 text-[11px] uppercase text-muted-foreground">
+                      <tr>
+                        <th className="px-4 py-3">Event</th>
+                        <th className="px-4 py-3">Channel</th>
+                        <th className="px-4 py-3">Recipient</th>
+                        <th className="px-4 py-3">Status</th>
+                        <th className="px-4 py-3">Note / Provider</th>
+                        <th className="px-4 py-3 text-right">Date</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-border">
+                      {notificationLogs.map((n) => (
+                        <tr key={n.id}>
+                          <td className="px-4 py-3 font-medium text-foreground">
+                            {humanizeActionLabel(n.eventType)}
+                          </td>
+                          <td className="px-4 py-3 uppercase text-muted-foreground">{n.channel}</td>
+                          <td className="px-4 py-3 font-mono text-[11px]">{n.recipient || "—"}</td>
+                          <td className="px-4 py-3">
+                            <span
+                              className={`rounded-full border px-2 py-0.5 text-[11px] font-medium ${
+                                n.status === "sent"
+                                  ? "border-emerald-500/30 bg-emerald-500/15 text-emerald-300"
+                                  : n.status === "failed"
+                                    ? "border-rose-500/30 bg-rose-500/15 text-rose-300"
+                                    : "border-amber-500/30 bg-amber-500/15 text-amber-300"
+                              }`}
+                            >
+                              {n.status === "sent"
+                                ? "Sent"
+                                : n.status === "failed"
+                                  ? "Failed"
+                                  : "Queued"}
+                            </span>
+                          </td>
+                          <td className="px-4 py-3 text-muted-foreground max-w-xs truncate">
+                            {n.errorMessage || n.providerName || "—"}
+                          </td>
+                          <td className="px-4 py-3 text-right text-muted-foreground whitespace-nowrap">
+                            {formatDateIN(n.createdAt)}
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            </>
+          )}
+        </div>
+      )}
+
+      {auditTab === "activity" && canAudit && (
+        <div className="rounded-2xl border border-border bg-card p-4 sm:p-5">
+          <div className="divide-y divide-border/70 max-h-[520px] overflow-y-auto text-[13px]">
+            {auditLogs.length === 0 ? (
+              <p className="py-6 text-center text-muted-foreground">No activity recorded yet.</p>
+            ) : (
+              auditLogs.map((log) => (
+                <div key={log.id} className="py-3">
+                  <p className="font-semibold text-foreground">
+                    {humanizeActionLabel(log.action)}{" "}
+                    <span className="font-normal text-muted-foreground">({log.entity_type})</span>
+                  </p>
+                  <p className="text-muted-foreground mt-0.5 text-xs break-all sm:break-normal">
+                    {log.actor_email} · {formatDateIN(log.created_at)}
+                  </p>
+                </div>
+              ))
+            )}
           </div>
-        )}
-      </div>
+        </div>
+      )}
+
+      {auditTab === "logins" && canAudit && (
+        <div className="rounded-2xl border border-border bg-card p-4 sm:p-5">
+          <div className="divide-y divide-border/70 max-h-[520px] overflow-y-auto text-[13px]">
+            {loginHistory.length === 0 ? (
+              <p className="py-6 text-center text-muted-foreground">No sign-in attempts logged yet.</p>
+            ) : (
+              loginHistory.map((h) => (
+                <div key={h.id} className="flex flex-wrap items-start justify-between gap-2 py-3">
+                  <div className="flex min-w-0 items-start gap-2.5">
+                    {h.succeeded ? (
+                      <CheckCircle2 className="h-4 w-4 text-emerald-400 shrink-0 mt-0.5" />
+                    ) : (
+                      <XCircle className="h-4 w-4 text-rose-400 shrink-0 mt-0.5" />
+                    )}
+                    <div className="min-w-0">
+                      <p className="font-semibold text-foreground break-all">{h.email}</p>
+                      <p className="text-xs text-muted-foreground">{h.reason}</p>
+                    </div>
+                  </div>
+                  <span className="text-xs text-muted-foreground whitespace-nowrap">
+                    {formatDateIN(h.created_at)}
+                  </span>
+                </div>
+              ))
+            )}
+          </div>
+        </div>
+      )}
     </div>
   );
 }

@@ -11,6 +11,7 @@ import { sbRecordAuditLog } from "@backend/services/supabase-auth.server";
 import { generateQuotationPdfBytes } from "@backend/services/pdf.server";
 import {
   dispatchAdminNewActivityAlert,
+  dispatchCustomerAccountEmail,
   getNotificationProviderStatus,
   listRecentNotificationDeliveryLogs,
 } from "@backend/services/notifications.server";
@@ -23,6 +24,7 @@ import {
 import { computeReservedQuantityForUnit } from "@backend/models/pricing";
 import {
   getBulkOrderWorkflowMap,
+  notifyOrderEvent,
   notifyOrderStatusTransition,
 } from "@backend/services/order-workflow.server";
 import {
@@ -404,10 +406,23 @@ export async function sbSubmitPublicEnquiry(input: PublicEnquiryInput) {
     notifyEmail: integrations.email.enabled
       ? integrations.email.notifyAdminEmail || business.email
       : undefined,
-    notifyWhatsapp: integrations.whatsapp.enabled
-      ? integrations.whatsapp.phoneNumber || business.whatsappNumber
-      : undefined,
   });
+
+  if (input.email?.trim()) {
+    try {
+      await dispatchCustomerAccountEmail({
+        customerId: null,
+        businessName: input.companyName,
+        email: input.email,
+        phone: input.phone,
+        eventType: "enquiry_received",
+        referenceCode: enquiryCode,
+        note: `Product: ${input.productName} (${input.quantity} ${input.unit})${deliverySuffix}`,
+      });
+    } catch {
+      // Non-blocking customer enquiry confirmation email
+    }
+  }
 
   return {
     enquiryId: inserted.id as string,
@@ -1293,6 +1308,31 @@ export async function sbCreateAdminQuotation(
     quotationNumber,
     totalPaise: calc.totalPaise,
   });
+
+  if (input.status === "Sent") {
+    try {
+      const { data: cust } = await sb
+        .from("customers")
+        .select("business_name, email, phone")
+        .eq("id", input.customerId)
+        .maybeSingle();
+      if (cust) {
+        await dispatchCustomerAccountEmail({
+          customerId: input.customerId,
+          businessName: String(cust.business_name ?? "Customer"),
+          email: String(cust.email ?? ""),
+          phone: String(cust.phone ?? ""),
+          eventType: "quotation_sent",
+          referenceCode: quotationNumber,
+          totalPaise: calc.totalPaise,
+          note: input.validityDate ? `Valid until ${input.validityDate}.` : undefined,
+        });
+      }
+    } catch {
+      // Non-blocking
+    }
+  }
+
   return { id: q.id as string, quotationNumber, totalPaise: calc.totalPaise };
 }
 
@@ -1304,7 +1344,7 @@ export async function sbUpdateQuotationStatus(
   const sb = getSupabaseAdmin();
   const { data: q } = await sb
     .from("quotations")
-    .select("id, quotation_number, enquiry_id")
+    .select("id, quotation_number, enquiry_id, customer_id, total_paise, validity_date")
     .eq("id", quotationId)
     .single();
   if (!q) throw new Error("Quotation not found.");
@@ -1319,6 +1359,30 @@ export async function sbUpdateQuotationStatus(
       .eq("id", q.enquiry_id);
   }
   await sbRecordAuditLog(actor, "update_quotation_status", "quotation", quotationId, { status });
+
+  if (status === "Sent") {
+    try {
+      const { data: cust } = await sb
+        .from("customers")
+        .select("business_name, email, phone")
+        .eq("id", q.customer_id)
+        .maybeSingle();
+      if (cust) {
+        await dispatchCustomerAccountEmail({
+          customerId: String(q.customer_id),
+          businessName: String(cust.business_name ?? "Customer"),
+          email: String(cust.email ?? ""),
+          phone: String(cust.phone ?? ""),
+          eventType: "quotation_sent",
+          referenceCode: String(q.quotation_number),
+          totalPaise: Number(q.total_paise ?? 0),
+          note: q.validity_date ? `Valid until ${q.validity_date}.` : undefined,
+        });
+      }
+    } catch {
+      // Non-blocking
+    }
+  }
 }
 
 export async function sbGenerateQuotationPdf(actor: StaffPrincipal, quotationId: string) {
@@ -1404,6 +1468,14 @@ export async function sbReviewAdminOrder(actor: StaffPrincipal, id: string, deci
     const { data: current, error: readError } = await sb.from("orders").select("intake_decision").eq("id", id).maybeSingle();
     if (readError) throw readError;
     if (current?.intake_decision !== decision) throw new Error("Order is missing or already reviewed.");
+    return true;
+  }
+  if (decision === "Accepted") {
+    await notifyOrderEvent(id, "order_accepted");
+  } else {
+    await notifyOrderEvent(id, "order_cancelled", {
+      note: "This order request could not be accepted by the mill desk. Please reach out if you would like to submit a revised requirement.",
+    });
   }
   return true;
 }
@@ -1631,6 +1703,7 @@ export async function sbConvertQuotationToOrder(
     orderNumber,
     quotationNumber: q.quotation_number,
   });
+  await notifyOrderEvent(order.id as string, "order_confirmed");
   return { id: order.id as string, orderNumber, alreadyExisted: false };
 }
 
@@ -1693,6 +1766,7 @@ export async function sbCreateManualOrder(
   }
 
   await sbRecordAuditLog(actor, "create_manual_order", "order", order.id, { orderNumber });
+  await notifyOrderEvent(order.id as string, "order_received");
   return { id: order.id as string, orderNumber };
 }
 
@@ -1712,12 +1786,13 @@ export async function sbUpdateAdminOrder(
   const sb = getSupabaseAdmin();
   const { data: order } = await sb
     .from("orders")
-    .select("id, order_number, total_paise, status, customer_confirmed_at")
+    .select("id, order_number, total_paise, paid_paise, status, customer_confirmed_at")
     .eq("id", input.id)
     .single();
   if (!order) throw new Error("Order not found.");
 
   const previousStatus = order.status as OrderStatus;
+  const previousPaidPaise = Number(order.paid_paise ?? 0);
   const targetStatus: OrderStatus | undefined =
     input.status ?? (input.customerConfirmed ? "Confirmed" : undefined);
   if (targetStatus) {
@@ -1763,6 +1838,17 @@ export async function sbUpdateAdminOrder(
   const effectiveStatus = (patch["status"] as OrderStatus | undefined) ?? input.status;
   if (effectiveStatus && effectiveStatus !== previousStatus) {
     await notifyOrderStatusTransition(input.id, effectiveStatus);
+  }
+  if (input.paidPaise !== undefined && input.paidPaise > previousPaidPaise) {
+    const receivedDelta = input.paidPaise - previousPaidPaise;
+    const balanceRemaining = Math.max(0, Number(order.total_paise) - input.paidPaise);
+    await notifyOrderEvent(input.id, "payment_received", {
+      totalPaise: receivedDelta,
+      note:
+        balanceRemaining === 0
+          ? "Order payment is now settled in full."
+          : `Remaining balance: ₹${(balanceRemaining / 100).toLocaleString("en-IN")}.`,
+    });
   }
 }
 
@@ -2362,10 +2448,13 @@ export async function sbSaveAdminDispatch(
     input.transporterName?.trim() ? `Transporter: ${input.transporterName.trim()}` : "",
     input.vehicleNumber?.trim() ? `Vehicle: ${input.vehicleNumber.trim()}` : "",
     input.lrNumber?.trim() ? `LR: ${input.lrNumber.trim()}` : "",
+    input.expectedArrival?.trim() ? `Expected arrival: ${input.expectedArrival.trim()}` : "",
   ]
     .filter(Boolean)
     .join(" · ");
-  if (input.status === "In Transit") {
+  if (input.status === "Scheduled") {
+    await notifyOrderEvent(input.orderId, "delivery_scheduled", { note: dispatchNote });
+  } else if (input.status === "In Transit") {
     await notifyOrderStatusTransition(input.orderId, "Dispatched", dispatchNote);
   } else if (input.status === "Delivered") {
     await notifyOrderStatusTransition(input.orderId, "Delivered", dispatchNote);

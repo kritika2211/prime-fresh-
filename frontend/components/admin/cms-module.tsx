@@ -16,7 +16,9 @@ import type { HomepageCms, StaffPrincipal, WebsitePageRow } from "@backend/model
 import {
   AdminAlert,
   AdminEmpty,
+  AdminExpandable,
   AdminLoading,
+  adminBtnCompact,
   adminBtnDanger,
   adminBtnPrimary,
   adminBtnSecondary,
@@ -41,6 +43,9 @@ export function CmsModule({
   const [pageSections, setPageSections] = useState<{ heading: string; body: string }[]>([]);
 
   const [editingFaq, setEditingFaq] = useState<CmsData["faqs"][number] | null>(null);
+  const [showMediaForm, setShowMediaForm] = useState(false);
+  const [showTestimonialForm, setShowTestimonialForm] = useState(false);
+  const [showFaqForm, setShowFaqForm] = useState(false);
   const canManage = hasPermission(principal.permissions, "cms.manage");
 
   async function load() {
@@ -97,68 +102,81 @@ export function CmsModule({
     }
 
     return (
-      <div className="space-y-5">
+      <div className="space-y-4 lg:space-y-5">
         {notice && <AdminAlert type={notice.type} message={notice.text} onDismiss={() => setNotice(null)} />}
-        <form onSubmit={saveHero} className="rounded-xl border border-border bg-card p-6 grid gap-4 sm:grid-cols-2">
-          <h3 className="sm:col-span-2 font-display text-2xl">Homepage Sections</h3>
-          <label className="text-xs font-medium">
-            Hero Eyebrow
-            <input name="heroEyebrow" defaultValue={h.heroEyebrow} className={`${adminInput} mt-1`} />
-          </label>
-          <label className="text-xs font-medium">
-            Hero Background Image URL
-            <input name="heroImage" defaultValue={h.heroImage} className={`${adminInput} mt-1`} />
-          </label>
-          <label className="text-xs font-medium">
-            Hero Headline
-            <input name="heroHeadline" required defaultValue={h.heroHeadline} className={`${adminInput} mt-1`} />
-          </label>
-          <label className="text-xs font-medium">
-            Hero Accent Line
-            <input name="heroAccent" required defaultValue={h.heroAccent} className={`${adminInput} mt-1`} />
-          </label>
-          <label className="text-xs font-medium sm:col-span-2">
-            Hero Description
-            <textarea name="heroDescription" rows={2} defaultValue={h.heroDescription} className={`${adminInput} mt-1`} />
-          </label>
-          <label className="text-xs font-medium sm:col-span-2">
-            Company Introduction Heading
-            <input name="introHeading" defaultValue={h.introHeading} className={`${adminInput} mt-1`} />
-          </label>
-          <label className="text-xs font-medium sm:col-span-2">
-            Company Introduction Copy
-            <textarea name="introBody" rows={3} defaultValue={h.introBody} className={`${adminInput} mt-1`} />
-          </label>
-          <label className="text-xs font-medium">
-            Manufacturing Block Heading
-            <input name="manufacturingHeading" defaultValue={h.manufacturingHeading} className={`${adminInput} mt-1`} />
-          </label>
-          <label className="text-xs font-medium">
-            Quality Block Heading
-            <input name="qualityHeading" defaultValue={h.qualityHeading} className={`${adminInput} mt-1`} />
-          </label>
-          <label className="text-xs font-medium">
-            Manufacturing Copy
-            <textarea name="manufacturingBody" rows={3} defaultValue={h.manufacturingBody} className={`${adminInput} mt-1`} />
-          </label>
-          <label className="text-xs font-medium">
-            Quality &amp; Compliance Copy
-            <textarea name="qualityBody" rows={3} defaultValue={h.qualityBody} className={`${adminInput} mt-1`} />
-          </label>
-          <label className="text-xs font-medium">
-            Bottom CTA Heading
-            <input name="ctaHeading" defaultValue={h.ctaHeading} className={`${adminInput} mt-1`} />
-          </label>
-          <label className="text-xs font-medium">
-            Bottom CTA Description
-            <input name="ctaDescription" defaultValue={h.ctaDescription} className={`${adminInput} mt-1`} />
-          </label>
-          {canManage && (
-            <div className="sm:col-span-2 pt-2">
-              <button type="submit" disabled={busy} className={adminBtnPrimary}>
-                {busy ? "Publishing…" : "Publish Homepage Changes"}
-              </button>
+        <form onSubmit={saveHero} className="space-y-4">
+          <div className="admin-card rounded-2xl p-4 sm:p-5 grid gap-3 sm:grid-cols-2">
+            <h3 className="sm:col-span-2 text-base font-semibold text-foreground">
+              Top Banner
+            </h3>
+            <label className="text-xs font-medium">
+              Eyebrow Label
+              <input name="heroEyebrow" defaultValue={h.heroEyebrow} className={`${adminInput} mt-1`} />
+            </label>
+            <label className="text-xs font-medium">
+              Background Image URL
+              <input name="heroImage" defaultValue={h.heroImage} className={`${adminInput} mt-1`} />
+            </label>
+            <label className="text-xs font-medium">
+              Headline
+              <input name="heroHeadline" required defaultValue={h.heroHeadline} className={`${adminInput} mt-1`} />
+            </label>
+            <label className="text-xs font-medium">
+              Accent Line
+              <input name="heroAccent" required defaultValue={h.heroAccent} className={`${adminInput} mt-1`} />
+            </label>
+            <label className="text-xs font-medium sm:col-span-2">
+              Description
+              <textarea name="heroDescription" rows={2} defaultValue={h.heroDescription} className={`${adminInput} mt-1`} />
+            </label>
+          </div>
+
+          <AdminExpandable title="Company & Quality Sections">
+            <div className="grid gap-3 sm:grid-cols-2">
+              <label className="text-xs font-medium sm:col-span-2">
+                Company Introduction Heading
+                <input name="introHeading" defaultValue={h.introHeading} className={`${adminInput} mt-1`} />
+              </label>
+              <label className="text-xs font-medium sm:col-span-2">
+                Company Introduction Copy
+                <textarea name="introBody" rows={3} defaultValue={h.introBody} className={`${adminInput} mt-1`} />
+              </label>
+              <label className="text-xs font-medium">
+                Manufacturing Heading
+                <input name="manufacturingHeading" defaultValue={h.manufacturingHeading} className={`${adminInput} mt-1`} />
+              </label>
+              <label className="text-xs font-medium">
+                Quality Heading
+                <input name="qualityHeading" defaultValue={h.qualityHeading} className={`${adminInput} mt-1`} />
+              </label>
+              <label className="text-xs font-medium">
+                Manufacturing Copy
+                <textarea name="manufacturingBody" rows={3} defaultValue={h.manufacturingBody} className={`${adminInput} mt-1`} />
+              </label>
+              <label className="text-xs font-medium">
+                Quality &amp; Compliance Copy
+                <textarea name="qualityBody" rows={3} defaultValue={h.qualityBody} className={`${adminInput} mt-1`} />
+              </label>
             </div>
+          </AdminExpandable>
+
+          <AdminExpandable title="Bottom Call-to-Action">
+            <div className="grid gap-3 sm:grid-cols-2">
+              <label className="text-xs font-medium">
+                Bottom Heading
+                <input name="ctaHeading" defaultValue={h.ctaHeading} className={`${adminInput} mt-1`} />
+              </label>
+              <label className="text-xs font-medium">
+                Bottom Description
+                <input name="ctaDescription" defaultValue={h.ctaDescription} className={`${adminInput} mt-1`} />
+              </label>
+            </div>
+          </AdminExpandable>
+
+          {canManage && (
+            <button type="submit" disabled={busy} className={`${adminBtnPrimary} w-full sm:w-auto`}>
+              {busy ? "Publishing…" : "Publish Homepage Changes"}
+            </button>
           )}
         </form>
       </div>
@@ -199,9 +217,32 @@ export function CmsModule({
     }
 
     return (
-      <div className="space-y-5">
+      <div className="space-y-4 lg:space-y-5">
         {notice && <AdminAlert type={notice.type} message={notice.text} onDismiss={() => setNotice(null)} />}
-        <div className="flex flex-wrap gap-2">
+        <div className="lg:hidden">
+          <label className="block text-xs font-medium text-muted-foreground">
+            Select Page
+            <select
+              aria-label="Select website page"
+              value={activePage?.slug ?? ""}
+              onChange={(e) => {
+                const found = data.pages.find((p) => p.slug === e.target.value);
+                if (found) {
+                  setSelectedPageSlug(found.slug);
+                  setPageSections(found.sections);
+                }
+              }}
+              className={`${adminInput} mt-1`}
+            >
+              {data.pages.map((p) => (
+                <option key={p.slug} value={p.slug}>
+                  {p.title} (/{p.slug})
+                </option>
+              ))}
+            </select>
+          </label>
+        </div>
+        <div className="hidden lg:flex lg:flex-wrap lg:gap-2">
           {data.pages.map((p) => (
             <button
               key={p.slug}
@@ -221,9 +262,9 @@ export function CmsModule({
           <form
             key={activePage.slug + section}
             onSubmit={handleSavePage}
-            className="rounded-xl border border-border bg-card p-6 space-y-5"
+            className="rounded-xl border border-border bg-card p-3.5 sm:p-5 lg:p-6 space-y-4 lg:space-y-5"
           >
-            <h3 className="font-display text-2xl">
+            <h3 className="text-base font-semibold text-foreground">
               {section === "seo" ? `SEO Metadata — /${activePage.slug}` : `Edit Page — /${activePage.slug}`}
             </h3>
 
@@ -260,7 +301,7 @@ export function CmsModule({
                     </button>
                   </div>
                   {pageSections.map((sec, i) => (
-                    <div key={i} className="rounded-lg border border-border bg-secondary/30 p-4 space-y-2.5">
+                    <div key={i} className="rounded-lg border border-border bg-secondary/30 p-3 sm:p-4 space-y-2.5">
                       <div className="flex gap-2">
                         <input
                           value={sec.heading}
@@ -358,10 +399,22 @@ export function CmsModule({
     }
 
     return (
-      <div className="space-y-6">
+      <div className="space-y-4 lg:space-y-6">
         {notice && <AdminAlert type={notice.type} message={notice.text} onDismiss={() => setNotice(null)} />}
         {canManage && (
-          <form onSubmit={handleUpload} className="rounded-xl border border-border bg-card p-5 grid gap-4 sm:grid-cols-3">
+          <div className="flex items-center justify-between gap-2">
+            <p className="text-xs text-muted-foreground">{data.media.length} files in library</p>
+            <button
+              type="button"
+              onClick={() => setShowMediaForm((v) => !v)}
+              className={adminBtnPrimary}
+            >
+              <Upload className="h-3.5 w-3.5" /> {showMediaForm ? "Close Form" : "Upload File"}
+            </button>
+          </div>
+        )}
+        {canManage && (showMediaForm || data.media.length === 0) && (
+          <form onSubmit={handleUpload} className="rounded-2xl border border-border bg-card p-3.5 sm:p-5 grid gap-3 sm:gap-4 sm:grid-cols-3">
             <h3 className="sm:col-span-3 text-base font-semibold">Upload Media Asset (JPG, PNG, WebP, PDF)</h3>
             <label className="text-xs font-medium">
               File (max 5MB image / 10MB PDF)
@@ -388,7 +441,7 @@ export function CmsModule({
           </form>
         )}
 
-        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+        <div className="grid grid-cols-2 gap-2.5 sm:gap-4 lg:grid-cols-4">
           {data.media.map((m) => (
             <div key={m.id} className="overflow-hidden rounded-xl border border-border bg-card">
               <div className="aspect-[4/3] bg-muted overflow-hidden flex items-center justify-center">
@@ -398,17 +451,17 @@ export function CmsModule({
                   <span className="text-xs font-mono font-semibold text-primary">PDF DOCUMENT</span>
                 )}
               </div>
-              <div className="p-3 space-y-2 text-xs">
+              <div className="p-2.5 sm:p-3 space-y-2 text-xs">
                 <p className="font-semibold truncate">{m.original_name}</p>
                 <p className="font-mono text-[11px] text-muted-foreground truncate">{m.url}</p>
-                <div className="flex gap-2">
+                <div className="flex flex-wrap gap-1.5 sm:gap-2">
                   <button
                     type="button"
                     onClick={() => {
                       void navigator.clipboard?.writeText(m.url);
                       setNotice({ type: "success", text: `Copied URL: ${m.url}` });
                     }}
-                    className={adminBtnSecondary}
+                    className={`${adminBtnSecondary} flex-1 sm:flex-none px-2 lg:px-3`}
                   >
                     <Copy className="h-3 w-3" /> Copy URL
                   </button>
@@ -437,9 +490,21 @@ export function CmsModule({
   // 4. TESTIMONIALS
   if (section === "testimonials") {
     return (
-      <div className="space-y-6">
+      <div className="space-y-4 lg:space-y-6">
         {notice && <AdminAlert type={notice.type} message={notice.text} onDismiss={() => setNotice(null)} />}
         {canManage && (
+          <div className="flex items-center justify-between gap-2">
+            <p className="text-xs text-muted-foreground">{data.testimonials.length} client testimonials</p>
+            <button
+              type="button"
+              onClick={() => setShowTestimonialForm((v) => !v)}
+              className={adminBtnPrimary}
+            >
+              <Plus className="h-3.5 w-3.5" /> {showTestimonialForm ? "Close Form" : "Add Testimonial"}
+            </button>
+          </div>
+        )}
+        {canManage && (showTestimonialForm || data.testimonials.length === 0) && (
           <form
             onSubmit={async (e) => {
               e.preventDefault();
@@ -459,13 +524,14 @@ export function CmsModule({
               setBusy(false);
               if (res.ok) {
                 form.reset();
+                setShowTestimonialForm(false);
                 setNotice({ type: "success", text: "Testimonial saved." });
                 void load();
               } else {
                 setNotice({ type: "error", text: res.message });
               }
             }}
-            className="rounded-xl border border-border bg-card p-5 grid gap-4 sm:grid-cols-3"
+            className="rounded-2xl border border-border bg-card p-3.5 sm:p-5 grid gap-3 sm:gap-4 sm:grid-cols-3"
           >
             <h3 className="sm:col-span-3 text-base font-semibold">Add Genuine Client Testimonial</h3>
             <label className="text-xs font-medium">
@@ -501,9 +567,9 @@ export function CmsModule({
             description="Testimonials remain hidden on the public homepage until genuine verified feedback is published here."
           />
         ) : (
-          <div className="grid gap-4 md:grid-cols-2">
+          <div className="grid gap-3 sm:gap-4 md:grid-cols-2">
             {data.testimonials.map((t) => (
-              <div key={t.id} className="rounded-xl border border-border bg-card p-5 space-y-2">
+              <div key={t.id} className="rounded-xl border border-border bg-card p-3.5 sm:p-5 space-y-2">
                 <p className="text-sm italic text-foreground">“{t.quote}”</p>
                 <p className="text-xs font-semibold">
                   {t.author_name} {t.company_name ? `· ${t.company_name}` : ""}
@@ -530,9 +596,29 @@ export function CmsModule({
 
   // 5. FAQS
   return (
-    <div className="space-y-6">
+    <div className="space-y-4 lg:space-y-6">
       {notice && <AdminAlert type={notice.type} message={notice.text} onDismiss={() => setNotice(null)} />}
       {canManage && (
+        <div className="flex items-center justify-between gap-2">
+          <p className="text-xs text-muted-foreground">{data.faqs.length} FAQ items</p>
+          <button
+            type="button"
+            onClick={() => {
+              if (editingFaq) {
+                setEditingFaq(null);
+                setShowFaqForm(false);
+              } else {
+                setShowFaqForm((v) => !v);
+              }
+            }}
+            className={adminBtnPrimary}
+          >
+            <Plus className="h-3.5 w-3.5" /> {showFaqForm || editingFaq ? "Close Form" : "Add FAQ"}
+          </button>
+        </div>
+      )}
+
+      {canManage && (showFaqForm || editingFaq !== null || data.faqs.length === 0) && (
         <form key={editingFaq?.id ?? "new"} id="faq-editor"
           onSubmit={async (e) => {
             e.preventDefault();
@@ -553,13 +639,14 @@ export function CmsModule({
             if (res.ok) {
               form.reset();
               setEditingFaq(null);
+              setShowFaqForm(false);
               setNotice({ type: "success", text: "FAQ saved." });
               void load();
             } else {
               setNotice({ type: "error", text: res.message });
             }
           }}
-          className="rounded-xl border border-border bg-card p-5 grid gap-4 sm:grid-cols-2"
+          className="rounded-2xl border border-border bg-card p-3.5 sm:p-5 grid gap-3 sm:gap-4 sm:grid-cols-2"
         >
           <h3 className="sm:col-span-2 text-base font-semibold">{editingFaq ? "Edit FAQ" : "Add FAQ Entry"}</h3>
           <label className="text-xs font-medium">
@@ -575,12 +662,12 @@ export function CmsModule({
             <textarea name="answer" defaultValue={editingFaq?.answer} minLength={3} maxLength={3000} required rows={3} className={`${adminInput} mt-1`} />
           </label>
           <label className="text-xs font-medium">Display order
-            <input type="number" name="sortOrder" min="0" max="999" required defaultValue={editingFaq?.sort_order ?? Math.min(999, 1 + Math.max(0, ...data.faqs.map(f => f.sort_order)))} className={adminInput} />
+            <input type="number" name="sortOrder" min="0" max="999" required defaultValue={editingFaq?.sort_order ?? Math.min(999, 1 + Math.max(0, ...data.faqs.map(f => f.sort_order)))} className={`${adminInput} mt-1`} />
           </label>
           <label className="inline-flex items-center gap-2 text-sm sm:col-span-2">
             <input type="checkbox" name="isPublished" defaultChecked={editingFaq ? !!editingFaq.is_published : true} /> Show on website
           </label>
-          <div>
+          <div className="sm:col-span-2 flex flex-wrap gap-2">
             <button type="submit" disabled={busy} className={adminBtnPrimary}>
               Save FAQ
             </button>
@@ -597,7 +684,7 @@ export function CmsModule({
       ) : (
         <div className="space-y-3">
           {data.faqs.map((f) => (
-            <div key={f.id} className="rounded-xl border border-border bg-card p-4 flex items-start justify-between gap-4">
+            <div key={f.id} className="rounded-xl border border-border bg-card p-3.5 lg:p-4 flex flex-col sm:flex-row sm:items-start justify-between gap-2.5 sm:gap-4">
               <div>
                 <span className="text-[11px] font-semibold uppercase tracking-wider text-primary">
                   {f.sort_order} · {f.category} · {f.is_published ? "Published" : "Hidden"}
@@ -606,8 +693,8 @@ export function CmsModule({
                 <p className="mt-1 text-xs text-muted-foreground whitespace-pre-wrap">{f.answer}</p>
               </div>
               {canManage && (
-                <div className="flex flex-wrap gap-2">
-                <button type="button" className={adminBtnSecondary} onClick={() => {
+                <div className="flex shrink-0 flex-wrap gap-2 self-end sm:self-start">
+                <button type="button" className={adminBtnCompact} onClick={() => {
                   setEditingFaq(f);
                   document.getElementById("faq-editor")?.scrollIntoView({ block: "center" });
                 }}>Edit</button>
@@ -620,7 +707,7 @@ export function CmsModule({
                     if (editingFaq?.id === f.id) setEditingFaq(null);
                     void load();
                   }}
-                  className={adminBtnDanger}
+                  className={`${adminBtnDanger} !min-h-10 px-3`}
                 >
                   <Trash2 className="h-3.5 w-3.5" />
                 </button></div>

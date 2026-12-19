@@ -28,6 +28,7 @@ import {
   AdminAlert,
   AdminEmpty,
   AdminLoading,
+  AdminSegmentedTabs,
   StatusBadge,
   adminBtnDanger,
   adminBtnPrimary,
@@ -72,13 +73,13 @@ type MoneyTab = "collect" | "suppliers" | "expenses" | "invoices" | "history";
 
 function MigrationNotice() {
   return (
-    <div className="rounded-2xl border border-amber-500/35 bg-amber-500/10 p-5 text-sm text-amber-100/90">
+    <div className="rounded-xl lg:rounded-2xl border border-amber-500/35 bg-amber-500/10 p-3.5 sm:p-5 text-xs sm:text-sm text-amber-100/90">
       <p className="flex items-center gap-2 font-semibold text-amber-300">
         <AlertCircle className="h-4 w-4 shrink-0" /> One-Time Database Setup Needed
       </p>
       <p className="mt-1">
         Run{" "}
-        <code className="rounded bg-black/30 px-1.5 py-0.5 text-xs">
+        <code className="break-all rounded bg-black/30 px-1.5 py-0.5 text-xs">
           database/migrations/004_factory_operations_and_accounting.sql
         </code>{" "}
         once in Supabase SQL Editor to enable Supplier Payments, Expenses, Payment History, and
@@ -374,16 +375,16 @@ export function MoneyModule({
 
   const refundableOrders = orders.filter((o) => o.paid_paise > 0);
 
-  const tabs: { key: MoneyTab; label: string }[] = [
-    { key: "collect", label: `Money Customers Owe (${toCollectOrders.length})` },
-    { key: "suppliers", label: `Money We Owe Suppliers (${unpaidPurchases.length})` },
-    { key: "expenses", label: `Business Expenses (${expenses.length})` },
-    { key: "invoices", label: `GST Invoices (${invoices.length})` },
-    { key: "history", label: `Payment History (${transactions.length})` },
+  const tabs: { key: MoneyTab; label: string; count: number; highlight?: boolean }[] = [
+    { key: "collect", label: "To Collect", count: toCollectOrders.length, highlight: toCollectOrders.length > 0 },
+    { key: "invoices", label: "Invoices", count: invoices.length },
+    { key: "expenses", label: "Expenses", count: expenses.length },
+    { key: "suppliers", label: "Supplier Bills", count: unpaidPurchases.length },
+    { key: "history", label: "History", count: transactions.length },
   ];
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-4 lg:space-y-6">
       {notice && (
         <AdminAlert
           type={notice.type}
@@ -393,63 +394,53 @@ export function MoneyModule({
       )}
 
       {/* 4 Headline Financial Figures */}
-      <div className="grid gap-3.5 sm:grid-cols-2 xl:grid-cols-4">
-        <div className="admin-card min-w-0 overflow-hidden rounded-xl !border-primary/30 px-4 py-3.5">
-          <p className="text-xs font-medium text-muted-foreground">Money Customers Owe</p>
-          <p className="mt-2 break-words text-xl sm:text-2xl font-semibold leading-tight tracking-tight tabular-nums text-primary">
+      <div className="grid grid-cols-2 gap-3 xl:grid-cols-4">
+        <div className="admin-card min-w-0 overflow-hidden rounded-2xl !border-primary/30 px-3.5 py-3.5">
+          <p className="text-[13px] font-medium text-muted-foreground">To Collect</p>
+          <p className="mt-1.5 whitespace-nowrap text-[15px] min-[375px]:text-lg sm:text-xl lg:text-2xl font-semibold leading-tight tracking-tight tabular-nums text-primary">
             {formatINR(totalToCollectPaise)}
           </p>
-          <p className="mt-1 text-[11px] text-muted-foreground">
+          <p className="mt-1 text-xs text-muted-foreground">
             {toCollectOrders.length} unpaid {toCollectOrders.length === 1 ? "order" : "orders"}
           </p>
         </div>
 
-        <div className="admin-card min-w-0 overflow-hidden rounded-xl px-4 py-3.5">
-          <p className="text-xs font-medium text-muted-foreground">Payments Received</p>
-          <p className="mt-2 break-words text-xl sm:text-2xl font-semibold leading-tight tracking-tight tabular-nums text-emerald-300">
+        <div className="admin-card min-w-0 overflow-hidden rounded-2xl px-3.5 py-3.5">
+          <p className="text-[13px] font-medium text-muted-foreground">Received</p>
+          <p className="mt-1.5 whitespace-nowrap text-[15px] min-[375px]:text-lg sm:text-xl lg:text-2xl font-semibold leading-tight tracking-tight tabular-nums text-emerald-300">
             {formatINR(totalReceivedPaise)}
           </p>
-          <p className="mt-1 text-[11px] text-muted-foreground">From customer orders</p>
+          <p className="mt-1 text-xs text-muted-foreground">From buyers</p>
         </div>
 
-        <div className="admin-card min-w-0 overflow-hidden rounded-xl px-4 py-3.5">
-          <p className="text-xs font-medium text-muted-foreground">Money We Owe Suppliers</p>
-          <p className="mt-2 break-words text-xl sm:text-2xl font-semibold leading-tight tracking-tight tabular-nums text-foreground">
+        <div className="admin-card min-w-0 overflow-hidden rounded-2xl px-3.5 py-3.5">
+          <p className="text-[13px] font-medium text-muted-foreground">Supplier Dues</p>
+          <p className="mt-1.5 whitespace-nowrap text-[15px] min-[375px]:text-lg sm:text-xl lg:text-2xl font-semibold leading-tight tracking-tight tabular-nums text-foreground">
             {formatINR(totalSupplierDuePaise)}
           </p>
-          <p className="mt-1 text-[11px] text-muted-foreground">
-            {unpaidPurchases.length} unpaid {unpaidPurchases.length === 1 ? "purchase" : "purchases"}
+          <p className="mt-1 text-xs text-muted-foreground">
+            {unpaidPurchases.length} unpaid {unpaidPurchases.length === 1 ? "bill" : "bills"}
           </p>
         </div>
 
-        <div className="admin-card min-w-0 overflow-hidden rounded-xl px-4 py-3.5">
-          <p className="text-xs font-medium text-muted-foreground">Business Expenses</p>
-          <p className="mt-2 break-words text-xl sm:text-2xl font-semibold leading-tight tracking-tight tabular-nums text-foreground">
+        <div className="admin-card min-w-0 overflow-hidden rounded-2xl px-3.5 py-3.5">
+          <p className="text-[13px] font-medium text-muted-foreground">Expenses</p>
+          <p className="mt-1.5 whitespace-nowrap text-[15px] min-[375px]:text-lg sm:text-xl lg:text-2xl font-semibold leading-tight tracking-tight tabular-nums text-foreground">
             {formatINR(totalExpensesPaise)}
           </p>
-          <p className="mt-1 text-[11px] text-muted-foreground">
+          <p className="mt-1 text-xs text-muted-foreground">
             {expenses.length} {expenses.length === 1 ? "entry" : "entries"}
           </p>
         </div>
       </div>
 
       {/* Money Tabs */}
-      <div className="inline-flex max-w-full flex-wrap items-center gap-1 rounded-xl border border-white/[0.08] bg-white/[0.025] p-1">
-        {tabs.map((t) => (
-          <button
-            key={t.key}
-            type="button"
-            onClick={() => setTab(t.key)}
-            className={`rounded-lg px-3 py-1.5 text-[13px] font-medium transition duration-150 cursor-pointer ${
-              tab === t.key
-                ? "bg-primary/[0.16] text-primary shadow-[inset_0_0_0_1px_oklch(80%_0.145_78/0.25)]"
-                : "text-muted-foreground hover:bg-white/[0.04] hover:text-foreground"
-            }`}
-          >
-            {t.label}
-          </button>
-        ))}
-      </div>
+      <AdminSegmentedTabs
+        tabs={tabs}
+        active={tab}
+        onChange={setTab}
+        ariaLabel="Payment sections"
+      />
 
       {/* TAB 1: PAYMENTS TO COLLECT */}
       {tab === "collect" &&
@@ -459,7 +450,7 @@ export function MoneyModule({
             description="All recorded customer orders are currently paid in full."
           />
         ) : (
-          <div className="space-y-4">
+          <div className="space-y-3 lg:space-y-4">
             {toCollectOrders.map((order) => {
               const balancePaise = Math.max(0, order.total_paise - order.paid_paise);
               const isOpen = recordingKey === `ord:${order.id}`;
@@ -467,13 +458,13 @@ export function MoneyModule({
                 <div
                   key={order.id}
                   id={`money-order-${order.id}`}
-                  className={`rounded-2xl border bg-card p-5 space-y-4 ${
+                  className={`rounded-xl lg:rounded-2xl border bg-card p-3.5 sm:p-4 lg:p-5 space-y-3 lg:space-y-4 ${
                     highlightOrderId === order.id
                       ? "border-primary ring-2 ring-primary/25"
                       : "border-border"
                   }`}
                 >
-                  <div className="flex flex-wrap items-start justify-between gap-4">
+                  <div className="flex flex-wrap items-start justify-between gap-2.5 sm:gap-4">
                     <div>
                       <div className="flex flex-wrap items-center gap-2">
                         <span className="font-mono text-sm font-semibold text-primary">
@@ -482,19 +473,26 @@ export function MoneyModule({
                         <StatusBadge status={order.payment_status} />
                         <StatusBadge status={order.status} />
                       </div>
-                      <h3 className="mt-1 font-display text-2xl">{order.customer_name}</h3>
+                      <h3 className="mt-1 text-base font-semibold text-foreground">{order.customer_name}</h3>
                       <p className="text-xs text-muted-foreground">
                         Order Date: {formatDateIN(order.created_at)}
                       </p>
                     </div>
-                    <div className="text-right">
-                      <p className="text-xs text-muted-foreground">Balance to Collect</p>
-                      <p className="font-display text-3xl tabular-nums text-primary">
-                        {formatINR(balancePaise)}
-                      </p>
-                      <p className="text-xs text-muted-foreground tabular-nums">
-                        Total: {formatINR(order.total_paise)} · Paid: {formatINR(order.paid_paise)}
-                      </p>
+                    <div className="w-full sm:w-auto flex items-baseline justify-between gap-2 border-t border-border/60 pt-2.5 sm:block sm:border-0 sm:pt-0 sm:text-right">
+                      <div>
+                        <p className="text-xs text-muted-foreground">Balance to Collect</p>
+                        <p className="text-xs text-muted-foreground sm:hidden tabular-nums">
+                          Total: {formatINR(order.total_paise)} · Paid: {formatINR(order.paid_paise)}
+                        </p>
+                      </div>
+                      <div className="text-right">
+                        <p className="text-xl sm:text-2xl font-semibold tabular-nums text-primary">
+                          {formatINR(balancePaise)}
+                        </p>
+                        <p className="hidden sm:block text-xs text-muted-foreground tabular-nums">
+                          Total: {formatINR(order.total_paise)} · Paid: {formatINR(order.paid_paise)}
+                        </p>
+                      </div>
                     </div>
                   </div>
 
@@ -536,7 +534,7 @@ export function MoneyModule({
                   {isOpen && (
                     <form
                       onSubmit={(e) => void submitOrderPayment(e, order)}
-                      className="grid gap-3 rounded-xl border border-primary/25 bg-background/60 p-4 sm:grid-cols-4 items-end"
+                      className="grid grid-cols-1 min-[420px]:grid-cols-2 gap-2.5 sm:gap-3 rounded-xl border border-primary/25 bg-background/60 p-3 sm:p-4 sm:grid-cols-4 items-end"
                     >
                       <label className="text-xs font-medium">
                         Amount Received (₹) *
@@ -583,7 +581,7 @@ export function MoneyModule({
                           className={`${adminInput} mt-1`}
                         />
                       </label>
-                      <div className="sm:col-span-4 flex gap-2">
+                      <div className="min-[420px]:col-span-2 sm:col-span-4 flex flex-wrap gap-2">
                         <button type="submit" disabled={busy} className={adminBtnPrimary}>
                           <CheckCircle2 className="h-4 w-4" /> Save Payment
                         </button>
@@ -613,34 +611,41 @@ export function MoneyModule({
             description="Unpaid raw material or packaging purchase bills will appear here."
           />
         ) : (
-          <div className="space-y-4">
+          <div className="space-y-3 lg:space-y-4">
             {unpaidPurchases.map((p) => {
               const balancePaise = Math.max(0, p.total_paise - p.paid_paise);
               const isOpen = recordingKey === `pur:${p.id}`;
               return (
-                <div key={p.id} className="rounded-2xl border border-border bg-card p-5 space-y-4">
-                  <div className="flex flex-wrap items-start justify-between gap-4">
+                <div key={p.id} className="rounded-xl lg:rounded-2xl border border-border bg-card p-3.5 sm:p-4 lg:p-5 space-y-3 lg:space-y-4">
+                  <div className="flex flex-wrap items-start justify-between gap-2.5 sm:gap-4">
                     <div>
-                      <div className="flex items-center gap-2">
+                      <div className="flex flex-wrap items-center gap-2">
                         <span className="font-mono text-sm font-semibold text-primary">
                           {p.purchase_number}
                         </span>
                         <StatusBadge status={p.payment_status} />
                       </div>
-                      <h3 className="mt-1 font-display text-2xl">{p.supplier_name}</h3>
+                      <h3 className="mt-1 text-base font-semibold text-foreground">{p.supplier_name}</h3>
                       <p className="text-xs text-muted-foreground">
                         Date: {formatDateIN(p.purchase_date)}
                         {p.bill_number ? ` · Bill #${p.bill_number}` : ""}
                       </p>
                     </div>
-                    <div className="text-right">
-                      <p className="text-xs text-muted-foreground">Balance to Pay</p>
-                      <p className="font-display text-3xl tabular-nums text-foreground">
-                        {formatINR(balancePaise)}
-                      </p>
-                      <p className="text-xs text-muted-foreground tabular-nums">
-                        Total: {formatINR(p.total_paise)} · Paid: {formatINR(p.paid_paise)}
-                      </p>
+                    <div className="w-full sm:w-auto flex items-baseline justify-between gap-2 border-t border-border/60 pt-2.5 sm:block sm:border-0 sm:pt-0 sm:text-right">
+                      <div>
+                        <p className="text-xs text-muted-foreground">Balance to Pay</p>
+                        <p className="text-xs text-muted-foreground sm:hidden tabular-nums">
+                          Total: {formatINR(p.total_paise)} · Paid: {formatINR(p.paid_paise)}
+                        </p>
+                      </div>
+                      <div className="text-right">
+                        <p className="text-xl sm:text-2xl font-semibold tabular-nums text-foreground">
+                          {formatINR(balancePaise)}
+                        </p>
+                        <p className="hidden sm:block text-xs text-muted-foreground tabular-nums">
+                          Total: {formatINR(p.total_paise)} · Paid: {formatINR(p.paid_paise)}
+                        </p>
+                      </div>
                     </div>
                   </div>
 
@@ -659,7 +664,7 @@ export function MoneyModule({
                   {isOpen && (
                     <form
                       onSubmit={(e) => void submitSupplierPayment(e, p)}
-                      className="grid gap-3 rounded-xl border border-primary/25 bg-background/60 p-4 sm:grid-cols-4 items-end"
+                      className="grid grid-cols-1 min-[420px]:grid-cols-2 gap-2.5 sm:gap-3 rounded-xl border border-primary/25 bg-background/60 p-3 sm:p-4 sm:grid-cols-4 items-end"
                     >
                       <label className="text-xs font-medium">
                         Amount Paid (₹) *
@@ -706,7 +711,7 @@ export function MoneyModule({
                           className={`${adminInput} mt-1`}
                         />
                       </label>
-                      <div className="sm:col-span-4 flex gap-2">
+                      <div className="min-[420px]:col-span-2 sm:col-span-4 flex flex-wrap gap-2">
                         <button type="submit" disabled={busy} className={adminBtnPrimary}>
                           <CheckCircle2 className="h-4 w-4" /> Save Payment
                         </button>
@@ -731,13 +736,13 @@ export function MoneyModule({
         (schemaPending ? (
           <MigrationNotice />
         ) : (
-          <div className="space-y-5">
+          <div className="space-y-4 lg:space-y-5">
             {canManage && (
               <div className="flex justify-end">
                 <button
                   type="button"
                   onClick={() => setShowExpenseForm((v) => !v)}
-                  className={adminBtnPrimary}
+                  className={`${adminBtnPrimary} w-full sm:w-auto`}
                 >
                   <Plus className="h-4 w-4" /> {showExpenseForm ? "Close Form" : "Add Expense"}
                 </button>
@@ -747,7 +752,7 @@ export function MoneyModule({
             {showExpenseForm && canManage && (
               <form
                 onSubmit={handleAddExpense}
-                className="grid gap-4 rounded-2xl border border-border bg-card p-6 sm:grid-cols-3"
+                className="grid gap-3 sm:gap-4 rounded-xl lg:rounded-2xl border border-border bg-card p-3.5 sm:p-5 lg:p-6 sm:grid-cols-3"
               >
                 <h3 className="sm:col-span-3 text-base font-semibold">Record Business Expense</h3>
                 <label className="text-xs font-medium">
@@ -817,54 +822,96 @@ export function MoneyModule({
                 description="Track electricity, labour, transport, maintenance, and other factory expenses here."
               />
             ) : (
-              <div className="overflow-hidden rounded-2xl border border-border bg-card">
-                <div className="overflow-x-auto">
-                  <table className="responsive-table w-full text-left text-sm">
-                    <thead className="border-b border-border bg-background/40 text-[11px] uppercase tracking-wider text-muted-foreground">
-                      <tr>
-                        <th className="px-5 py-3">Date</th>
-                        <th className="px-4 py-3">Category</th>
-                        <th className="px-4 py-3">Description</th>
-                        <th className="px-4 py-3">Mode</th>
-                        <th className="px-5 py-3 text-right">Amount</th>
-                        {canManage && <th className="px-4 py-3 text-right" />}
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y divide-border">
-                      {expenses.map((ex) => (
-                        <tr key={ex.id}>
-                          <td data-label="Date" className="px-5 py-3 text-xs text-muted-foreground whitespace-nowrap">
-                            {formatDateIN(ex.expense_date)}
-                          </td>
-                          <td data-label="Category" className="px-4 py-3 text-xs font-medium">{ex.category}</td>
-                          <td data-label="Description" className="px-4 py-3 text-foreground">{ex.description}</td>
-                          <td data-label="Mode" className="px-4 py-3 text-xs text-muted-foreground">
-                            {ex.payment_mode}
-                          </td>
-                          <td data-label="Amount" className="px-5 py-3 text-right font-semibold tabular-nums">
-                            {formatINR(ex.amount_paise)}
-                          </td>
-                          {canManage && (
-                            <td data-label="Action" className="px-4 py-3 text-right">
-                              <button
-                                type="button"
-                                onClick={async () => {
-                                  if (!window.confirm("Delete this expense record?")) return;
-                                  await deleteExpenseFn({ data: { id: ex.id } });
-                                  void load();
-                                }}
-                                className={adminBtnDanger}
-                              >
-                                <Trash2 className="h-3.5 w-3.5" />
-                              </button>
-                            </td>
-                          )}
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
+              <>
+                <div className="space-y-2.5 lg:hidden">
+                  {expenses.map((ex) => (
+                    <div
+                      key={ex.id}
+                      className="admin-card flex items-start justify-between gap-3 rounded-2xl p-3.5"
+                    >
+                      <div className="min-w-0 flex-1">
+                        <p className="truncate text-sm font-semibold text-foreground">
+                          {ex.description}
+                        </p>
+                        <p className="mt-0.5 text-xs text-muted-foreground">
+                          {ex.category} · {ex.payment_mode}
+                        </p>
+                        <p className="mt-1 text-[11px] text-muted-foreground">
+                          {formatDateIN(ex.expense_date)}
+                        </p>
+                      </div>
+                      <div className="flex shrink-0 flex-col items-end gap-1.5">
+                        <span className="text-sm font-semibold tabular-nums text-foreground">
+                          {formatINR(ex.amount_paise)}
+                        </span>
+                        {canManage && (
+                          <button
+                            type="button"
+                            aria-label={`Delete ${ex.description}`}
+                            onClick={async () => {
+                              if (!window.confirm("Delete this expense record?")) return;
+                              await deleteExpenseFn({ data: { id: ex.id } });
+                              void load();
+                            }}
+                            className={adminBtnDanger}
+                          >
+                            <Trash2 className="h-3.5 w-3.5" />
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  ))}
                 </div>
-              </div>
+
+                <div className="hidden lg:block overflow-hidden rounded-2xl border border-border bg-card">
+                  <div className="overflow-x-auto">
+                    <table className="w-full text-left text-sm">
+                      <thead className="border-b border-border bg-background/40 text-[11px] uppercase tracking-wider text-muted-foreground">
+                        <tr>
+                          <th className="px-5 py-3">Date</th>
+                          <th className="px-4 py-3">Category</th>
+                          <th className="px-4 py-3">Description</th>
+                          <th className="px-4 py-3">Mode</th>
+                          <th className="px-5 py-3 text-right">Amount</th>
+                          {canManage && <th className="px-4 py-3 text-right" />}
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-border">
+                        {expenses.map((ex) => (
+                          <tr key={ex.id}>
+                            <td className="px-5 py-3 text-xs text-muted-foreground whitespace-nowrap">
+                              {formatDateIN(ex.expense_date)}
+                            </td>
+                            <td className="px-4 py-3 text-xs font-medium">{ex.category}</td>
+                            <td className="px-4 py-3 text-foreground">{ex.description}</td>
+                            <td className="px-4 py-3 text-xs text-muted-foreground">
+                              {ex.payment_mode}
+                            </td>
+                            <td className="px-5 py-3 text-right font-semibold tabular-nums">
+                              {formatINR(ex.amount_paise)}
+                            </td>
+                            {canManage && (
+                              <td className="px-4 py-3 text-right">
+                                <button
+                                  type="button"
+                                  onClick={async () => {
+                                    if (!window.confirm("Delete this expense record?")) return;
+                                    await deleteExpenseFn({ data: { id: ex.id } });
+                                    void load();
+                                  }}
+                                  className={adminBtnDanger}
+                                >
+                                  <Trash2 className="h-3.5 w-3.5" />
+                                </button>
+                              </td>
+                            )}
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
+              </>
             )}
           </div>
         ))}
@@ -874,13 +921,13 @@ export function MoneyModule({
         (schemaPending ? (
           <MigrationNotice />
         ) : (
-          <div className="space-y-5">
+          <div className="space-y-4 lg:space-y-5">
             {canManage && (
               <div className="flex justify-end">
                 <button
                   type="button"
                   onClick={() => setShowInvoiceForm((v) => !v)}
-                  className={adminBtnPrimary}
+                  className={`${adminBtnPrimary} w-full sm:w-auto`}
                 >
                   <Receipt className="h-4 w-4" />{" "}
                   {showInvoiceForm ? "Close Form" : "Create GST Invoice"}
@@ -891,7 +938,7 @@ export function MoneyModule({
             {showInvoiceForm && canManage && (
               <form
                 onSubmit={handleCreateInvoice}
-                className="grid gap-4 rounded-2xl border border-border bg-card p-6 sm:grid-cols-3"
+                className="grid gap-3 sm:gap-4 rounded-xl lg:rounded-2xl border border-border bg-card p-3.5 sm:p-5 lg:p-6 sm:grid-cols-3"
               >
                 <h3 className="sm:col-span-3 text-base font-semibold">
                   Create GST Invoice
@@ -946,11 +993,11 @@ export function MoneyModule({
                 description="Generate a formal GST Tax Invoice from any confirmed customer order above."
               />
             ) : (
-              <div className="space-y-4">
+              <div className="space-y-3 lg:space-y-4">
                 {invoices.map((inv) => (
                   <div
                     key={inv.id}
-                    className="flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-border bg-card p-5"
+                    className="flex flex-wrap items-center justify-between gap-3 lg:gap-4 rounded-xl lg:rounded-2xl border border-border bg-card p-3.5 sm:p-4 lg:p-5"
                   >
                     <div>
                       <div className="flex flex-wrap items-center gap-2">
@@ -964,7 +1011,7 @@ export function MoneyModule({
                           </span>
                         )}
                       </div>
-                      <h4 className="mt-1 font-display text-2xl">{inv.customer_name}</h4>
+                      <h4 className="mt-1 text-base font-semibold text-foreground">{inv.customer_name}</h4>
                       <p className="text-xs text-muted-foreground">
                         Invoice Date: {formatDateIN(inv.invoice_date)}
                         {inv.payment_due_date
@@ -972,9 +1019,9 @@ export function MoneyModule({
                           : ""}
                       </p>
                     </div>
-                    <div className="flex items-center gap-4">
-                      <div className="text-right">
-                        <p className="font-display text-2xl tabular-nums">
+                    <div className="flex w-full sm:w-auto items-center justify-between sm:justify-end gap-3 sm:gap-4 border-t border-border/60 pt-2.5 sm:border-0 sm:pt-0">
+                      <div className="sm:text-right">
+                        <p className="text-lg sm:text-xl font-semibold tabular-nums text-foreground">
                           {formatINR(inv.total_paise)}
                         </p>
                         <p className="text-xs text-muted-foreground tabular-nums">
@@ -1032,7 +1079,7 @@ export function MoneyModule({
             {showRefundForm && canManage && (
               <form
                 onSubmit={handleRecordRefund}
-                className="grid gap-4 rounded-2xl border border-border bg-card p-5 sm:grid-cols-3"
+                className="grid gap-3 sm:gap-4 rounded-xl lg:rounded-2xl border border-border bg-card p-3.5 sm:p-5 sm:grid-cols-3"
               >
                 <h3 className="sm:col-span-3 text-sm font-semibold">Record Customer Refund</h3>
                 <label className="text-xs font-medium sm:col-span-2">
@@ -1103,30 +1150,17 @@ export function MoneyModule({
                 description="Every buyer payment received, refund issued, and supplier payment made will appear here with date, mode, and reference number."
               />
             ) : (
-              <div className="overflow-hidden rounded-2xl border border-border bg-card">
-                <div className="overflow-x-auto">
-                  <table className="responsive-table w-full text-left text-sm">
-                    <thead className="border-b border-border bg-background/40 text-[11px] uppercase tracking-wider text-muted-foreground">
-                      <tr>
-                        <th className="px-5 py-3">Date</th>
-                        <th className="px-4 py-3">Type</th>
-                        <th className="px-4 py-3">Party</th>
-                        <th className="px-4 py-3">Mode &amp; Reference</th>
-                        <th className="px-4 py-3 text-right">Amount</th>
-                        <th className="px-5 py-3 text-right">Receipt</th>
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y divide-border">
-                      {transactions.map((tx) => {
-                        const isRefund = tx.direction === "paid" && Boolean(tx.order_id);
-                        return (
-                          <tr key={tx.id}>
-                            <td data-label="Date" className="px-5 py-3 text-xs text-muted-foreground whitespace-nowrap">
-                              {formatDateIN(tx.payment_date)}
-                            </td>
-                            <td data-label="Type" className="px-4 py-3">
+              <>
+                <div className="space-y-2.5 lg:hidden">
+                  {transactions.map((tx) => {
+                    const isRefund = tx.direction === "paid" && Boolean(tx.order_id);
+                    return (
+                      <div key={tx.id} className="admin-card rounded-2xl p-3.5 space-y-2.5">
+                        <div className="flex items-start justify-between gap-3">
+                          <div className="min-w-0 flex-1">
+                            <div className="flex flex-wrap items-center gap-1.5">
                               <span
-                                className={`rounded-full border px-2.5 py-0.5 text-xs font-medium ${
+                                className={`rounded-full border px-2 py-0.5 text-[10px] font-medium ${
                                   tx.direction === "received"
                                     ? "border-emerald-500/25 bg-emerald-500/15 text-emerald-300"
                                     : isRefund
@@ -1140,50 +1174,137 @@ export function MoneyModule({
                                     ? "Refund"
                                     : "Paid Out"}
                               </span>
-                            </td>
-                            <td data-label="Party" className="px-4 py-3 font-medium text-foreground">{tx.party_name}</td>
-                            <td data-label="Mode &amp; Reference" className="px-4 py-3 text-xs text-muted-foreground">
+                              <span className="text-[11px] text-muted-foreground">
+                                {formatDateIN(tx.payment_date)}
+                              </span>
+                            </div>
+                            <p className="mt-1 truncate text-sm font-semibold text-foreground">
+                              {tx.party_name}
+                            </p>
+                            <p className="mt-0.5 text-xs text-muted-foreground">
                               {tx.payment_mode}
                               {tx.reference_number ? ` · Ref: ${tx.reference_number}` : ""}
-                            </td>
-                            <td data-label="Amount"
-                              className={`px-4 py-3 text-right font-semibold tabular-nums ${
-                                tx.direction === "received" ? "text-emerald-300" : "text-foreground"
-                              }`}
-                            >
-                              {tx.direction === "received" ? "+" : "−"}
-                              {formatINR(tx.amount_paise)}
-                            </td>
-                            <td data-label="Receipt" className="px-5 py-3 text-right whitespace-nowrap">
-                              <button
-                                type="button"
-                                disabled={busy}
-                                onClick={async () => {
-                                  setBusy(true);
-                                  const res = await downloadPaymentReceiptPdfFn({ data: { id: tx.id } });
-                                  setBusy(false);
-                                  if (res.ok) {
-                                    downloadBase64File(
-                                      res.data.base64,
-                                      res.data.fileName,
-                                      "application/pdf",
-                                    );
-                                  } else {
-                                    setNotice({ type: "error", text: res.message });
-                                  }
-                                }}
-                                className={adminBtnSecondary}
-                              >
-                                <FileText className="h-3.5 w-3.5" /> PDF
-                              </button>
-                            </td>
-                          </tr>
-                        );
-                      })}
-                    </tbody>
-                  </table>
+                            </p>
+                          </div>
+                          <span
+                            className={`shrink-0 text-sm font-semibold tabular-nums ${
+                              tx.direction === "received" ? "text-emerald-300" : "text-foreground"
+                            }`}
+                          >
+                            {tx.direction === "received" ? "+" : "−"}
+                            {formatINR(tx.amount_paise)}
+                          </span>
+                        </div>
+                        <div className="flex justify-end border-t border-white/[0.06] pt-2">
+                          <button
+                            type="button"
+                            disabled={busy}
+                            onClick={async () => {
+                              setBusy(true);
+                              const res = await downloadPaymentReceiptPdfFn({ data: { id: tx.id } });
+                              setBusy(false);
+                              if (res.ok) {
+                                downloadBase64File(
+                                  res.data.base64,
+                                  res.data.fileName,
+                                  "application/pdf",
+                                );
+                              } else {
+                                setNotice({ type: "error", text: res.message });
+                              }
+                            }}
+                            className={adminBtnSecondary}
+                          >
+                            <FileText className="h-3.5 w-3.5" /> Receipt PDF
+                          </button>
+                        </div>
+                      </div>
+                    );
+                  })}
                 </div>
-              </div>
+
+                <div className="hidden lg:block overflow-hidden rounded-2xl border border-border bg-card">
+                  <div className="overflow-x-auto">
+                    <table className="w-full text-left text-sm">
+                      <thead className="border-b border-border bg-background/40 text-[11px] uppercase tracking-wider text-muted-foreground">
+                        <tr>
+                          <th className="px-5 py-3">Date</th>
+                          <th className="px-4 py-3">Type</th>
+                          <th className="px-4 py-3">Party</th>
+                          <th className="px-4 py-3">Mode &amp; Reference</th>
+                          <th className="px-4 py-3 text-right">Amount</th>
+                          <th className="px-5 py-3 text-right">Receipt</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-border">
+                        {transactions.map((tx) => {
+                          const isRefund = tx.direction === "paid" && Boolean(tx.order_id);
+                          return (
+                            <tr key={tx.id}>
+                              <td className="px-5 py-3 text-xs text-muted-foreground whitespace-nowrap">
+                                {formatDateIN(tx.payment_date)}
+                              </td>
+                              <td className="px-4 py-3">
+                                <span
+                                  className={`rounded-full border px-2.5 py-0.5 text-xs font-medium ${
+                                    tx.direction === "received"
+                                      ? "border-emerald-500/25 bg-emerald-500/15 text-emerald-300"
+                                      : isRefund
+                                        ? "border-rose-500/25 bg-rose-500/15 text-rose-300"
+                                        : "border-amber-500/25 bg-amber-500/15 text-amber-300"
+                                  }`}
+                                >
+                                  {tx.direction === "received"
+                                    ? "Received"
+                                    : isRefund
+                                      ? "Refund"
+                                      : "Paid Out"}
+                                </span>
+                              </td>
+                              <td className="px-4 py-3 font-medium text-foreground">{tx.party_name}</td>
+                              <td className="px-4 py-3 text-xs text-muted-foreground">
+                                {tx.payment_mode}
+                                {tx.reference_number ? ` · Ref: ${tx.reference_number}` : ""}
+                              </td>
+                              <td
+                                className={`px-4 py-3 text-right font-semibold tabular-nums ${
+                                  tx.direction === "received" ? "text-emerald-300" : "text-foreground"
+                                }`}
+                              >
+                                {tx.direction === "received" ? "+" : "−"}
+                                {formatINR(tx.amount_paise)}
+                              </td>
+                              <td className="px-5 py-3 text-right whitespace-nowrap">
+                                <button
+                                  type="button"
+                                  disabled={busy}
+                                  onClick={async () => {
+                                    setBusy(true);
+                                    const res = await downloadPaymentReceiptPdfFn({ data: { id: tx.id } });
+                                    setBusy(false);
+                                    if (res.ok) {
+                                      downloadBase64File(
+                                        res.data.base64,
+                                        res.data.fileName,
+                                        "application/pdf",
+                                      );
+                                    } else {
+                                      setNotice({ type: "error", text: res.message });
+                                    }
+                                  }}
+                                  className={adminBtnSecondary}
+                                >
+                                  <FileText className="h-3.5 w-3.5" /> PDF
+                                </button>
+                              </td>
+                            </tr>
+                          );
+                        })}
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
+              </>
             )}
           </div>
         ))}

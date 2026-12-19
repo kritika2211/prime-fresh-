@@ -1,7 +1,9 @@
-import { useEffect, useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import {
+  ArrowLeft,
   CalendarPlus,
   CheckCircle2,
+  ChevronRight,
   Download,
   FileText,
   MessageSquarePlus,
@@ -32,8 +34,11 @@ import { hasPermission } from "@backend/middlewares/rbac";
 import {
   AdminAlert,
   AdminEmpty,
+  AdminExpandable,
   AdminLoading,
+  AdminSegmentedTabs,
   StatusBadge,
+  adminBtnCompact,
   adminBtnPrimary,
   adminBtnSecondary,
   adminInput,
@@ -60,7 +65,14 @@ export function EnquiriesModule({
   principal: StaffPrincipal;
   initialEnquiryId?: string | undefined;
   initialStatus?: string | undefined;
-  onStartQuotation: (ctx: { customerId: string; enquiryId: string; productName: string; quantity: number; unit: string; packaging: string }) => void;
+  onStartQuotation: (ctx: {
+    customerId: string;
+    enquiryId: string;
+    productName: string;
+    quantity: number;
+    unit: string;
+    packaging: string;
+  }) => void;
 }) {
   const [data, setData] = useState<EnquiriesPayload | null>(null);
   const [loading, setLoading] = useState(true);
@@ -78,6 +90,7 @@ export function EnquiriesModule({
   const [pendingLostStatus, setPendingLostStatus] = useState(false);
   const [directOrderOpen, setDirectOrderOpen] = useState(false);
 
+  const detailRef = useRef<HTMLDivElement | null>(null);
   const canManage = hasPermission(principal.permissions, "enquiries.manage");
   const canAssign = hasPermission(principal.permissions, "enquiries.assign");
   const canConvert = hasPermission(principal.permissions, "customers.manage");
@@ -98,6 +111,7 @@ export function EnquiriesModule({
     setSelectedId(id);
     setDetailLoading(true);
     setPendingLostStatus(false);
+    setDirectOrderOpen(false);
     const res = await fetchAdminEnquiryDetail({ data: { id } });
     if (res.ok) {
       setDetail(res.data);
@@ -106,6 +120,9 @@ export function EnquiriesModule({
       setNotice({ type: "error", text: res.message });
     }
     setDetailLoading(false);
+    if (typeof window !== "undefined") {
+      window.scrollTo({ top: 0, behavior: "smooth" });
+    }
   }
 
   useEffect(() => {
@@ -137,7 +154,7 @@ export function EnquiriesModule({
     setBusy(false);
     if (res.ok) {
       setPendingLostStatus(false);
-      setNotice({ type: "success", text: `Enquiry status updated to ${nextStatus}.` });
+      setNotice({ type: "success", text: `Updated status to ${formatStatusLabel(nextStatus)}.` });
       void loadList();
       if (selectedId === enquiryId) void loadDetail(enquiryId);
     } else {
@@ -152,7 +169,7 @@ export function EnquiriesModule({
     });
     setBusy(false);
     if (res.ok) {
-      setNotice({ type: "success", text: "Enquiry assignment saved." });
+      setNotice({ type: "success", text: "Staff assignment updated." });
       void loadList();
       if (selectedId === enquiryId) void loadDetail(enquiryId);
     } else {
@@ -180,7 +197,7 @@ export function EnquiriesModule({
     });
     setBusy(false);
     if (res.ok) {
-      setNotice({ type: "success", text: "Enquiry details updated." });
+      setNotice({ type: "success", text: "Enquiry details saved." });
       void loadList();
       void loadDetail(selectedId);
     } else {
@@ -199,7 +216,7 @@ export function EnquiriesModule({
     setBusy(false);
     if (res.ok) {
       form.reset();
-      setNotice({ type: "success", text: "Internal note added." });
+      setNotice({ type: "success", text: "Note added." });
       void loadDetail(selectedId);
       void loadList();
     } else {
@@ -242,9 +259,7 @@ export function EnquiriesModule({
     }
     setNotice({
       type: "success",
-      text: res.data.alreadyLinked
-        ? "Customer profile already linked."
-        : "Enquiry converted into a customer profile.",
+      text: res.data.alreadyLinked ? "Buyer profile linked." : "Saved as customer.",
     });
     void loadList();
     if (selectedId === row.id) void loadDetail(row.id);
@@ -306,78 +321,161 @@ export function EnquiriesModule({
   const totalPages = data ? Math.max(1, Math.ceil(data.total / data.pageSize)) : 1;
 
   return (
-    <div className="space-y-5">
+    <div className="space-y-3.5 lg:space-y-5">
       {notice && (
         <AdminAlert type={notice.type} message={notice.text} onDismiss={() => setNotice(null)} />
       )}
 
-      {/* Simple Single-Row Filter + Search */}
-      <div className="admin-card flex flex-wrap items-center justify-between gap-3 rounded-xl p-3.5">
-        <div className="flex flex-wrap items-center gap-1.5">
-          {(
-            [
-              ["All", "All"],
-              ["New", "New"],
-              ["Quotation Sent", "Quote Sent"],
-              ["Won", "Converted"],
-            ] as const
-          ).map(([val, label]) => (
-            <button
-              key={val}
-              type="button"
-              onClick={() => {
-                setStatus(val);
-                setPage(1);
-              }}
-              className={`rounded-lg px-3 py-1.5 text-xs font-medium transition cursor-pointer ${
-                status === val
-                  ? "bg-primary/15 text-primary ring-1 ring-primary/30"
-                  : "text-muted-foreground hover:bg-white/[0.05] hover:text-foreground"
-              }`}
-            >
-              {label}
-            </button>
-          ))}
-        </div>
+      {/* Filter & Search Bar (hidden on mobile while focused detail is open) */}
+      <div className={`${selectedId ? "hidden xl:block" : "block"} space-y-2.5`}>
+        <AdminSegmentedTabs
+          ariaLabel="Enquiry status filter"
+          active={status}
+          columns={3}
+          onChange={(val) => {
+            setStatus(val);
+            setPage(1);
+          }}
+          tabs={[
+            { key: "All", label: "All" },
+            { key: "New", label: "New" },
+            { key: "Contacted", label: "Contacted" },
+            { key: "Quotation Sent", label: "Quoted" },
+            { key: "Won", label: "Won" },
+            { key: "Lost", label: "Lost" },
+          ]}
+        />
 
-        <div className="flex flex-1 flex-wrap items-center justify-end gap-2 min-w-[220px]">
+        <div className="flex items-center gap-2">
           <form
             onSubmit={(e) => {
               e.preventDefault();
               setPage(1);
               void loadList();
             }}
-            className="relative flex-1 max-w-xs"
+            className="relative min-w-0 flex-1"
           >
             <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
             <input
               type="search"
               value={search}
               onChange={(e) => setSearch(e.target.value)}
-              placeholder="Search buyer, phone, product…"
+              placeholder="Search enquiries…"
               className={`${adminInput} pl-9`}
             />
           </form>
-          <button type="button" onClick={exportCsv} className={adminBtnSecondary}>
-            <Download className="h-3.5 w-3.5" /> Export
+          <button
+            type="button"
+            onClick={exportCsv}
+            aria-label="Export enquiries CSV"
+            className={`${adminBtnCompact} shrink-0 whitespace-nowrap`}
+          >
+            <Download className="h-4 w-4" /> <span className="hidden min-[360px]:inline">CSV</span>
           </button>
         </div>
       </div>
 
-      {/* Main Split: Table + Detail Panel */}
-      <div className={selectedId ? "grid gap-5 xl:grid-cols-[1.25fr_1fr]" : ""}>
-        <div className="overflow-hidden rounded-xl border border-border bg-card shadow-sm">
+      {/* Main Split: List + Focused Detail */}
+      <div className={selectedId ? "grid gap-5 xl:grid-cols-[1.2fr_1fr]" : ""}>
+        <div className={selectedId ? "hidden xl:block" : ""}>
           {loading ? (
             <AdminLoading label="Loading enquiries…" />
           ) : !data || data.rows.length === 0 ? (
             <AdminEmpty
               title="No matching enquiries"
-              description="Bulk quote requests submitted on the public website will appear here automatically."
+              description="Bulk quote enquiries from your website appear here automatically."
             />
           ) : (
-            <>
-              <div className="overflow-x-auto">
-                <table className="responsive-table w-full text-left text-sm">
+            <div className="space-y-2.5 lg:space-y-0 lg:overflow-hidden lg:rounded-2xl lg:border lg:border-border lg:bg-card">
+              {/* Mobile Enquiry Cards */}
+              <div className="space-y-3 lg:hidden">
+                {data.rows.map((row) => {
+                  const cleanPhone = row.phone.replace(/[^\d]/g, "");
+                  const waNum = cleanPhone.length === 10 ? `91${cleanPhone}` : cleanPhone;
+                  return (
+                    <div
+                      key={row.id}
+                      role="button"
+                      tabIndex={0}
+                      onClick={() => void loadDetail(row.id)}
+                      onKeyDown={(e) => {
+                        if (e.key === "Enter" || e.key === " ") {
+                          e.preventDefault();
+                          void loadDetail(row.id);
+                        }
+                      }}
+                      className={`admin-card-interactive rounded-2xl p-4 space-y-2.5 cursor-pointer ${
+                        selectedId === row.id ? "!border-primary" : ""
+                      }`}
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <div className="flex items-center gap-2 min-w-0">
+                          <span className="font-mono text-xs font-semibold text-primary">
+                            {row.enquiry_code}
+                          </span>
+                          <span className="text-xs text-muted-foreground">
+                            {formatDateIN(row.created_at)}
+                          </span>
+                        </div>
+                        <div className="flex shrink-0 items-center gap-1.5">
+                          <StatusBadge status={row.status} />
+                          <ChevronRight className="h-4 w-4 text-muted-foreground" />
+                        </div>
+                      </div>
+
+                      <div>
+                        <p className="text-[15px] font-semibold text-foreground">
+                          {row.company_name || row.full_name}
+                        </p>
+                        <p className="mt-0.5 text-[13px] text-foreground/90">
+                          {row.product_name} · {row.quantity.toLocaleString("en-IN")} {row.unit}
+                          {row.packaging_preference ? ` · ${row.packaging_preference}` : ""}
+                        </p>
+                        <p className="mt-0.5 truncate text-xs text-muted-foreground">
+                          {row.full_name} · {row.delivery_location}
+                        </p>
+                      </div>
+
+                      <div
+                        onClick={(e) => e.stopPropagation()}
+                        onKeyDown={(e) => e.stopPropagation()}
+                        className="flex flex-wrap items-center gap-2 border-t border-border/70 pt-3"
+                      >
+                        <a
+                          href={`tel:${row.phone.replace(/[^+\d]/g, "")}`}
+                          className={adminBtnCompact}
+                        >
+                          <Phone className="h-3.5 w-3.5" /> Call
+                        </a>
+                        <a
+                          href={`https://wa.me/${waNum}?text=${encodeURIComponent(
+                            `Hello ${row.full_name}, regarding your enquiry ${row.enquiry_code} for ${row.product_name} with Prime Fresh Oil Mills.`,
+                          )}`}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className={adminBtnCompact}
+                        >
+                          WhatsApp
+                        </a>
+                        {canQuote && row.status !== "Won" && row.status !== "Lost" && (
+                          <button
+                            type="button"
+                            disabled={busy}
+                            onClick={() => void handleConvert(row, true)}
+                            className={`${adminBtnPrimary} ml-auto`}
+                          >
+                            Quote
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+
+              {/* Desktop Table */}
+              <div className="hidden lg:block overflow-x-auto">
+                <table className="w-full text-left text-sm">
                   <thead className="border-b border-border bg-secondary/40 text-xs uppercase tracking-wider text-muted-foreground">
                     <tr>
                       <th className="px-4 py-3">ID &amp; Date</th>
@@ -395,22 +493,15 @@ export function EnquiriesModule({
                           selectedId === row.id ? "bg-accent/50" : ""
                         }`}
                       >
-                        <td data-label="ID &amp; Date" className="px-4 py-3.5 align-top whitespace-nowrap">
-                          <div className="flex items-center gap-1.5">
-                            <p className="font-mono text-xs font-semibold text-primary">
-                              {row.enquiry_code}
-                            </p>
-                            {row.request_type === "direct_order" && (
-                              <span className="rounded-full border border-amber-500/25 bg-amber-500/15 px-2 py-0.5 text-[10px] font-medium text-amber-300">
-                                Direct Order
-                              </span>
-                            )}
-                          </div>
+                        <td className="px-4 py-3.5 align-top whitespace-nowrap">
+                          <p className="font-mono text-xs font-semibold text-primary">
+                            {row.enquiry_code}
+                          </p>
                           <p className="mt-0.5 text-xs text-muted-foreground">
                             {formatDateIN(row.created_at)}
                           </p>
                         </td>
-                        <td data-label="Company &amp; Contact" className="px-4 py-3.5 align-top">
+                        <td className="px-4 py-3.5 align-top">
                           <p className="font-semibold text-foreground">
                             {row.company_name || row.full_name}
                           </p>
@@ -419,20 +510,20 @@ export function EnquiriesModule({
                           </p>
                           <p className="text-xs text-muted-foreground">{row.delivery_location}</p>
                         </td>
-                        <td data-label="Requirement" className="px-4 py-3.5 align-top">
+                        <td className="px-4 py-3.5 align-top">
                           <p className="font-medium text-foreground">{row.product_name}</p>
                           <p className="text-xs text-muted-foreground">
                             {row.quantity.toLocaleString("en-IN")} {row.unit}
                             {row.packaging_preference ? ` · ${row.packaging_preference}` : ""}
                           </p>
                         </td>
-                        <td data-label="Status &amp; Owner" className="px-4 py-3.5 align-top space-y-1.5">
+                        <td className="px-4 py-3.5 align-top space-y-1.5">
                           <StatusBadge status={row.status} />
                           <p className="text-xs text-muted-foreground">
                             {row.assigned_name ?? "Unassigned"}
                           </p>
                         </td>
-                        <td data-label="Action" className="px-4 py-3.5 align-top text-right whitespace-nowrap">
+                        <td className="px-4 py-3.5 align-top text-right whitespace-nowrap">
                           <button
                             type="button"
                             onClick={() => void loadDetail(row.id)}
@@ -448,430 +539,584 @@ export function EnquiriesModule({
               </div>
 
               {/* Pagination */}
-              <div className="flex items-center justify-between border-t border-border px-4 py-3 text-xs text-muted-foreground">
-                <span>
-                  Showing {data.rows.length} of {data.total} enquiries
-                </span>
-                <div className="flex items-center gap-2">
-                  <button
-                    type="button"
-                    disabled={page <= 1}
-                    onClick={() => setPage((p) => Math.max(1, p - 1))}
-                    className={adminBtnSecondary}
-                  >
-                    Previous
-                  </button>
+              {totalPages > 1 && (
+                <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-border bg-card px-3.5 py-2.5 lg:rounded-none lg:border-x-0 lg:border-b-0 text-xs text-muted-foreground">
                   <span>
-                    Page {page} / {totalPages}
+                    Page {page} of {totalPages} ({data.total} total)
                   </span>
-                  <button
-                    type="button"
-                    disabled={page >= totalPages}
-                    onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
-                    className={adminBtnSecondary}
-                  >
-                    Next
-                  </button>
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      disabled={page <= 1}
+                      onClick={() => setPage((p) => Math.max(1, p - 1))}
+                      className={adminBtnSecondary}
+                    >
+                      Previous
+                    </button>
+                    <button
+                      type="button"
+                      disabled={page >= totalPages}
+                      onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
+                      className={adminBtnSecondary}
+                    >
+                      Next
+                    </button>
+                  </div>
                 </div>
-              </div>
-            </>
+              )}
+            </div>
           )}
         </div>
 
-        {/* Detail Drawer / Panel */}
+        {/* Focused Enquiry Detail */}
         {selectedId && (
-          <div className="rounded-xl border border-border bg-card p-5 shadow-sm space-y-5">
-            <div className="flex items-start justify-between gap-3 border-b border-border pb-4">
-              <div>
-                <p className="font-mono text-xs font-semibold text-primary">
-                  {String(detail?.enquiry["enquiry_code"] ?? "")}
-                </p>
-                <h3 className="font-display text-2xl text-foreground">
-                  {String(detail?.enquiry["company_name"] || detail?.enquiry["full_name"] || "Enquiry")}
-                </h3>
-              </div>
+          <div ref={detailRef} className="space-y-3.5">
+            <div className="flex items-center justify-between gap-2 xl:hidden">
               <button
                 type="button"
-                aria-label="Close detail"
                 onClick={() => {
                   setSelectedId(null);
                   setDetail(null);
                 }}
-                className="rounded-lg border border-border p-1.5 hover:bg-secondary"
+                className={adminBtnSecondary}
               >
-                <X className="h-4 w-4" />
+                <ArrowLeft className="h-4 w-4" /> All Enquiries
               </button>
+              <span className="font-mono text-xs font-semibold text-primary">
+                {String(detail?.enquiry["enquiry_code"] ?? "")}
+              </span>
             </div>
 
-            {detailLoading || !detail ? (
-              <AdminLoading label="Loading enquiry details…" />
-            ) : (
-              (() => {
-                const enq = detail.enquiry as unknown as EnquiryRow;
-                const cleanPhone = enq.phone.replace(/[^\d]/g, "");
-                const waNumber = cleanPhone.length === 10 ? `91${cleanPhone}` : cleanPhone;
-
-                return (
-                  <div className="space-y-6">
-                    {/* Clear Step-by-Step Guide & Quick Actions */}
-                    <p className="rounded-lg border border-primary/20 bg-primary/[0.06] px-3 py-2 text-xs text-foreground/90">
-                      <strong>Simple flow:</strong> 1. Call or WhatsApp the buyer → 2. Click{" "}
-                      <strong>Send Price Offer</strong> to prepare their quote.
+            <div className="admin-card rounded-2xl p-4 sm:p-5 space-y-4">
+              <div className="flex items-start justify-between gap-3 border-b border-border pb-3">
+                <div className="min-w-0">
+                  <p className="hidden xl:block font-mono text-xs font-semibold text-primary">
+                    {String(detail?.enquiry["enquiry_code"] ?? "")}
+                  </p>
+                  <h3 className="text-lg sm:text-xl font-semibold text-foreground">
+                    {String(detail?.enquiry["company_name"] || detail?.enquiry["full_name"] || "Enquiry")}
+                  </h3>
+                  {detail && (
+                    <p className="mt-0.5 text-xs text-muted-foreground">
+                      {String(detail.enquiry["full_name"])} · {String(detail.enquiry["delivery_location"])}
                     </p>
-                    <div className="flex flex-wrap gap-2">
-                      <a
-                        href={`tel:${enq.phone.replace(/[^+\d]/g, "")}`}
-                        className={adminBtnSecondary}
-                      >
-                        <Phone className="h-3.5 w-3.5" /> Call Buyer
-                      </a>
-                      <a
-                        href={`https://wa.me/${waNumber}?text=${encodeURIComponent(
-                          `Hello ${enq.full_name}, regarding your enquiry ${enq.enquiry_code} for ${enq.product_name} with Prime Fresh Oil Mills.`,
-                        )}`}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className={adminBtnSecondary}
-                      >
-                        WhatsApp
-                      </a>
-                      {canConvert && !enq.customer_id && (
-                        <button
-                          type="button"
-                          disabled={busy}
-                          onClick={() => void handleConvert(enq, false)}
-                          className={adminBtnSecondary}
-                        >
-                          <UserCheck className="h-3.5 w-3.5" /> Save as Buyer
-                        </button>
-                      )}
-                      {canQuote && (
-                        <button
-                          type="button"
-                          disabled={busy}
-                          onClick={() => void handleConvert(enq, true)}
-                          className={adminBtnPrimary}
-                        >
-                          <FileText className="h-3.5 w-3.5" /> Send Price Offer
-                        </button>
-                      )}
-                      {canConfirmOrder && enq.status !== "Won" && (
-                        <button
-                          type="button"
-                          disabled={busy}
-                          onClick={() => setDirectOrderOpen((v) => !v)}
-                          className={adminBtnSecondary}
-                        >
-                          <CheckCircle2 className="h-3.5 w-3.5 text-emerald-700" /> Confirm Direct Order
-                        </button>
-                      )}
-                    </div>
+                  )}
+                </div>
+                <button
+                  type="button"
+                  aria-label="Close detail"
+                  onClick={() => {
+                    setSelectedId(null);
+                    setDetail(null);
+                  }}
+                  className="hidden xl:inline-flex rounded-xl border border-border p-1.5 hover:bg-secondary cursor-pointer"
+                >
+                  <X className="h-4 w-4" />
+                </button>
+              </div>
 
-                    {directOrderOpen && canConfirmOrder && (
-                      <form
-                        onSubmit={async (e) => {
-                          e.preventDefault();
-                          const fd = new FormData(e.currentTarget);
-                          setBusy(true);
-                          const res = await confirmDirectWholesaleOrderFn({
-                            data: {
-                              enquiryId: enq.id,
-                              unitPricePaise: Math.round(Number(fd.get("unitPrice") ?? 0) * 100),
-                              gstRateBps: Math.round(Number(fd.get("gstRate") ?? 5) * 100),
-                              discountPaise: Math.round(Number(fd.get("discount") ?? 0) * 100),
-                              freightPaise: Math.round(Number(fd.get("freight") ?? 0) * 100),
-                              deliveryAddress: String(fd.get("deliveryAddress") ?? enq.delivery_location),
-                              expectedDeliveryDate: String(fd.get("expectedDeliveryDate") ?? "") || undefined,
-                              notes: String(fd.get("notes") ?? ""),
-                            },
-                          });
-                          setBusy(false);
-                          if (res.ok) {
-                            setDirectOrderOpen(false);
-                            setNotice({
-                              type: "success",
-                              text: `Direct wholesale order ${res.data.orderNumber} confirmed (${formatINR(res.data.totalPaise)}).`,
-                            });
-                            void loadList();
-                            void loadDetail(enq.id);
-                          } else {
-                            setNotice({ type: "error", text: res.message });
-                          }
-                        }}
-                        className="rounded-lg border border-primary/30 bg-primary/5 p-4 grid gap-3 sm:grid-cols-2 text-xs"
-                      >
-                        <p className="sm:col-span-2 font-semibold text-sm text-foreground">
-                          Confirm Direct Wholesale Order ({enq.product_name} · {enq.quantity} {enq.unit})
+              {detailLoading || !detail ? (
+                <AdminLoading label="Loading enquiry…" />
+              ) : (
+                (() => {
+                  const enq = detail.enquiry as unknown as EnquiryRow;
+                  const cleanPhone = enq.phone.replace(/[^\d]/g, "");
+                  const waNumber = cleanPhone.length === 10 ? `91${cleanPhone}` : cleanPhone;
+
+                  return (
+                    <div className="space-y-4">
+                      {/* Requirement Highlight */}
+                      <div className="rounded-xl border border-border bg-background/50 p-3 text-xs space-y-1">
+                        <p className="text-sm font-semibold text-foreground">
+                          {enq.product_name} · {enq.quantity.toLocaleString("en-IN")} {enq.unit}
                         </p>
-                        <label>
-                          Confirmed Unit Price (₹) *
-                          <input name="unitPrice" type="number" step="0.01" min="0" required className={`${adminInput} mt-1`} />
-                        </label>
-                        <label>
-                          GST Rate (%) *
-                          <input name="gstRate" type="number" step="0.01" min="0" max="100" defaultValue="5" required className={`${adminInput} mt-1`} />
-                        </label>
-                        <label>
-                          Discount (₹)
-                          <input name="discount" type="number" step="0.01" min="0" defaultValue="0" className={`${adminInput} mt-1`} />
-                        </label>
-                        <label>
-                          Freight (₹)
-                          <input name="freight" type="number" step="0.01" min="0" defaultValue="0" className={`${adminInput} mt-1`} />
-                        </label>
-                        <label>
-                          Expected Delivery Date
-                          <input name="expectedDeliveryDate" type="date" className={`${adminInput} mt-1`} />
-                        </label>
-                        <label>
-                          Delivery Address
-                          <input name="deliveryAddress" defaultValue={enq.delivery_location} required className={`${adminInput} mt-1`} />
-                        </label>
-                        <label className="sm:col-span-2">
-                          Order Notes
-                          <input name="notes" placeholder="Confirmed availability & payment terms…" className={`${adminInput} mt-1`} />
-                        </label>
-                        <div className="sm:col-span-2 flex gap-2">
-                          <button type="submit" disabled={busy} className={adminBtnPrimary}>
-                            Confirm &amp; Create Order
-                          </button>
-                          <button type="button" onClick={() => setDirectOrderOpen(false)} className={adminBtnSecondary}>
-                            Cancel
-                          </button>
-                        </div>
-                      </form>
-                    )}
+                        {enq.packaging_preference && (
+                          <p className="text-muted-foreground">
+                            Packaging: {enq.packaging_preference}
+                          </p>
+                        )}
+                        {enq.requirements && (
+                          <p className="text-foreground/85 pt-1">{enq.requirements}</p>
+                        )}
+                      </div>
 
-                    {/* Status Pipeline & Assignment */}
-                    <div className="grid gap-3 sm:grid-cols-2 rounded-lg bg-secondary/40 p-3.5">
-                      <label className="text-xs font-semibold text-muted-foreground">
-                        Pipeline Stage
-                        <select
-                          disabled={busy || !canManage}
-                          value={enq.status}
-                          onChange={(e) =>
-                            void handleStatusChange(
-                              enq.id,
-                              e.target.value as EnquiryStatus,
-                              lostReasonDraft,
-                            )
-                          }
-                          className={`${adminInput} mt-1`}
-                        >
-                          {ENQUIRY_STATUSES.map((st) => (
-                            <option key={st} value={st}>
-                              {st}
-                            </option>
-                          ))}
-                        </select>
-                      </label>
-
-                      <label className="text-xs font-semibold text-muted-foreground">
-                        Assigned Staff
-                        <select
-                          disabled={busy || !canAssign}
-                          value={enq.assigned_to ?? ""}
-                          onChange={(e) => void handleAssign(enq.id, e.target.value)}
-                          className={`${adminInput} mt-1`}
-                        >
-                          <option value="">Unassigned</option>
-                          {data?.staffOptions.map((s) => (
-                            <option key={s.id} value={s.id}>
-                              {s.full_name}
-                            </option>
-                          ))}
-                        </select>
-                      </label>
-
-                      {(pendingLostStatus || enq.status === "Lost") && (
-                        <div className="sm:col-span-2 flex gap-2">
-                          <input
-                            value={lostReasonDraft}
-                            onChange={(e) => setLostReasonDraft(e.target.value)}
-                            placeholder="Reason enquiry was lost (required)…"
-                            className={adminInput}
-                          />
+                      {/* Primary Action + Contact */}
+                      <div className="grid grid-cols-2 gap-2">
+                        {canQuote && (
                           <button
                             type="button"
-                            disabled={busy || !lostReasonDraft.trim()}
-                            onClick={() => void handleStatusChange(enq.id, "Lost", lostReasonDraft)}
-                            className={adminBtnPrimary}
+                            disabled={busy}
+                            onClick={() => void handleConvert(enq, true)}
+                            className={`${adminBtnPrimary} col-span-2`}
                           >
-                            Save Lost Reason
+                            <FileText className="h-4 w-4" /> Send Price Quote
                           </button>
-                        </div>
-                      )}
-                    </div>
-
-                    {/* Editable Enquiry Fields */}
-                    <details className="rounded-lg border border-border p-3.5">
-                      <summary className="cursor-pointer text-sm font-semibold text-foreground">
-                        View / Edit Complete Enquiry Fields
-                      </summary>
-                      <form onSubmit={handleEditDetails} className="mt-4 grid gap-3 sm:grid-cols-2 text-xs">
-                        <label>
-                          Contact Name
-                          <input name="fullName" defaultValue={enq.full_name} className={`${adminInput} mt-1`} />
-                        </label>
-                        <label>
-                          Company
-                          <input name="companyName" defaultValue={enq.company_name} className={`${adminInput} mt-1`} />
-                        </label>
-                        <label>
-                          Phone
-                          <input name="phone" defaultValue={enq.phone} className={`${adminInput} mt-1`} />
-                        </label>
-                        <label>
-                          Email
-                          <input name="email" defaultValue={enq.email} className={`${adminInput} mt-1`} />
-                        </label>
-                        <label>
-                          Quantity ({enq.unit})
-                          <input name="quantity" type="number" step="any" defaultValue={enq.quantity} className={`${adminInput} mt-1`} />
-                        </label>
-                        <label>
-                          Packaging Preference
-                          <input name="packagingPreference" defaultValue={enq.packaging_preference} className={`${adminInput} mt-1`} />
-                        </label>
-                        <label className="sm:col-span-2">
-                          Delivery Location
-                          <input name="deliveryLocation" defaultValue={enq.delivery_location} className={`${adminInput} mt-1`} />
-                        </label>
-                        <label className="sm:col-span-2">
-                          Requirements
-                          <textarea name="requirements" rows={3} defaultValue={enq.requirements} className={`${adminInput} mt-1`} />
-                        </label>
-                        {canManage && (
-                          <div className="sm:col-span-2">
-                            <button type="submit" disabled={busy} className={adminBtnPrimary}>
-                              Save Enquiry Changes
-                            </button>
-                          </div>
                         )}
-                      </form>
-                    </details>
-
-                    {/* Linked Quotations */}
-                    {detail.quotations.length > 0 && (
-                      <div className="space-y-2">
-                        <h4 className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
-                          Linked Quotations
-                        </h4>
-                        {detail.quotations.map((q) => (
-                          <div
-                            key={q.id}
-                            className="flex items-center justify-between rounded-lg border border-border px-3 py-2 text-xs"
-                          >
-                            <span className="font-mono font-semibold">{q.quotation_number}</span>
-                            <span>{formatINR(q.total_paise)}</span>
-                            <StatusBadge status={q.status} />
-                          </div>
-                        ))}
+                        <a
+                          href={`tel:${enq.phone.replace(/[^+\d]/g, "")}`}
+                          className={adminBtnSecondary}
+                        >
+                          <Phone className="h-3.5 w-3.5" /> Call Buyer
+                        </a>
+                        <a
+                          href={`https://wa.me/${waNumber}?text=${encodeURIComponent(
+                            `Hello ${enq.full_name}, regarding your enquiry ${enq.enquiry_code} for ${enq.product_name} with Prime Fresh Oil Mills.`,
+                          )}`}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className={adminBtnSecondary}
+                        >
+                          WhatsApp
+                        </a>
                       </div>
-                    )}
 
-                    {/* Follow-Ups */}
-                    <div className="space-y-3 border-t border-border pt-4">
-                      <h4 className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-muted-foreground">
-                        <CalendarPlus className="h-3.5 w-3.5" /> Follow-Ups
-                      </h4>
-                      {canManage && (
-                        <form onSubmit={handleScheduleFollowUp} className="grid gap-2 sm:grid-cols-2">
-                          <input
-                            type="datetime-local"
-                            name="scheduledAt"
-                            required
-                            className={adminInput}
-                          />
-                          <select name="assignedTo" defaultValue={enq.assigned_to ?? ""} className={adminInput}>
-                            <option value="">Assign to myself</option>
-                            {data?.staffOptions.map((s) => (
-                              <option key={s.id} value={s.id}>
-                                {s.full_name}
+                      {/* Pipeline Status & Staff */}
+                      <div
+                        className={`grid gap-2.5 rounded-xl bg-secondary/40 p-3 ${
+                          canAssign && ((data?.staffOptions.length ?? 0) > 1 || enq.assigned_to)
+                            ? "grid-cols-1 min-[360px]:grid-cols-2"
+                            : "grid-cols-1"
+                        }`}
+                      >
+                        <label className="text-xs font-medium text-muted-foreground">
+                          Stage
+                          <select
+                            disabled={busy || !canManage}
+                            value={enq.status}
+                            onChange={(e) =>
+                              void handleStatusChange(
+                                enq.id,
+                                e.target.value as EnquiryStatus,
+                                lostReasonDraft,
+                              )
+                            }
+                            className={`${adminInput} mt-1`}
+                          >
+                            {ENQUIRY_STATUSES.map((st) => (
+                              <option key={st} value={st}>
+                                {formatStatusLabel(st)}
                               </option>
                             ))}
                           </select>
-                          <input
-                            name="summary"
-                            required
-                            placeholder="Follow-up action (e.g. Confirm tin packaging rate)…"
-                            className={`${adminInput} sm:col-span-2`}
-                          />
-                          <button type="submit" disabled={busy} className={`${adminBtnSecondary} sm:col-span-2`}>
-                            Schedule Follow-Up
-                          </button>
+                        </label>
+
+                        {canAssign && ((data?.staffOptions.length ?? 0) > 1 || enq.assigned_to) && (
+                          <label className="text-xs font-medium text-muted-foreground">
+                            Assigned To
+                            <select
+                              disabled={busy}
+                              value={enq.assigned_to ?? ""}
+                              onChange={(e) => void handleAssign(enq.id, e.target.value)}
+                              className={`${adminInput} mt-1`}
+                            >
+                              <option value="">Unassigned</option>
+                              {data?.staffOptions.map((s) => (
+                                <option key={s.id} value={s.id}>
+                                  {s.full_name}
+                                </option>
+                              ))}
+                            </select>
+                          </label>
+                        )}
+
+                        {(pendingLostStatus || enq.status === "Lost") && (
+                          <div className="col-span-full flex flex-col sm:flex-row gap-2">
+                            <input
+                              value={lostReasonDraft}
+                              onChange={(e) => setLostReasonDraft(e.target.value)}
+                              placeholder="Reason enquiry closed (required)…"
+                              className={adminInput}
+                            />
+                            <button
+                              type="button"
+                              disabled={busy || !lostReasonDraft.trim()}
+                              onClick={() => void handleStatusChange(enq.id, "Lost", lostReasonDraft)}
+                              className={adminBtnPrimary}
+                            >
+                              Save Reason
+                            </button>
+                          </div>
+                        )}
+                      </div>
+
+                      {/* Linked Quotations */}
+                      {detail.quotations.length > 0 && (
+                        <div className="space-y-2">
+                          <h4 className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
+                            Quotes Sent
+                          </h4>
+                          {detail.quotations.map((q) => (
+                            <div
+                              key={q.id}
+                              className="flex flex-wrap items-center justify-between gap-1.5 rounded-xl border border-border px-3 py-2 text-xs"
+                            >
+                              <span className="font-mono font-semibold text-primary">
+                                {q.quotation_number}
+                              </span>
+                              <span className="font-semibold tabular-nums">
+                                {formatINR(q.total_paise)}
+                              </span>
+                              <StatusBadge status={q.status} />
+                            </div>
+                          ))}
+                        </div>
+                      )}
+
+                      {/* Direct Order / Convert to Buyer */}
+                      {(canConfirmOrder || (canConvert && !enq.customer_id)) && (
+                        <div className="flex flex-wrap gap-2 border-t border-border pt-3">
+                          {canConvert && !enq.customer_id && (
+                            <button
+                              type="button"
+                              disabled={busy}
+                              onClick={() => void handleConvert(enq, false)}
+                              className={adminBtnSecondary}
+                            >
+                              <UserCheck className="h-3.5 w-3.5" /> Save as Customer
+                            </button>
+                          )}
+                          {canConfirmOrder && enq.status !== "Won" && (
+                            <button
+                              type="button"
+                              disabled={busy}
+                              onClick={() => setDirectOrderOpen((v) => !v)}
+                              className={adminBtnSecondary}
+                            >
+                              <CheckCircle2 className="h-3.5 w-3.5 text-emerald-400" /> Direct Order
+                            </button>
+                          )}
+                        </div>
+                      )}
+
+                      {directOrderOpen && canConfirmOrder && (
+                        <form
+                          onSubmit={async (e) => {
+                            e.preventDefault();
+                            const fd = new FormData(e.currentTarget);
+                            setBusy(true);
+                            const res = await confirmDirectWholesaleOrderFn({
+                              data: {
+                                enquiryId: enq.id,
+                                unitPricePaise: Math.round(Number(fd.get("unitPrice") ?? 0) * 100),
+                                gstRateBps: Math.round(Number(fd.get("gstRate") ?? 5) * 100),
+                                discountPaise: Math.round(Number(fd.get("discount") ?? 0) * 100),
+                                freightPaise: Math.round(Number(fd.get("freight") ?? 0) * 100),
+                                deliveryAddress: String(
+                                  fd.get("deliveryAddress") ?? enq.delivery_location,
+                                ),
+                                expectedDeliveryDate:
+                                  String(fd.get("expectedDeliveryDate") ?? "") || undefined,
+                                notes: String(fd.get("notes") ?? ""),
+                              },
+                            });
+                            setBusy(false);
+                            if (res.ok) {
+                              setDirectOrderOpen(false);
+                              setNotice({
+                                type: "success",
+                                text: `Order ${res.data.orderNumber} confirmed (${formatINR(res.data.totalPaise)}).`,
+                              });
+                              void loadList();
+                              void loadDetail(enq.id);
+                            } else {
+                              setNotice({ type: "error", text: res.message });
+                            }
+                          }}
+                          className="rounded-xl border border-primary/30 bg-primary/5 p-3.5 grid gap-2.5 sm:grid-cols-2 text-xs"
+                        >
+                          <p className="sm:col-span-2 font-semibold text-sm text-foreground">
+                            Confirm Direct Order ({enq.product_name})
+                          </p>
+                          <label>
+                            Rate / {enq.unit} (₹) *
+                            <input
+                              name="unitPrice"
+                              type="number"
+                              step="0.01"
+                              min="0"
+                              required
+                              className={`${adminInput} mt-1`}
+                            />
+                          </label>
+                          <label>
+                            GST % *
+                            <input
+                              name="gstRate"
+                              type="number"
+                              step="0.01"
+                              min="0"
+                              max="100"
+                              defaultValue="5"
+                              required
+                              className={`${adminInput} mt-1`}
+                            />
+                          </label>
+                          <label>
+                            Discount (₹)
+                            <input
+                              name="discount"
+                              type="number"
+                              step="0.01"
+                              min="0"
+                              defaultValue="0"
+                              className={`${adminInput} mt-1`}
+                            />
+                          </label>
+                          <label>
+                            Transport (₹)
+                            <input
+                              name="freight"
+                              type="number"
+                              step="0.01"
+                              min="0"
+                              defaultValue="0"
+                              className={`${adminInput} mt-1`}
+                            />
+                          </label>
+                          <label>
+                            Delivery Date
+                            <input
+                              name="expectedDeliveryDate"
+                              type="date"
+                              className={`${adminInput} mt-1`}
+                            />
+                          </label>
+                          <label>
+                            Delivery Address
+                            <input
+                              name="deliveryAddress"
+                              defaultValue={enq.delivery_location}
+                              required
+                              className={`${adminInput} mt-1`}
+                            />
+                          </label>
+                          <label className="sm:col-span-2">
+                            Notes
+                            <input
+                              name="notes"
+                              placeholder="Payment & loading terms…"
+                              className={`${adminInput} mt-1`}
+                            />
+                          </label>
+                          <div className="sm:col-span-2 flex gap-2">
+                            <button type="submit" disabled={busy} className={adminBtnPrimary}>
+                              Create Order
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setDirectOrderOpen(false)}
+                              className={adminBtnSecondary}
+                            >
+                              Cancel
+                            </button>
+                          </div>
                         </form>
                       )}
-                      <div className="space-y-2">
-                        {detail.followUps.map((f) => (
-                          <div
-                            key={f.id}
-                            className="flex items-center justify-between gap-2 rounded-lg border border-border p-2.5 text-xs"
-                          >
-                            <div>
-                              <p className="font-medium text-foreground">{f.summary}</p>
-                              <p className="text-muted-foreground">
-                                {formatDateIN(f.scheduled_at)} {f.assigned_name ? `· ${f.assigned_name}` : ""}
-                              </p>
-                            </div>
-                            <div className="flex items-center gap-2">
-                              <StatusBadge status={f.status} />
-                              {canManage && f.status === "Pending" && (
-                                <button
-                                  type="button"
-                                  onClick={async () => {
-                                    await updateFollowUpStatusFn({ data: { id: f.id, status: "Completed" } });
-                                    void loadDetail(enq.id);
-                                  }}
-                                  className="text-emerald-700 hover:underline"
-                                  title="Mark completed"
+
+                      {/* Follow-Ups & Notes Accordion */}
+                      <AdminExpandable
+                        title="Follow-Ups & Notes"
+                        badge={detail.followUps.length + detail.notes.length}
+                      >
+                        <div className="space-y-4 text-xs">
+                          <div className="space-y-2.5">
+                            <h4 className="flex items-center gap-1.5 font-semibold text-muted-foreground">
+                              <CalendarPlus className="h-3.5 w-3.5" /> Follow-Ups
+                            </h4>
+                            {canManage && (
+                              <form
+                                onSubmit={handleScheduleFollowUp}
+                                className="grid gap-2 sm:grid-cols-2"
+                              >
+                                <input
+                                  type="datetime-local"
+                                  name="scheduledAt"
+                                  required
+                                  className={adminInput}
+                                />
+                                <select
+                                  name="assignedTo"
+                                  defaultValue={enq.assigned_to ?? ""}
+                                  className={adminInput}
                                 >
-                                  <CheckCircle2 className="h-4 w-4" />
+                                  <option value="">Assign to me</option>
+                                  {data?.staffOptions.map((s) => (
+                                    <option key={s.id} value={s.id}>
+                                      {s.full_name}
+                                    </option>
+                                  ))}
+                                </select>
+                                <input
+                                  name="summary"
+                                  required
+                                  placeholder="Reminder note…"
+                                  className={`${adminInput} sm:col-span-2`}
+                                />
+                                <button
+                                  type="submit"
+                                  disabled={busy}
+                                  className={`${adminBtnSecondary} sm:col-span-2`}
+                                >
+                                  Schedule Follow-Up
                                 </button>
+                              </form>
+                            )}
+                            {detail.followUps.map((f) => (
+                              <div
+                                key={f.id}
+                                className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-border p-2.5"
+                              >
+                                <div className="min-w-0">
+                                  <p className="font-medium text-foreground">{f.summary}</p>
+                                  <p className="text-muted-foreground">
+                                    {formatDateIN(f.scheduled_at)}{" "}
+                                    {f.assigned_name ? `· ${f.assigned_name}` : ""}
+                                  </p>
+                                </div>
+                                <div className="flex items-center gap-2">
+                                  <StatusBadge status={f.status} />
+                                  {canManage && f.status === "Pending" && (
+                                    <button
+                                      type="button"
+                                      onClick={async () => {
+                                        await updateFollowUpStatusFn({
+                                          data: { id: f.id, status: "Completed" },
+                                        });
+                                        void loadDetail(enq.id);
+                                      }}
+                                      className="text-emerald-400 hover:underline cursor-pointer"
+                                      title="Mark done"
+                                    >
+                                      <CheckCircle2 className="h-4 w-4" />
+                                    </button>
+                                  )}
+                                </div>
+                              </div>
+                            ))}
+                          </div>
+
+                          <div className="space-y-2.5 border-t border-border pt-3">
+                            <h4 className="flex items-center gap-1.5 font-semibold text-muted-foreground">
+                              <MessageSquarePlus className="h-3.5 w-3.5" /> Internal Notes
+                            </h4>
+                            {canManage && (
+                              <form onSubmit={handleAddNote} className="flex gap-2">
+                                <input
+                                  name="note"
+                                  required
+                                  placeholder="Add internal note…"
+                                  className={adminInput}
+                                />
+                                <button type="submit" disabled={busy} className={adminBtnPrimary}>
+                                  Add
+                                </button>
+                              </form>
+                            )}
+                            <div className="space-y-2 max-h-48 overflow-y-auto">
+                              {detail.notes.length === 0 ? (
+                                <p className="text-muted-foreground">No notes yet.</p>
+                              ) : (
+                                detail.notes.map((n) => (
+                                  <div key={n.id} className="rounded-xl bg-secondary/40 p-2.5">
+                                    <p className="text-foreground whitespace-pre-wrap">{n.note}</p>
+                                    <p className="mt-1 text-[11px] text-muted-foreground">
+                                      {n.author_name} · {formatDateIN(n.created_at)}
+                                    </p>
+                                  </div>
+                                ))
                               )}
                             </div>
                           </div>
-                        ))}
-                      </div>
-                    </div>
+                        </div>
+                      </AdminExpandable>
 
-                    {/* Internal Notes */}
-                    <div className="space-y-3 border-t border-border pt-4">
-                      <h4 className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-muted-foreground">
-                        <MessageSquarePlus className="h-3.5 w-3.5" /> Internal Notes
-                      </h4>
-                      {canManage && (
-                        <form onSubmit={handleAddNote} className="flex gap-2">
-                          <input
-                            name="note"
-                            required
-                            placeholder="Add internal sales note…"
-                            className={adminInput}
-                          />
-                          <button type="submit" disabled={busy} className={adminBtnPrimary}>
-                            Add
-                          </button>
-                        </form>
-                      )}
-                      <div className="space-y-2 max-h-48 overflow-y-auto">
-                        {detail.notes.length === 0 ? (
-                          <p className="text-xs text-muted-foreground">No internal notes yet.</p>
-                        ) : (
-                          detail.notes.map((n) => (
-                            <div key={n.id} className="rounded-lg bg-secondary/40 p-2.5 text-xs">
-                              <p className="text-foreground whitespace-pre-wrap">{n.note}</p>
-                              <p className="mt-1 text-[11px] text-muted-foreground">
-                                {n.author_name} · {formatDateIN(n.created_at)}
-                              </p>
+                      {/* Edit Enquiry Fields */}
+                      <AdminExpandable title="Edit Buyer & Requirement Details">
+                        <form
+                          onSubmit={handleEditDetails}
+                          className="grid gap-2.5 sm:grid-cols-2 text-xs"
+                        >
+                          <label>
+                            Contact Name
+                            <input
+                              name="fullName"
+                              defaultValue={enq.full_name}
+                              className={`${adminInput} mt-1`}
+                            />
+                          </label>
+                          <label>
+                            Company
+                            <input
+                              name="companyName"
+                              defaultValue={enq.company_name}
+                              className={`${adminInput} mt-1`}
+                            />
+                          </label>
+                          <label>
+                            Phone
+                            <input
+                              name="phone"
+                              defaultValue={enq.phone}
+                              className={`${adminInput} mt-1`}
+                            />
+                          </label>
+                          <label>
+                            Email
+                            <input
+                              name="email"
+                              defaultValue={enq.email}
+                              className={`${adminInput} mt-1`}
+                            />
+                          </label>
+                          <label>
+                            Quantity ({enq.unit})
+                            <input
+                              name="quantity"
+                              type="number"
+                              step="any"
+                              defaultValue={enq.quantity}
+                              className={`${adminInput} mt-1`}
+                            />
+                          </label>
+                          <label>
+                            Packaging
+                            <input
+                              name="packagingPreference"
+                              defaultValue={enq.packaging_preference}
+                              className={`${adminInput} mt-1`}
+                            />
+                          </label>
+                          <label className="sm:col-span-2">
+                            Delivery Location
+                            <input
+                              name="deliveryLocation"
+                              defaultValue={enq.delivery_location}
+                              className={`${adminInput} mt-1`}
+                            />
+                          </label>
+                          <label className="sm:col-span-2">
+                            Requirements
+                            <textarea
+                              name="requirements"
+                              rows={3}
+                              defaultValue={enq.requirements}
+                              className={`${adminInput} mt-1`}
+                            />
+                          </label>
+                          {canManage && (
+                            <div className="sm:col-span-2">
+                              <button type="submit" disabled={busy} className={adminBtnPrimary}>
+                                Save Changes
+                              </button>
                             </div>
-                          ))
-                        )}
-                      </div>
+                          )}
+                        </form>
+                      </AdminExpandable>
                     </div>
-                  </div>
-                );
-              })()
-            )}
+                  );
+                })()
+              )}
+            </div>
           </div>
         )}
       </div>

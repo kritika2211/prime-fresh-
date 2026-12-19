@@ -6,6 +6,7 @@ import {
   Link2,
   Lock,
   LogOut,
+  Mail,
   MapPin,
   MessageSquare,
   Package,
@@ -25,17 +26,19 @@ import {
   confirmMyOrderFn,
   customerSignInFn,
   customerSignOutFn,
-  customerSignUpFn,
   deleteMyAddressFn,
   fetchMyAddressesFn,
   fetchMyOrdersFn,
   getGuestTrackedOrdersFn,
+  requestBuyerAuthOtpFn,
   requestLinkGuestOrdersOtpFn,
   respondGuestOrderQuotationFn,
   respondMyOrderQuotationFn,
   saveMyAddressFn,
   updateMyProfileFn,
   verifyAndLinkGuestOrdersFn,
+  verifyBuyerLoginOtpFn,
+  verifyBuyerSignUpOtpFn,
 } from "@backend/routes/customer.routes";
 import type {
   CustomerOrderRecord,
@@ -95,10 +98,25 @@ export function MyOrdersDrawer({
   onNotificationsChanged?: (() => void) | undefined;
 }) {
   const [authMode, setAuthMode] = useState<"signin" | "signup">("signin");
+  const [signInMethod, setSignInMethod] = useState<"otp" | "password">("otp");
+  const [authOtpStage, setAuthOtpStage] = useState<"input" | "verify">("input");
+  const [authEmail, setAuthEmail] = useState("");
+  const [authOtpCode, setAuthOtpCode] = useState("");
+  const [signUpDetails, setSignUpDetails] = useState({
+    businessName: "",
+    contactPerson: "",
+    phone: "",
+    gstin: "",
+  });
+  const [authOtpMeta, setAuthOtpMeta] = useState<{
+    maskedEmail: string;
+    deliveredViaProvider: boolean;
+    devPreviewOtp?: string | undefined;
+  } | null>(null);
   const [activeTab, setActiveTab] = useState<BuyerTab>("orders");
   const [orders, setOrders] = useState<CustomerOrderRecord[]>([]);
   const [guestOrders, setGuestOrders] = useState<TrackedOrderRecord[]>([]);
-  const [guestPhoneMasked, setGuestPhoneMasked] = useState("");
+  const [guestContactLabel, setGuestContactLabel] = useState("");
   const [guestVerified, setGuestVerified] = useState(false);
   const [loadingGuestOrders, setLoadingGuestOrders] = useState(false);
   const [showOptionalAuth, setShowOptionalAuth] = useState(false);
@@ -109,6 +127,7 @@ export function MyOrdersDrawer({
   const [notice, setNotice] = useState("");
 
   // Quotation response controls
+  const [expandedOrderId, setExpandedOrderId] = useState<string | null>(null);
   const [changeOrderId, setChangeOrderId] = useState<string | null>(null);
   const [changeMode, setChangeMode] = useState<"request_changes" | "reject">("request_changes");
   const [changeNote, setChangeNote] = useState("");
@@ -135,12 +154,15 @@ export function MyOrdersDrawer({
     gstin: "",
   });
 
-  // Guest order link OTP state
+  // Guest order link OTP state (Email primary, mobile fallback for older orders)
+  const [linkBy, setLinkBy] = useState<"email" | "phone">("email");
+  const [linkEmail, setLinkEmail] = useState("");
   const [linkPhone, setLinkPhone] = useState("");
   const [linkOtp, setLinkOtp] = useState("");
-  const [linkStage, setLinkStage] = useState<"phone" | "otp">("phone");
+  const [linkStage, setLinkStage] = useState<"contact" | "otp">("contact");
   const [linkOtpMeta, setLinkOtpMeta] = useState<{
     linkableCount: number;
+    maskedEmail: string;
     maskedPhone: string;
     deliveredViaProvider: boolean;
     devPreviewOtp?: string | undefined;
@@ -167,11 +189,11 @@ export function MyOrdersDrawer({
       const res = await getGuestTrackedOrdersFn();
       if (res.ok && res.data.verified) {
         setGuestVerified(true);
-        setGuestPhoneMasked(res.data.phoneMasked);
+        setGuestContactLabel(res.data.emailMasked || res.data.phoneMasked);
         setGuestOrders(res.data.orders);
       } else {
         setGuestVerified(false);
-        setGuestPhoneMasked("");
+        setGuestContactLabel("");
         setGuestOrders([]);
       }
     } catch {
@@ -190,6 +212,7 @@ export function MyOrdersDrawer({
         phone: customer.phone,
         gstin: customer.gstin,
       });
+      setLinkEmail((prev) => prev || customer.email);
       setLinkPhone((prev) => prev || customer.phone);
       void loadDashboardData();
     } else if (open && !customer) {
@@ -213,6 +236,89 @@ export function MyOrdersDrawer({
 
   if (!open) return null;
 
+  async function handleRequestAuthOtp(e: FormEvent) {
+    e.preventDefault();
+    setError("");
+    setNotice("");
+    const cleanEmail = authEmail.trim();
+    if (!cleanEmail) {
+      setError("Enter your business email address.");
+      return;
+    }
+    setBusy(true);
+    const res = await requestBuyerAuthOtpFn({
+      data: { email: cleanEmail, mode: authMode },
+    });
+    setBusy(false);
+    if (!res.ok) {
+      setError(res.message);
+      return;
+    }
+    setAuthOtpMeta({
+      maskedEmail: res.data.maskedEmail,
+      deliveredViaProvider: res.data.deliveredViaProvider,
+      devPreviewOtp: res.data.devPreviewOtp,
+    });
+    setAuthOtpCode("");
+    setAuthOtpStage("verify");
+  }
+
+  async function handleVerifyAuthOtp(e: FormEvent) {
+    e.preventDefault();
+    setError("");
+    setNotice("");
+    setBusy(true);
+    if (authMode === "signin") {
+      const res = await verifyBuyerLoginOtpFn({
+        data: { email: authEmail.trim(), otp: authOtpCode.trim() },
+      });
+      setBusy(false);
+      if (!res.ok) {
+        setError(res.message);
+        return;
+      }
+      setAuthOtpStage("input");
+      setAuthOtpCode("");
+      setAuthOtpMeta(null);
+      if (res.data.linkedGuestOrdersCount > 0) {
+        setNotice(
+          `Signed in! Linked ${res.data.linkedGuestOrdersCount} guest order(s) matching your verified email.`,
+        );
+      }
+      onAuthChange(res.data.customer);
+      onNotificationsChanged?.();
+      return;
+    }
+
+    const res = await verifyBuyerSignUpOtpFn({
+      data: {
+        email: authEmail.trim(),
+        otp: authOtpCode.trim(),
+        businessName: signUpDetails.businessName.trim(),
+        contactPerson: signUpDetails.contactPerson.trim(),
+        phone: signUpDetails.phone.trim(),
+        gstin: signUpDetails.gstin.trim().toUpperCase(),
+      },
+    });
+    setBusy(false);
+    if (!res.ok) {
+      setError(res.message);
+      return;
+    }
+    setAuthOtpStage("input");
+    setAuthOtpCode("");
+    setAuthOtpMeta(null);
+    if (res.data.linkedGuestOrdersCount > 0) {
+      setNotice(
+        `Account created! Linked ${res.data.linkedGuestOrdersCount} previous guest order(s) to your account.`,
+      );
+    } else {
+      setNotice("Account verified and created! Welcome to Prime Fresh.");
+    }
+    onAuthChange(res.data.customer);
+    onNotificationsChanged?.();
+  }
+
   async function handleSignIn(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
     setError("");
@@ -231,30 +337,7 @@ export function MyOrdersDrawer({
       return;
     }
     onAuthChange(res.data);
-  }
-
-  async function handleSignUp(e: FormEvent<HTMLFormElement>) {
-    e.preventDefault();
-    setError("");
-    setNotice("");
-    const fd = new FormData(e.currentTarget);
-    setBusy(true);
-    const res = await customerSignUpFn({
-      data: {
-        businessName: String(fd.get("businessName") ?? ""),
-        contactPerson: String(fd.get("contactPerson") ?? ""),
-        phone: String(fd.get("phone") ?? ""),
-        email: String(fd.get("email") ?? ""),
-        gstin: String(fd.get("gstin") ?? ""),
-        password: String(fd.get("password") ?? ""),
-      },
-    });
-    setBusy(false);
-    if (!res.ok) {
-      setError(res.message);
-      return;
-    }
-    onAuthChange(res.data);
+    onNotificationsChanged?.();
   }
 
   async function handleSignOut() {
@@ -263,7 +346,11 @@ export function MyOrdersDrawer({
     setBusy(false);
     setOrders([]);
     setAddresses([]);
+    setAuthOtpStage("input");
+    setAuthOtpCode("");
+    setAuthOtpMeta(null);
     onAuthChange(null);
+    onNotificationsChanged?.();
   }
 
   async function handleLegacyConfirm(orderId: string) {
@@ -315,7 +402,7 @@ export function MyOrdersDrawer({
     await clearGuestTrackingSessionFn();
     setBusy(false);
     setGuestVerified(false);
-    setGuestPhoneMasked("");
+    setGuestContactLabel("");
     setGuestOrders([]);
     setNotice("");
     onNotificationsChanged?.();
@@ -437,7 +524,11 @@ export function MyOrdersDrawer({
     setBusy(true);
     setError("");
     setNotice("");
-    const res = await requestLinkGuestOrdersOtpFn({ data: { phone: linkPhone.trim() } });
+    const payload =
+      linkBy === "email"
+        ? { email: linkEmail.trim() }
+        : { phone: linkPhone.trim() };
+    const res = await requestLinkGuestOrdersOtpFn({ data: payload });
     setBusy(false);
     if (!res.ok) {
       setError(res.message);
@@ -445,6 +536,7 @@ export function MyOrdersDrawer({
     }
     setLinkOtpMeta({
       linkableCount: res.data.linkableCount,
+      maskedEmail: res.data.maskedEmail,
       maskedPhone: res.data.maskedPhone,
       deliveredViaProvider: res.data.deliveredViaProvider,
       devPreviewOtp: res.data.devPreviewOtp,
@@ -458,21 +550,26 @@ export function MyOrdersDrawer({
     setBusy(true);
     setError("");
     setNotice("");
+    const payload =
+      linkBy === "email"
+        ? { email: linkEmail.trim(), otp: linkOtp.trim() }
+        : { phone: linkPhone.trim(), otp: linkOtp.trim() };
     const res = await verifyAndLinkGuestOrdersFn({
-      data: { phone: linkPhone.trim(), otp: linkOtp.trim() },
+      data: payload,
     });
     setBusy(false);
     if (!res.ok) {
       setError(res.message);
       return;
     }
-    setLinkStage("phone");
+    setLinkStage("contact");
     setLinkOtp("");
     setLinkOtpMeta(null);
     setNotice(
       `Linked ${res.data.linkedOrderCount} guest order(s) (${res.data.linkedOrderNumbers.join(", ")}) to your account!`,
     );
     setActiveTab("orders");
+    onNotificationsChanged?.();
     void loadDashboardData();
   }
 
@@ -491,14 +588,14 @@ export function MyOrdersDrawer({
 
       <aside className="relative z-10 flex h-full w-full max-w-2xl flex-col border-l border-border bg-card shadow-2xl">
         {/* Header */}
-        <div className="flex items-center justify-between border-b border-border px-6 py-4">
-          <div>
+        <div className="flex items-center justify-between border-b border-border px-4 sm:px-6 py-4">
+          <div className="min-w-0">
             <p className="eyebrow">
               {customer
                 ? "Registered Buyer Dashboard"
                 : guestVerified
                   ? "Guest Order History"
-                  : "Orders & Optional Buyer Account"}
+                  : "Buyer Account & Orders"}
             </p>
             <h2 id="my-orders-title" className="font-display text-2xl leading-tight">
               My Orders
@@ -515,7 +612,7 @@ export function MyOrdersDrawer({
         </div>
 
         {/* Body */}
-        <div className="flex-1 overflow-y-auto px-6 py-5">
+        <div className="flex-1 overflow-y-auto overflow-x-hidden px-4 sm:px-6 py-5">
           {!customer ? (
             <div className="space-y-5 py-2">
               {loadingGuestOrders ? (
@@ -525,14 +622,13 @@ export function MyOrdersDrawer({
               ) : guestVerified && guestOrders.length > 0 ? (
                 <div className="space-y-4">
                   <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-primary/35 bg-primary/5 px-4 py-3 text-xs">
-                    <div>
-                      <p className="font-semibold text-foreground">
-                        Guest Session ({guestPhoneMasked})
+                    <div className="min-w-0">
+                      <p className="font-semibold text-foreground break-all">
+                        Guest Session ({guestContactLabel})
                       </p>
                       <p className="text-muted-foreground">
                         Showing {guestOrders.length}{" "}
-                        {guestOrders.length === 1 ? "order" : "orders"} linked to this mobile number
-                        — no account required.
+                        {guestOrders.length === 1 ? "order" : "orders"} — no account required.
                       </p>
                     </div>
                     <div className="flex items-center gap-2">
@@ -799,25 +895,26 @@ export function MyOrdersDrawer({
                   {(!guestVerified || guestOrders.length === 0) && (
                     <div className="rounded-xl border border-primary/35 bg-primary/5 p-4 text-xs space-y-2">
                       <p className="font-semibold text-foreground">
-                        Ordered as a guest? No account needed!
+                        Ordered as a guest? Track with Email OTP
                       </p>
                       <p className="text-muted-foreground">
-                        Track your order status, review quotations, and approve revisions using just
-                        your Order Reference and mobile OTP.
+                        Track your order status, review quotations, and approve revisions using your
+                        Order Reference and a one-time Email OTP.
                       </p>
                       <a href="/track" className={`${btnGold} w-full`}>
-                        Track Guest Order via OTP <ExternalLink className="h-3.5 w-3.5" />
+                        Track Guest Order via Email OTP <ExternalLink className="h-3.5 w-3.5" />
                       </a>
                     </div>
                   )}
 
                   <div className="rounded-xl border border-border bg-background/60 p-4 text-xs leading-relaxed text-muted-foreground">
                     <p className="flex items-center gap-1.5 font-medium text-foreground">
-                      <Lock className="h-3.5 w-3.5 text-primary" /> Optional Registered Buyer Portal
+                      <Mail className="h-3.5 w-3.5 text-primary" /> Buyer Account — Email OTP Sign In
                     </p>
                     <p className="mt-1">
-                      Sign in or create an optional buyer account for saved billing &amp; delivery
-                      addresses, full order history, and 1-click reorders.
+                      Sign in or create your buyer account with a 6-digit Email OTP. All order
+                      confirmations, quotations, payment receipts, and delivery updates are emailed
+                      to you.
                     </p>
                   </div>
 
@@ -826,7 +923,10 @@ export function MyOrdersDrawer({
                       type="button"
                       onClick={() => {
                         setError("");
+                        setNotice("");
                         setAuthMode("signin");
+                        setAuthOtpStage("input");
+                        setAuthOtpMeta(null);
                       }}
                       className={`rounded-md py-2 transition cursor-pointer ${
                         authMode === "signin"
@@ -840,7 +940,11 @@ export function MyOrdersDrawer({
                       type="button"
                       onClick={() => {
                         setError("");
+                        setNotice("");
                         setAuthMode("signup");
+                        setSignInMethod("otp");
+                        setAuthOtpStage("input");
+                        setAuthOtpMeta(null);
                       }}
                       className={`rounded-md py-2 transition cursor-pointer ${
                         authMode === "signup"
@@ -848,7 +952,7 @@ export function MyOrdersDrawer({
                           : "text-muted-foreground hover:text-foreground"
                       }`}
                     >
-                      Create Buyer Account
+                      Create Account
                     </button>
                   </div>
 
@@ -862,75 +966,298 @@ export function MyOrdersDrawer({
                   )}
 
                   {authMode === "signin" ? (
-                    <form onSubmit={handleSignIn} className="space-y-3.5">
+                    signInMethod === "otp" ? (
+                      authOtpStage === "input" ? (
+                        <form onSubmit={handleRequestAuthOtp} className="space-y-3.5">
+                          <label className="block text-xs text-muted-foreground">
+                            Registered Email Address *
+                            <input
+                              name="email"
+                              type="email"
+                              required
+                              autoComplete="email"
+                              value={authEmail}
+                              onChange={(e) => setAuthEmail(e.target.value)}
+                              placeholder="procurement@company.com"
+                              className={fieldCls}
+                            />
+                          </label>
+                          <button type="submit" disabled={busy} className={`${btnGold} w-full`}>
+                            <KeyRound className="h-4 w-4" />
+                            {busy ? "Sending Email OTP…" : "Send Email Login OTP"}
+                          </button>
+                          <div className="pt-1 text-center">
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setError("");
+                                setSignInMethod("password");
+                              }}
+                              className="text-xs text-muted-foreground hover:text-primary underline-offset-2 hover:underline cursor-pointer"
+                            >
+                              Use password instead
+                            </button>
+                          </div>
+                        </form>
+                      ) : (
+                        <form onSubmit={handleVerifyAuthOtp} className="space-y-3.5">
+                          <div className="flex items-center justify-between gap-2 text-xs">
+                            <span className="text-muted-foreground">
+                              Code for <strong className="text-foreground break-all">{authOtpMeta?.maskedEmail || authEmail}</strong>
+                            </span>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setAuthOtpStage("input");
+                                setError("");
+                              }}
+                              className="shrink-0 text-primary hover:underline cursor-pointer"
+                            >
+                              Change email
+                            </button>
+                          </div>
+
+                          {authOtpMeta?.deliveredViaProvider ? (
+                            <div className="rounded-lg border border-emerald-500/40 bg-emerald-500/10 p-3 text-xs text-emerald-300">
+                              A 6-digit login code has been emailed to {authOtpMeta.maskedEmail}. Valid for 10 minutes.
+                            </div>
+                          ) : (
+                            <div className="rounded-lg border border-amber-500/40 bg-amber-500/10 p-3 text-xs text-amber-300 space-y-1">
+                              <p>Live email delivery is not yet configured on this local server.</p>
+                              {import.meta.env.DEV && authOtpMeta?.devPreviewOtp && (
+                                <p>
+                                  Local verification code:{" "}
+                                  <strong className="font-mono text-primary">
+                                    {authOtpMeta.devPreviewOtp}
+                                  </strong>
+                                </p>
+                              )}
+                            </div>
+                          )}
+
+                          <label className="block text-xs text-muted-foreground">
+                            6-Digit Email OTP *
+                            <input
+                              required
+                              inputMode="numeric"
+                              maxLength={6}
+                              autoComplete="one-time-code"
+                              value={authOtpCode}
+                              onChange={(e) =>
+                                setAuthOtpCode(e.target.value.replace(/\D/g, "").slice(0, 6))
+                              }
+                              placeholder="Enter 6-digit code"
+                              className={`${fieldCls} text-center font-mono text-base tracking-[0.35em]`}
+                            />
+                          </label>
+                          <div className="flex flex-wrap gap-2">
+                            <button
+                              type="submit"
+                              disabled={busy || authOtpCode.length !== 6}
+                              className={`${btnGold} flex-1`}
+                            >
+                              {busy ? "Verifying…" : "Verify & Sign In"}
+                            </button>
+                            <button
+                              type="button"
+                              disabled={busy}
+                              onClick={(e) => void handleRequestAuthOtp(e as unknown as FormEvent)}
+                              className={btnGhost}
+                            >
+                              Resend OTP
+                            </button>
+                          </div>
+                        </form>
+                      )
+                    ) : (
+                      <form onSubmit={handleSignIn} className="space-y-3.5">
+                        <label className="block text-xs text-muted-foreground">
+                          Business Email *
+                          <input
+                            name="email"
+                            type="email"
+                            required
+                            autoComplete="email"
+                            defaultValue={authEmail}
+                            className={fieldCls}
+                          />
+                        </label>
+                        <label className="block text-xs text-muted-foreground">
+                          Password *
+                          <input
+                            name="password"
+                            type="password"
+                            required
+                            autoComplete="current-password"
+                            className={fieldCls}
+                          />
+                        </label>
+                        <button type="submit" disabled={busy} className={`${btnGold} w-full`}>
+                          <Lock className="h-3.5 w-3.5" />
+                          {busy ? "Signing in..." : "Sign In with Password"}
+                        </button>
+                        <div className="pt-1 text-center">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setError("");
+                              setSignInMethod("otp");
+                              setAuthOtpStage("input");
+                            }}
+                            className="text-xs text-primary hover:underline cursor-pointer"
+                          >
+                            Sign in with Email OTP instead
+                          </button>
+                        </div>
+                      </form>
+                    )
+                  ) : authOtpStage === "input" ? (
+                    <form onSubmit={handleRequestAuthOtp} className="space-y-3.5">
                       <label className="block text-xs text-muted-foreground">
-                        Business Email *
+                        Business / Company Name *
+                        <input
+                          name="businessName"
+                          required
+                          value={signUpDetails.businessName}
+                          onChange={(e) =>
+                            setSignUpDetails((d) => ({ ...d, businessName: e.target.value }))
+                          }
+                          placeholder="e.g. Sharma Foods Pvt. Ltd."
+                          className={fieldCls}
+                        />
+                      </label>
+                      <label className="block text-xs text-muted-foreground">
+                        Full Name *
+                        <input
+                          name="contactPerson"
+                          required
+                          value={signUpDetails.contactPerson}
+                          onChange={(e) =>
+                            setSignUpDetails((d) => ({ ...d, contactPerson: e.target.value }))
+                          }
+                          placeholder="Your name"
+                          className={fieldCls}
+                        />
+                      </label>
+                      <label className="block text-xs text-muted-foreground">
+                        Email *
                         <input
                           name="email"
                           type="email"
                           required
                           autoComplete="email"
+                          value={authEmail}
+                          onChange={(e) => setAuthEmail(e.target.value)}
+                          placeholder="you@company.com"
                           className={fieldCls}
                         />
                       </label>
-                      <label className="block text-xs text-muted-foreground">
-                        Password *
-                        <input
-                          name="password"
-                          type="password"
-                          required
-                          autoComplete="current-password"
-                          className={fieldCls}
-                        />
-                      </label>
+                      <details className="rounded-lg border border-border bg-background/40 px-3 py-2 text-xs">
+                        <summary className="cursor-pointer font-medium text-muted-foreground hover:text-foreground">
+                          Optional: Phone &amp; GSTIN
+                        </summary>
+                        <div className="mt-2.5 grid gap-3 sm:grid-cols-2">
+                          <label className="block text-xs text-muted-foreground">
+                            Phone (optional)
+                            <input
+                              name="phone"
+                              type="tel"
+                              value={signUpDetails.phone}
+                              onChange={(e) =>
+                                setSignUpDetails((d) => ({ ...d, phone: e.target.value }))
+                              }
+                              placeholder="10-digit mobile"
+                              className={fieldCls}
+                            />
+                          </label>
+                          <label className="block text-xs text-muted-foreground">
+                            GSTIN (optional)
+                            <input
+                              name="gstin"
+                              maxLength={15}
+                              value={signUpDetails.gstin}
+                              onChange={(e) =>
+                                setSignUpDetails((d) => ({ ...d, gstin: e.target.value.toUpperCase() }))
+                              }
+                              placeholder="15-character GSTIN"
+                              className={`${fieldCls} font-mono uppercase`}
+                            />
+                          </label>
+                        </div>
+                      </details>
                       <button type="submit" disabled={busy} className={`${btnGold} w-full`}>
-                        {busy ? "Signing in..." : "Sign In to My Orders"}
+                        <Mail className="h-4 w-4" />
+                        {busy ? "Sending OTP…" : "Send OTP"}
                       </button>
                     </form>
                   ) : (
-                    <form onSubmit={handleSignUp} className="space-y-3.5">
-                      <label className="block text-xs text-muted-foreground">
-                        Business / Company Name *
-                        <input name="businessName" required className={fieldCls} />
-                      </label>
-                      <div className="grid gap-3 sm:grid-cols-2">
-                        <label className="block text-xs text-muted-foreground">
-                          Contact Person *
-                          <input name="contactPerson" required className={fieldCls} />
-                        </label>
-                        <label className="block text-xs text-muted-foreground">
-                          Mobile Number *
-                          <input name="phone" type="tel" required className={fieldCls} />
-                        </label>
+                    <form onSubmit={handleVerifyAuthOtp} className="space-y-3.5">
+                      <div className="flex items-center justify-between gap-2 text-xs">
+                        <span className="text-muted-foreground">
+                          Verify <strong className="text-foreground break-all">{authOtpMeta?.maskedEmail || authEmail}</strong>
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setAuthOtpStage("input");
+                            setError("");
+                          }}
+                          className="shrink-0 text-primary hover:underline cursor-pointer"
+                        >
+                          Edit details
+                        </button>
                       </div>
+
+                      {authOtpMeta?.deliveredViaProvider ? (
+                        <div className="rounded-lg border border-emerald-500/40 bg-emerald-500/10 p-3 text-xs text-emerald-300">
+                          A 6-digit verification code has been emailed to {authOtpMeta.maskedEmail}. Enter it below to create your account.
+                        </div>
+                      ) : (
+                        <div className="rounded-lg border border-amber-500/40 bg-amber-500/10 p-3 text-xs text-amber-300 space-y-1">
+                          <p>Live email delivery is not yet configured on this local server.</p>
+                          {import.meta.env.DEV && authOtpMeta?.devPreviewOtp && (
+                            <p>
+                              Local verification code:{" "}
+                              <strong className="font-mono text-primary">
+                                {authOtpMeta.devPreviewOtp}
+                              </strong>
+                            </p>
+                          )}
+                        </div>
+                      )}
+
                       <label className="block text-xs text-muted-foreground">
-                        Business Email *
+                        6-Digit Email OTP *
                         <input
-                          name="email"
-                          type="email"
                           required
-                          autoComplete="email"
-                          className={fieldCls}
+                          inputMode="numeric"
+                          maxLength={6}
+                          autoComplete="one-time-code"
+                          value={authOtpCode}
+                          onChange={(e) =>
+                            setAuthOtpCode(e.target.value.replace(/\D/g, "").slice(0, 6))
+                          }
+                          placeholder="Enter 6-digit code"
+                          className={`${fieldCls} text-center font-mono text-base tracking-[0.35em]`}
                         />
                       </label>
-                      <label className="block text-xs text-muted-foreground">
-                        GSTIN (optional)
-                        <input name="gstin" maxLength={15} className={fieldCls} />
-                      </label>
-                      <label className="block text-xs text-muted-foreground">
-                        Password (min. 8 characters) *
-                        <input
-                          name="password"
-                          type="password"
-                          minLength={8}
-                          required
-                          autoComplete="new-password"
-                          className={fieldCls}
-                        />
-                      </label>
-                      <button type="submit" disabled={busy} className={`${btnGold} w-full`}>
-                        {busy ? "Creating Account..." : "Create Buyer Account"}
-                      </button>
+                      <div className="flex flex-wrap gap-2">
+                        <button
+                          type="submit"
+                          disabled={busy || authOtpCode.length !== 6}
+                          className={`${btnGold} flex-1`}
+                        >
+                          {busy ? "Creating Account…" : "Verify Email & Create Account"}
+                        </button>
+                        <button
+                          type="button"
+                          disabled={busy}
+                          onClick={(e) => void handleRequestAuthOtp(e as unknown as FormEvent)}
+                          className={btnGhost}
+                        >
+                          Resend OTP
+                        </button>
+                      </div>
                     </form>
                   )}
                 </div>
@@ -1040,57 +1367,82 @@ export function MyOrdersDrawer({
                         initialOrderRef &&
                           order.orderNumber.toLowerCase() === initialOrderRef.toLowerCase(),
                       );
+                      const isExpanded =
+                        expandedOrderId === order.id || isHighlighted || awaitingQuotationAction;
+                      const primaryItem = order.items[0];
+                      const extraItemsCount = Math.max(0, order.items.length - 1);
 
                       return (
                         <article
                           key={order.id}
-                          className={`rounded-xl border bg-background/60 p-4 space-y-3.5 ${
+                          className={`rounded-xl border bg-background/60 p-4 space-y-3 ${
                             isHighlighted
                               ? "border-primary ring-2 ring-primary/50"
                               : "border-border"
                           }`}
                         >
                           <div className="flex flex-wrap items-start justify-between gap-2">
-                            <div>
+                            <div className="min-w-0">
                               <div className="flex flex-wrap items-center gap-2">
                                 <p className="font-mono text-sm font-semibold text-primary">
                                   {order.orderNumber}
                                 </p>
-                                {order.currentQuotationVersion > 0 && (
-                                  <span className="rounded-full border border-primary/40 bg-primary/10 px-2 py-0.5 text-[10px] font-medium text-primary">
-                                    Quotation v{order.currentQuotationVersion}
-                                  </span>
-                                )}
+                                <span
+                                  className={`rounded-full border px-2.5 py-0.5 text-[11px] font-medium ${
+                                    STATUS_BADGE_MAP[order.status] ??
+                                    "border-border bg-card text-foreground"
+                                  }`}
+                                >
+                                  {order.status}
+                                </span>
                               </div>
+                              {primaryItem && (
+                                <p className="mt-1 text-sm font-medium text-foreground">
+                                  {primaryItem.productName} ({formatQty(primaryItem.quantity)} {primaryItem.unit})
+                                  {extraItemsCount > 0 ? ` + ${extraItemsCount} more` : ""}
+                                </p>
+                              )}
                               <p className="mt-0.5 text-xs text-muted-foreground">
-                                Submitted {formatDateIN(order.createdAt)}
-                                {order.customerConfirmedAt
-                                  ? ` · Confirmed ${formatDateIN(order.customerConfirmedAt)}`
-                                  : ""}
+                                {formatDateIN(order.createdAt)}
+                                {order.pricingConfirmed && order.totalPaise > 0
+                                  ? ` · ${formatINR(order.totalPaise)}`
+                                  : " · Quote pending"}
                               </p>
                             </div>
-                            <div className="flex items-center gap-2">
-                              {onReorder && order.items.length > 0 && (
-                                <button
-                                  type="button"
-                                  onClick={() => onReorder(order)}
-                                  className={btnGhost}
-                                  title="Load these products into your Order Basket"
-                                >
-                                  <RotateCcw className="h-3.5 w-3.5 text-primary" />
-                                  Reorder
-                                </button>
-                              )}
-                              <span
-                                className={`rounded-full border px-2.5 py-0.5 text-[11px] font-medium ${
-                                  STATUS_BADGE_MAP[order.status] ??
-                                  "border-border bg-card text-foreground"
-                                }`}
+                            <div className="flex flex-wrap items-center gap-1.5">
+                              <a
+                                href={`/track?ref=${encodeURIComponent(order.orderNumber)}`}
+                                className={btnGhost}
                               >
-                                {order.status}
-                              </span>
+                                Track
+                              </a>
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  setExpandedOrderId((cur) => (cur === order.id ? null : order.id))
+                                }
+                                className={btnGhost}
+                              >
+                                {isExpanded ? "Hide" : "Details"}
+                              </button>
                             </div>
                           </div>
+
+                          {isExpanded && (
+                          <div className="space-y-3 border-t border-border/70 pt-3">
+                          {onReorder && order.items.length > 0 && (
+                            <div className="flex justify-end">
+                              <button
+                                type="button"
+                                onClick={() => onReorder(order)}
+                                className={btnGhost}
+                                title="Load these products into your Order Basket"
+                              >
+                                <RotateCcw className="h-3.5 w-3.5 text-primary" />
+                                Reorder
+                              </button>
+                            </div>
+                          )}
 
                           {/* Requested Products */}
                           <div className="divide-y divide-border rounded-lg border border-border bg-card/70">
@@ -1404,6 +1756,8 @@ export function MyOrdersDrawer({
                               </button>
                             </div>
                           </div>
+                          </div>
+                          )}
                         </article>
                       );
                     })}
@@ -1642,36 +1996,81 @@ export function MyOrdersDrawer({
                 </form>
               )}
 
-              {/* TAB 4: OTP-VERIFIED LINK PREVIOUS GUEST ORDERS */}
+              {/* TAB 4: EMAIL OTP-VERIFIED LINK PREVIOUS GUEST ORDERS */}
               {activeTab === "link" && (
-                <div className="rounded-xl border border-border bg-background/60 p-5 space-y-4">
+                <div className="rounded-xl border border-border bg-background/60 p-4 sm:p-5 space-y-4">
                   <div>
                     <p className="text-sm font-semibold text-foreground">
                       Link Previous Guest Orders
                     </p>
                     <p className="mt-1 text-xs text-muted-foreground">
-                      If you placed orders as a guest before creating this account, verify the
-                      mobile number used on those orders via OTP to securely import them into your
-                      account history.
+                      If you placed orders as a guest before signing in, verify the email address
+                      used on those orders via Email OTP to securely import them into your account
+                      history.
                     </p>
                   </div>
 
-                  {linkStage === "phone" ? (
+                  {linkStage === "contact" ? (
                     <form onSubmit={handleRequestLinkOtp} className="space-y-3">
-                      <label className="block text-xs text-muted-foreground">
-                        Mobile Number Used on Guest Orders *
-                        <input
-                          required
-                          type="tel"
-                          value={linkPhone}
-                          onChange={(e) => setLinkPhone(e.target.value)}
-                          placeholder="+91 98XXXXXXXX"
-                          className={fieldCls}
-                        />
-                      </label>
+                      <div className="grid grid-cols-2 gap-1 rounded-lg border border-border bg-card p-1 text-xs font-medium">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setLinkBy("email");
+                            setError("");
+                          }}
+                          className={`rounded-md py-1.5 transition cursor-pointer ${
+                            linkBy === "email"
+                              ? "bg-primary text-primary-foreground"
+                              : "text-muted-foreground hover:text-foreground"
+                          }`}
+                        >
+                          By Email
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setLinkBy("phone");
+                            setError("");
+                          }}
+                          className={`rounded-md py-1.5 transition cursor-pointer ${
+                            linkBy === "phone"
+                              ? "bg-primary text-primary-foreground"
+                              : "text-muted-foreground hover:text-foreground"
+                          }`}
+                        >
+                          By Mobile (Legacy)
+                        </button>
+                      </div>
+
+                      {linkBy === "email" ? (
+                        <label className="block text-xs text-muted-foreground">
+                          Email Address Used on Guest Orders *
+                          <input
+                            required
+                            type="email"
+                            value={linkEmail}
+                            onChange={(e) => setLinkEmail(e.target.value)}
+                            placeholder="orders@company.com"
+                            className={fieldCls}
+                          />
+                        </label>
+                      ) : (
+                        <label className="block text-xs text-muted-foreground">
+                          Mobile Number Used on Older Guest Orders *
+                          <input
+                            required
+                            type="tel"
+                            value={linkPhone}
+                            onChange={(e) => setLinkPhone(e.target.value)}
+                            placeholder="+91 98XXXXXXXX"
+                            className={fieldCls}
+                          />
+                        </label>
+                      )}
                       <button type="submit" disabled={busy} className={btnGold}>
                         <KeyRound className="h-3.5 w-3.5" />
-                        {busy ? "Checking guest orders…" : "Send Verification OTP"}
+                        {busy ? "Checking guest orders…" : "Send Email Verification OTP"}
                       </button>
                     </form>
                   ) : (
@@ -1681,13 +2080,21 @@ export function MyOrdersDrawer({
                         <strong className="text-foreground">
                           {linkOtpMeta?.linkableCount} guest order(s)
                         </strong>{" "}
-                        for <strong className="text-foreground">{linkOtpMeta?.maskedPhone}</strong>.
+                        matching{" "}
+                        <strong className="text-foreground break-all">
+                          {linkOtpMeta?.maskedEmail || linkOtpMeta?.maskedPhone}
+                        </strong>
+                        .
                       </p>
 
-                      {linkOtpMeta && !linkOtpMeta.deliveredViaProvider && (
+                      {linkOtpMeta?.deliveredViaProvider ? (
+                        <div className="rounded-lg border border-emerald-500/40 bg-emerald-500/10 p-3 text-xs text-emerald-300">
+                          A 6-digit verification code has been emailed to {linkOtpMeta.maskedEmail}.
+                        </div>
+                      ) : (
                         <div className="rounded-lg border border-amber-500/40 bg-amber-500/10 p-3 text-xs text-amber-300 space-y-1">
-                          <p>Live SMS / WhatsApp provider is not yet configured on this server.</p>
-                          {linkOtpMeta.devPreviewOtp && (
+                          <p>Live email delivery is not yet configured on this server.</p>
+                          {import.meta.env.DEV && linkOtpMeta?.devPreviewOtp && (
                             <p>
                               Local verification code:{" "}
                               <strong className="font-mono text-primary">
@@ -1712,7 +2119,7 @@ export function MyOrdersDrawer({
                           className={`${fieldCls} text-center font-mono tracking-[0.3em]`}
                         />
                       </label>
-                      <div className="flex gap-2">
+                      <div className="flex flex-wrap gap-2">
                         <button
                           type="submit"
                           disabled={busy || linkOtp.length !== 6}
@@ -1722,7 +2129,7 @@ export function MyOrdersDrawer({
                         </button>
                         <button
                           type="button"
-                          onClick={() => setLinkStage("phone")}
+                          onClick={() => setLinkStage("contact")}
                           className={btnGhost}
                         >
                           Back

@@ -27,36 +27,38 @@ vi.mock("@backend/routes/customer.routes", () => ({
   respondGuestOrderQuotationFn: respondGuestOrderQuotationMock,
   addGuestOrderMessageFn: addGuestOrderMessageMock,
   clearGuestTrackingSessionFn: clearGuestTrackingSessionMock,
-  customerSignInFn: vi.fn(),
-  customerSignUpFn: vi.fn(),
+  requestBuyerAuthOtpFn: vi.fn(),
+  verifyBuyerLoginOtpFn: vi.fn(),
+  verifyBuyerSignUpOtpFn: vi.fn(),
   linkCurrentGuestSessionFn: vi.fn(),
 }));
 
 import { TrackOrderPage } from "@frontend/pages/TrackOrderPage";
 
-describe("TrackOrderPage — Guest OTP Verification & Quotation Approval UI", () => {
+describe("TrackOrderPage — Email OTP Verification & Quotation Approval UI", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     getGuestTrackedOrdersMock.mockResolvedValue({
       ok: true,
-      data: { verified: false, phoneMasked: "", orders: [] },
+      data: { verified: false, emailMasked: "", phoneMasked: "", orders: [] },
     });
   });
 
-  it("verifies a guest order via OTP, displays honest unconfigured SMS notice, shows quotation breakdown, and accepts latest quotation", async () => {
+  it("verifies a guest order via Email OTP, displays honest unconfigured email notice, shows quotation breakdown, and accepts latest quotation", async () => {
     requestGuestOrderOtpMock.mockResolvedValue({
       ok: true,
       data: {
         orderNumber: "PF-ORD-2026-0099",
+        maskedEmail: "ra****@jaipurspice.in",
         maskedPhone: "******5511",
         expiresInSeconds: 600,
         deliveredViaProvider: false,
         channels: [
           {
-            channel: "sms",
+            channel: "email",
             status: "skipped_not_configured",
             providerName: "Not configured",
-            errorMessage: "SMS provider not configured",
+            errorMessage: "Email provider not configured",
           },
         ],
         devPreviewOtp: "654321",
@@ -171,6 +173,7 @@ describe("TrackOrderPage — Guest OTP Verification & Quotation Approval UI", ()
       data: {
         verified: true,
         token: "signed-token",
+        emailMasked: "ra****@jaipurspice.in",
         phoneMasked: "******5511",
         focusedOrderNumber: "PF-ORD-2026-0099",
         orders: [sampleOrder],
@@ -198,13 +201,13 @@ describe("TrackOrderPage — Guest OTP Verification & Quotation Approval UI", ()
     fireEvent.change(screen.getByPlaceholderText(/PF-ORD-2026-0001/i), {
       target: { value: "PF-ORD-2026-0099" },
     });
-    fireEvent.change(screen.getByPlaceholderText(/10-digit mobile number/i), {
-      target: { value: "9829055511" },
+    fireEvent.change(screen.getByPlaceholderText(/orders@company\.com/i), {
+      target: { value: "ramesh@jaipurspice.in" },
     });
-    fireEvent.click(screen.getByRole("button", { name: /Send Verification OTP/i }));
+    fireEvent.click(screen.getByRole("button", { name: /Send Email Verification OTP/i }));
 
     await waitFor(() => {
-      expect(screen.getByText(/Live SMS \/ WhatsApp gateway is not yet configured/i)).toBeInTheDocument();
+      expect(screen.getByText(/Live email delivery is not yet configured/i)).toBeInTheDocument();
       expect(screen.getByText("654321")).toBeInTheDocument();
     });
 

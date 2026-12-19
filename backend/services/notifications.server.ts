@@ -17,6 +17,83 @@ function normalizeNotificationPhone(phone: string | undefined | null): string {
   return digits;
 }
 
+export function normalizeNotificationEmail(email: string | undefined | null): string {
+  return String(email ?? "").trim().toLowerCase();
+}
+
+export function maskEmailAddress(email: string | undefined | null): string {
+  const clean = normalizeNotificationEmail(email);
+  const at = clean.indexOf("@");
+  if (at <= 0) return clean ? "****" : "";
+  const local = clean.slice(0, at);
+  const domain = clean.slice(at + 1);
+  const visible = local.length <= 2 ? local.slice(0, 1) : local.slice(0, 2);
+  return `${visible}${"*".repeat(Math.max(2, Math.min(6, local.length - visible.length)))}@${domain}`;
+}
+
+function escapeHtml(text: string): string {
+  return String(text ?? "")
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#39;");
+}
+
+function buildPrimeFreshEmailHtml(params: {
+  subject: string;
+  body: string;
+  ctaUrl?: string | undefined;
+  ctaLabel?: string | undefined;
+  otpCode?: string | undefined;
+}): string {
+  const paragraphs = params.body
+    .split(/\n+/)
+    .map((line) => line.trim())
+    .filter(Boolean)
+    .map(
+      (line) =>
+        `<p style="margin:0 0 12px 0;color:#e5e5e5;font-size:14px;line-height:1.6;">${escapeHtml(line)}</p>`,
+    )
+    .join("");
+
+  const otpBlock = params.otpCode
+    ? `<div style="margin:20px 0;padding:18px;border-radius:10px;border:1px solid #d4af37;background:#161410;text-align:center;">
+         <div style="font-size:11px;letter-spacing:2px;text-transform:uppercase;color:#d4af37;margin-bottom:8px;">One-Time Verification Code</div>
+         <div style="font-family:monospace;font-size:32px;font-weight:700;letter-spacing:8px;color:#ffffff;">${escapeHtml(params.otpCode)}</div>
+         <div style="font-size:12px;color:#a3a3a3;margin-top:8px;">Valid for 10 minutes. Do not share this code with anyone.</div>
+       </div>`
+    : "";
+
+  const ctaBlock =
+    params.ctaUrl && /^https?:\/\//i.test(params.ctaUrl)
+      ? `<div style="margin:22px 0 8px 0;">
+           <a href="${escapeHtml(params.ctaUrl)}" style="display:inline-block;padding:12px 22px;border-radius:8px;background:#d4af37;color:#111111;font-weight:700;font-size:13px;text-decoration:none;">${escapeHtml(params.ctaLabel || "View Order Details")}</a>
+         </div>`
+      : "";
+
+  return `<!doctype html>
+<html lang="en">
+  <body style="margin:0;padding:24px 12px;background:#0b0b0c;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;">
+    <div style="max-width:560px;margin:0 auto;border-radius:14px;overflow:hidden;border:1px solid #2b2618;background:#121214;">
+      <div style="padding:18px 24px;border-bottom:1px solid #2b2618;background:#0e0e10;">
+        <div style="font-size:11px;letter-spacing:2px;text-transform:uppercase;color:#d4af37;font-weight:700;">PRIME FRESH OIL MILLS</div>
+        <div style="font-size:16px;font-weight:600;color:#ffffff;margin-top:4px;">${escapeHtml(params.subject.replace(/\s*\|\s*Prime Fresh Oil Mills\s*$/i, ""))}</div>
+      </div>
+      <div style="padding:24px;">
+        ${paragraphs}
+        ${otpBlock}
+        ${ctaBlock}
+      </div>
+      <div style="padding:14px 24px;border-top:1px solid #232327;background:#0e0e10;font-size:11px;color:#8c8c94;line-height:1.5;">
+        Prime Fresh Oil Mills · Jaipur, Rajasthan · Bulk Edible Oils, Raw Seeds &amp; De-oiled Cakes<br/>
+        This is an automated service email regarding your Prime Fresh account or bulk order.
+      </div>
+    </div>
+  </body>
+</html>`;
+}
+
 function readEnv(name: string): string {
   return getServerEnv(name);
 }
@@ -101,6 +178,7 @@ export function isMigration006MissingError(msg: string | undefined | null): bool
 type StoredFallbackNotification = CustomerNotificationRecord & {
   customerId?: string | null | undefined;
   phoneNormalized?: string | undefined;
+  emailNormalized?: string | undefined;
 };
 
 type FallbackWorkflowBlob = {
@@ -150,6 +228,7 @@ async function sendViaChannel(params: {
   recipient: string;
   subject: string;
   body: string;
+  html?: string | undefined;
 }): Promise<{
   status: "sent" | "skipped_not_configured" | "failed";
   providerName: string;
@@ -160,98 +239,27 @@ async function sendViaChannel(params: {
     return {
       status: "skipped_not_configured",
       providerName: "No recipient",
-      errorMessage: `Customer has no ${params.channel} contact configured.`,
+      errorMessage:
+        params.channel === "email"
+          ? "Customer email address not provided on order or account."
+          : `Customer has no ${params.channel} contact configured.`,
     };
   }
 
   if (params.channel === "whatsapp") {
-    if (!statusInfo.whatsapp.configured) {
-      return {
-        status: "skipped_not_configured",
-        providerName: "Not configured",
-        errorMessage: `WhatsApp provider not configured (${statusInfo.whatsapp.missingEnvVars.join(", ")}).`,
-      };
-    }
-    const waUrl = readEnv("WHATSAPP_API_URL");
-    const waToken = readEnv("WHATSAPP_API_TOKEN");
-    const waPhoneId = readEnv("WHATSAPP_PHONE_NUMBER_ID");
-    const digits = params.recipient.replace(/\D/g, "");
-    const e164 = digits.length === 10 ? `91${digits}` : digits;
-    try {
-      const endpoint =
-        waUrl || `https://graph.facebook.com/v20.0/${encodeURIComponent(waPhoneId)}/messages`;
-      const payload = waUrl
-        ? { to: e164, message: params.body, subject: params.subject }
-        : {
-            messaging_product: "whatsapp",
-            to: e164,
-            type: "text",
-            text: { body: params.body },
-          };
-      const res = await fetch(endpoint, {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          Authorization: `Bearer ${waToken}`,
-        },
-        body: JSON.stringify(payload),
-      });
-      if (!res.ok) {
-        const errText = await res.text().catch(() => res.statusText);
-        return {
-          status: "failed",
-          providerName: statusInfo.whatsapp.provider,
-          errorMessage: `HTTP ${res.status}: ${errText.slice(0, 200)}`,
-        };
-      }
-      return { status: "sent", providerName: statusInfo.whatsapp.provider, errorMessage: "" };
-    } catch (err) {
-      return {
-        status: "failed",
-        providerName: statusInfo.whatsapp.provider,
-        errorMessage: err instanceof Error ? err.message : "WhatsApp delivery failed.",
-      };
-    }
+    return {
+      status: "skipped_not_configured",
+      providerName: "Disabled (Email-only policy)",
+      errorMessage: "Mandatory customer notifications are delivered via Email only.",
+    };
   }
 
   if (params.channel === "sms") {
-    if (!statusInfo.sms.configured) {
-      return {
-        status: "skipped_not_configured",
-        providerName: "Not configured",
-        errorMessage: `SMS provider not configured (${statusInfo.sms.missingEnvVars.join(", ")}).`,
-      };
-    }
-    const smsUrl = readEnv("SMS_API_URL");
-    const smsKey = readEnv("SMS_API_KEY");
-    const digits = params.recipient.replace(/\D/g, "");
-    const e164 = digits.length === 10 ? `91${digits}` : digits;
-    try {
-      const res = await fetch(smsUrl, {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          Authorization: `Bearer ${smsKey}`,
-          "x-api-key": smsKey,
-        },
-        body: JSON.stringify({ to: e164, message: params.body }),
-      });
-      if (!res.ok) {
-        const errText = await res.text().catch(() => res.statusText);
-        return {
-          status: "failed",
-          providerName: statusInfo.sms.provider,
-          errorMessage: `HTTP ${res.status}: ${errText.slice(0, 200)}`,
-        };
-      }
-      return { status: "sent", providerName: statusInfo.sms.provider, errorMessage: "" };
-    } catch (err) {
-      return {
-        status: "failed",
-        providerName: statusInfo.sms.provider,
-        errorMessage: err instanceof Error ? err.message : "SMS delivery failed.",
-      };
-    }
+    return {
+      status: "skipped_not_configured",
+      providerName: "Disabled (Email-only policy)",
+      errorMessage: "Mandatory customer notifications are delivered via Email only.",
+    };
   }
 
   // Email channel
@@ -281,6 +289,12 @@ async function sendViaChannel(params: {
         to: [params.recipient.trim()],
         subject: params.subject,
         text: params.body,
+        html:
+          params.html ||
+          buildPrimeFreshEmailHtml({
+            subject: params.subject,
+            body: params.body,
+          }),
       }),
     });
     if (!res.ok) {
@@ -322,7 +336,17 @@ export function buildNotificationCopy(params: {
     case "order_received":
       return {
         subject: `Order Request Received — ${ref} | Prime Fresh Oil Mills`,
-        body: `Dear ${params.businessName}, we have received your bulk order request ${ref}. Our Jaipur mill desk will review availability, packaging, GST and transport and share a formal quotation. Track anytime at ${trackHomeUrl} with reference ${ref}.`,
+        body: `Dear ${params.businessName}, we have received your bulk order request ${ref}. Our Jaipur mill desk will review availability, packaging, GST and transport and email your formal quotation shortly. Track anytime at ${trackUrl}.`,
+      };
+    case "order_accepted":
+      return {
+        subject: `Order Request Accepted — ${ref} | Prime Fresh Oil Mills`,
+        body: `Dear ${params.businessName}, Prime Fresh Oil Mills has accepted your bulk order request ${ref} for processing. Our team is preparing your confirmed pricing and quotation details.${noteSuffix} Track anytime at ${trackUrl}.`,
+      };
+    case "status_updated":
+      return {
+        subject: `Order Status Updated — ${ref} | Prime Fresh Oil Mills`,
+        body: `Dear ${params.businessName}, there is a status update on your order ${ref}.${noteSuffix} Review the latest progress at ${trackUrl}.`,
       };
     case "quotation_sent":
       return {
@@ -347,22 +371,32 @@ export function buildNotificationCopy(params: {
     case "changes_requested":
       return {
         subject: `Quotation Change Request Logged — ${ref} | Prime Fresh Oil Mills`,
-        body: `Dear ${params.businessName}, we received your change request on quotation${vLabel} for order ${ref}. Our team will review and issue an updated quotation.${noteSuffix}`,
+        body: `Dear ${params.businessName}, we received your change request on quotation${vLabel} for order ${ref}. Our team will review and email an updated quotation.${noteSuffix}`,
       };
     case "order_confirmed":
       return {
         subject: `Order Confirmed — ${ref} | Prime Fresh Oil Mills`,
-        body: `Dear ${params.businessName}, your order ${ref}${totalStr} is now Confirmed. Our mill team will proceed with scheduling and keep you updated on dispatch.`,
+        body: `Dear ${params.businessName}, your order ${ref}${totalStr} is now Confirmed. Our mill team will proceed with scheduling and keep you updated by email through dispatch and delivery.${noteSuffix}`,
       };
     case "payment_received":
       return {
         subject: `Payment Received — ${ref} | Prime Fresh Oil Mills`,
-        body: `Dear ${params.businessName}, we have recorded your payment${totalStr} for order ${ref}. Thank you for your prompt settlement.${noteSuffix}`,
+        body: `Dear ${params.businessName}, we have confirmed receipt of your payment${totalStr} for order ${ref}. Thank you for your prompt settlement.${noteSuffix}`,
       };
     case "processing_started":
       return {
         subject: `Order Processing Started — ${ref} | Prime Fresh Oil Mills`,
-        body: `Dear ${params.businessName}, your confirmed order ${ref} is now being processed and packed at Prime Fresh Oil Mills, Jaipur.`,
+        body: `Dear ${params.businessName}, your confirmed order ${ref} is now being processed and packed at Prime Fresh Oil Mills, Jaipur.${noteSuffix}`,
+      };
+    case "ready_for_dispatch":
+      return {
+        subject: `Order Ready for Dispatch — ${ref} | Prime Fresh Oil Mills`,
+        body: `Dear ${params.businessName}, your order ${ref} is packed and ready for dispatch from Prime Fresh Oil Mills, Jaipur.${noteSuffix} We will email transport and LR details as soon as loading is scheduled.`,
+      };
+    case "delivery_scheduled":
+      return {
+        subject: `Dispatch Scheduled — ${ref} | Prime Fresh Oil Mills`,
+        body: `Dear ${params.businessName}, delivery dispatch has been scheduled for your order ${ref}.${noteSuffix} View live transport details at ${trackUrl}.`,
       };
     case "order_dispatched":
       return {
@@ -372,12 +406,27 @@ export function buildNotificationCopy(params: {
     case "order_delivered":
       return {
         subject: `Order Delivered — ${ref} | Prime Fresh Oil Mills`,
-        body: `Dear ${params.businessName}, your order ${ref} has been marked Delivered. Thank you for doing business with Prime Fresh Oil Mills.`,
+        body: `Dear ${params.businessName}, your order ${ref} has been marked Delivered. Thank you for doing business with Prime Fresh Oil Mills.${noteSuffix}`,
       };
     case "order_cancelled":
       return {
         subject: `Order Cancelled — ${ref} | Prime Fresh Oil Mills`,
-        body: `Dear ${params.businessName}, order ${ref} has been marked Cancelled.${noteSuffix} Please contact Prime Fresh Oil Mills if you would like to place a revised order.`,
+        body: `Dear ${params.businessName}, order ${ref} has been marked Cancelled.${noteSuffix} Please reply or contact Prime Fresh Oil Mills if you would like to place a revised order.`,
+      };
+    case "enquiry_received":
+      return {
+        subject: `Bulk Enquiry Received — ${ref} | Prime Fresh Oil Mills`,
+        body: `Dear ${params.businessName}, thank you for contacting Prime Fresh Oil Mills. We have received your enquiry ${ref}.${noteSuffix} Our Jaipur sales desk will email your pricing and quotation shortly.`,
+      };
+    case "account_welcome":
+      return {
+        subject: `Welcome to Prime Fresh Oil Mills — Account Verified`,
+        body: `Dear ${params.businessName}, your Prime Fresh buyer account is now active. Sign in anytime using your email address and a one-time Email OTP to place bulk orders, review quotations, and track deliveries.${noteSuffix}`,
+      };
+    case "account_otp":
+      return {
+        subject: `Your Prime Fresh Verification Code | Prime Fresh Oil Mills`,
+        body: `Dear ${params.businessName}, a verification OTP was requested for your Prime Fresh email account.${noteSuffix}`,
       };
   }
 }
@@ -386,17 +435,22 @@ async function persistNotificationLog(
   record: CustomerNotificationRecord & {
     customerId: string | null;
     phoneNormalized?: string | undefined;
+    emailNormalized?: string | undefined;
   },
 ): Promise<void> {
   const phoneNorm = record.phoneNormalized ?? normalizeNotificationPhone(record.recipient);
+  const emailNorm =
+    record.emailNormalized ??
+    (record.recipient.includes("@") ? normalizeNotificationEmail(record.recipient) : "");
   if (isSupabaseConfigured()) {
     const sb = getSupabaseAdmin();
-    const extendedPayload = {
+    const fullPayload = {
       id: record.id,
       order_id: record.orderId,
       order_number: record.orderNumber ?? "",
       customer_id: record.customerId,
       phone_normalized: phoneNorm,
+      email_normalized: emailNorm,
       event_type: record.eventType,
       channel: record.channel,
       recipient: record.recipient,
@@ -410,8 +464,13 @@ async function persistNotificationLog(
       created_at: record.createdAt,
     };
 
-    const { error } = await sb.from("customer_notifications").insert(extendedPayload);
+    const { error } = await sb.from("customer_notifications").insert(fullPayload);
     if (!error) return;
+
+    // Retry without Migration 009 `email_normalized` column if Migration 009 is not yet applied
+    const { email_normalized: _omit, ...mig007Payload } = fullPayload;
+    const { error: mig007Err } = await sb.from("customer_notifications").insert(mig007Payload);
+    if (!mig007Err) return;
 
     // If Migration 007 columns are not yet applied on Supabase, retry legacy insert for non-in_app channels
     if (record.channel !== "in_app") {
@@ -432,7 +491,7 @@ async function persistNotificationLog(
       if (!legacyErr) return;
     }
 
-    // Gracefully fall back to workflow blob if table/columns missing or CHECK constraint predates Migration 007
+    // Gracefully fall back to workflow blob if table/columns missing or CHECK constraint predates Migration 009
     try {
       const blob = await readSbWorkflowFallback();
       const bucketKey = record.orderId || "__global__";
@@ -443,6 +502,7 @@ async function persistNotificationLog(
         orderNumber: record.orderNumber ?? "",
         customerId: record.customerId,
         phoneNormalized: phoneNorm,
+        emailNormalized: emailNorm,
         eventType: record.eventType,
         channel: record.channel,
         recipient: record.recipient,
@@ -467,15 +527,16 @@ async function persistNotificationLog(
     await withB2BDb(async (db) => {
       await db.run(
         `INSERT INTO customer_notifications (
-          id, order_id, order_number, customer_id, phone_normalized, event_type, channel, recipient,
+          id, order_id, order_number, customer_id, phone_normalized, email_normalized, event_type, channel, recipient,
           subject, body, status, provider_name, error_message, is_read, read_at, created_at
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         [
           record.id,
           record.orderId,
           record.orderNumber ?? "",
           record.customerId,
           phoneNorm,
+          emailNorm,
           record.eventType,
           record.channel,
           record.recipient,
@@ -569,12 +630,13 @@ export async function listRecentNotificationDeliveryLogs(
 }
 
 /**
- * Dispatches multi-channel customer notifications (In-App + WhatsApp, SMS, Email) for an order lifecycle event.
+ * Dispatches Email-first customer notifications (In-App + Email) for every order lifecycle event.
+ * Does NOT depend on SMS or WhatsApp for mandatory customer communications.
  * Always persists a real in-app notification for the website Notification Bell.
- * Never fabricates external delivery success: unconfigured providers are logged honestly as `skipped_not_configured`.
+ * Never fabricates external delivery success: unconfigured email providers are logged honestly as `skipped_not_configured`.
  */
 export async function dispatchCustomerLifecycleNotification(params: {
-  orderId: string;
+  orderId: string | null;
   customerId: string | null;
   orderNumber: string;
   businessName: string;
@@ -587,6 +649,7 @@ export async function dispatchCustomerLifecycleNotification(params: {
 }): Promise<CustomerNotificationRecord[]> {
   const { subject, body } = buildNotificationCopy(params);
   const phoneNormalized = normalizeNotificationPhone(params.phone);
+  const emailNormalized = normalizeNotificationEmail(params.email);
   const nowIso = new Date().toISOString();
 
   const results: CustomerNotificationRecord[] = [];
@@ -598,7 +661,7 @@ export async function dispatchCustomerLifecycleNotification(params: {
     orderNumber: params.orderNumber,
     eventType: params.eventType,
     channel: "in_app",
-    recipient: params.phone || params.email || params.businessName,
+    recipient: emailNormalized || params.phone || params.businessName,
     subject,
     body,
     status: "sent",
@@ -612,48 +675,52 @@ export async function dispatchCustomerLifecycleNotification(params: {
     ...inAppRecord,
     customerId: params.customerId,
     phoneNormalized,
+    emailNormalized,
   });
   results.push(inAppRecord);
 
-  // 2. Dispatch external channels (WhatsApp, SMS, Email) honestly
-  const targets: { channel: NotificationChannel; recipient: string }[] = [
-    { channel: "whatsapp", recipient: params.phone },
-    { channel: "sms", recipient: params.phone },
-  ];
-  if (params.email.trim()) {
-    targets.push({ channel: "email", recipient: params.email.trim() });
-  }
+  // 2. Dispatch external customer update strictly via Email (no SMS/WhatsApp dependency)
+  const trackUrl = params.orderNumber
+    ? formatPublicRouteUrl(`/track?ref=${encodeURIComponent(params.orderNumber)}`)
+    : formatPublicRouteUrl("/track");
+  const html = buildPrimeFreshEmailHtml({
+    subject,
+    body,
+    ctaUrl: trackUrl,
+    ctaLabel: params.orderNumber ? `Track ${params.orderNumber}` : "Open Prime Fresh",
+  });
 
-  for (const target of targets) {
-    const res = await sendViaChannel({
-      channel: target.channel,
-      recipient: target.recipient,
-      subject,
-      body,
-    });
-    const record: CustomerNotificationRecord = {
-      id: crypto.randomUUID(),
-      orderId: params.orderId,
-      orderNumber: params.orderNumber,
-      eventType: params.eventType,
-      channel: target.channel,
-      recipient: target.recipient,
-      subject,
-      body,
-      status: res.status,
-      providerName: res.providerName,
-      errorMessage: res.errorMessage,
-      isRead: false,
-      readAt: null,
-      createdAt: new Date().toISOString(),
-    };
-    await persistNotificationLog({
-      ...record,
-      customerId: params.customerId,
-      phoneNormalized,
-    });
-    results.push(record);
-  }
+  const emailRes = await sendViaChannel({
+    channel: "email",
+    recipient: emailNormalized,
+    subject,
+    body,
+    html,
+  });
+  const emailRecord: CustomerNotificationRecord = {
+    id: crypto.randomUUID(),
+    orderId: params.orderId,
+    orderNumber: params.orderNumber,
+    eventType: params.eventType,
+    channel: "email",
+    recipient: emailNormalized,
+    subject,
+    body,
+    status: emailRes.status,
+    providerName: emailRes.providerName,
+    errorMessage: emailRes.errorMessage,
+    isRead: false,
+    readAt: null,
+    createdAt: new Date().toISOString(),
+  };
+  await persistNotificationLog({
+    ...emailRecord,
+    customerId: params.customerId,
+    phoneNormalized,
+    emailNormalized,
+  });
+  results.push(emailRecord);
+
   return results;
 }
 
@@ -677,19 +744,21 @@ function mapInAppNotificationRow(r: Record<string, unknown>): CustomerNotificati
 }
 
 /**
- * Lists strictly scoped in-app notifications belonging ONLY to the verified customerId and/or phoneNormalized.
+ * Lists strictly scoped in-app notifications belonging ONLY to the verified customerId, emailNormalized, and/or phoneNormalized.
  * Never returns another customer's notifications and never returns fabricated data.
  */
 export async function listCustomerInAppNotifications(scope: {
   customerId?: string | undefined;
   phoneNormalized?: string | undefined;
+  emailNormalized?: string | undefined;
   limit?: number | undefined;
 }): Promise<{ notifications: CustomerNotificationRecord[]; unreadCount: number }> {
   const customerId = scope.customerId?.trim() || "";
   const phoneNormalized = normalizeNotificationPhone(scope.phoneNormalized);
+  const emailNormalized = normalizeNotificationEmail(scope.emailNormalized);
   const limit = Math.min(Math.max(scope.limit ?? 40, 1), 100);
 
-  if (!customerId && !phoneNormalized) {
+  if (!customerId && !phoneNormalized && !emailNormalized) {
     return { notifications: [], unreadCount: 0 };
   }
 
@@ -698,7 +767,7 @@ export async function listCustomerInAppNotifications(scope: {
     const collected: CustomerNotificationRecord[] = [];
     const seen = new Set<string>();
 
-    // Query customer_notifications table (if Migration 007 is applied)
+    // Query customer_notifications table (if Migration 007/009 is applied)
     const tableQueries: Promise<Record<string, unknown>[]>[] = [];
     if (customerId) {
       tableQueries.push(
@@ -708,6 +777,19 @@ export async function listCustomerInAppNotifications(scope: {
             .select("*")
             .eq("channel", "in_app")
             .eq("customer_id", customerId)
+            .order("created_at", { ascending: false })
+            .limit(limit),
+        ).then((r) => (r.error ? [] : ((r.data ?? []) as Record<string, unknown>[]))),
+      );
+    }
+    if (emailNormalized) {
+      tableQueries.push(
+        Promise.resolve(
+          sb
+            .from("customer_notifications")
+            .select("*")
+            .eq("channel", "in_app")
+            .eq("email_normalized", emailNormalized)
             .order("created_at", { ascending: false })
             .limit(limit),
         ).then((r) => (r.error ? [] : ((r.data ?? []) as Record<string, unknown>[]))),
@@ -747,18 +829,23 @@ export async function listCustomerInAppNotifications(scope: {
       }
     }
 
-    // Also include matching in-app notifications from fallback blob (pre-Migration 007 compatibility)
+    // Also include matching in-app notifications from fallback blob (pre-Migration 007/009 compatibility)
     for (const list of Object.values(fallbackBlob.notifications ?? {})) {
       if (!Array.isArray(list)) continue;
       for (const item of list) {
         if (!item || item.channel !== "in_app" || seen.has(item.id)) continue;
         const matchesCustomer = Boolean(customerId && item.customerId === customerId);
+        const matchesEmail = Boolean(
+          emailNormalized &&
+            (item.emailNormalized === emailNormalized ||
+              normalizeNotificationEmail(item.recipient) === emailNormalized),
+        );
         const matchesPhone = Boolean(
           phoneNormalized &&
             (item.phoneNormalized === phoneNormalized ||
               normalizeNotificationPhone(item.recipient) === phoneNormalized),
         );
-        if (!matchesCustomer && !matchesPhone) continue;
+        if (!matchesCustomer && !matchesEmail && !matchesPhone) continue;
         seen.add(item.id);
         collected.push({
           id: item.id,
@@ -792,6 +879,10 @@ export async function listCustomerInAppNotifications(scope: {
       clauses.push("customer_id = ?");
       args.push(customerId);
     }
+    if (emailNormalized) {
+      clauses.push("email_normalized = ?");
+      args.push(emailNormalized);
+    }
     if (phoneNormalized) {
       clauses.push("phone_normalized = ?");
       args.push(phoneNormalized);
@@ -815,14 +906,16 @@ export async function listCustomerInAppNotifications(scope: {
 export async function markCustomerInAppNotificationsRead(scope: {
   customerId?: string | undefined;
   phoneNormalized?: string | undefined;
+  emailNormalized?: string | undefined;
   notificationId?: string | undefined;
 }): Promise<{ updated: number }> {
   const customerId = scope.customerId?.trim() || "";
   const phoneNormalized = normalizeNotificationPhone(scope.phoneNormalized);
+  const emailNormalized = normalizeNotificationEmail(scope.emailNormalized);
   const notificationId = scope.notificationId?.trim() || "";
   const nowIso = new Date().toISOString();
 
-  if (!customerId && !phoneNormalized) {
+  if (!customerId && !phoneNormalized && !emailNormalized) {
     return { updated: 0 };
   }
 
@@ -836,6 +929,18 @@ export async function markCustomerInAppNotificationsRead(scope: {
         .update({ is_read: true, read_at: nowIso })
         .eq("channel", "in_app")
         .eq("customer_id", customerId)
+        .eq("is_read", false);
+      if (notificationId) q = q.eq("id", notificationId);
+      const { data, error } = await q.select("id");
+      if (!error && Array.isArray(data)) updated += data.length;
+    }
+
+    if (emailNormalized) {
+      let q = sb
+        .from("customer_notifications")
+        .update({ is_read: true, read_at: nowIso })
+        .eq("channel", "in_app")
+        .eq("email_normalized", emailNormalized)
         .eq("is_read", false);
       if (notificationId) q = q.eq("id", notificationId);
       const { data, error } = await q.select("id");
@@ -864,12 +969,17 @@ export async function markCustomerInAppNotificationsRead(scope: {
           if (!item || item.channel !== "in_app" || item.isRead) continue;
           if (notificationId && item.id !== notificationId) continue;
           const matchesCustomer = Boolean(customerId && item.customerId === customerId);
+          const matchesEmail = Boolean(
+            emailNormalized &&
+              (item.emailNormalized === emailNormalized ||
+                normalizeNotificationEmail(item.recipient) === emailNormalized),
+          );
           const matchesPhone = Boolean(
             phoneNormalized &&
               (item.phoneNormalized === phoneNormalized ||
                 normalizeNotificationPhone(item.recipient) === phoneNormalized),
           );
-          if (!matchesCustomer && !matchesPhone) continue;
+          if (!matchesCustomer && !matchesEmail && !matchesPhone) continue;
           item.isRead = true;
           item.readAt = nowIso;
           blobChanged = true;
@@ -893,6 +1003,10 @@ export async function markCustomerInAppNotificationsRead(scope: {
       clauses.push("customer_id = ?");
       args.push(customerId);
     }
+    if (emailNormalized) {
+      clauses.push("email_normalized = ?");
+      args.push(emailNormalized);
+    }
     if (phoneNormalized) {
       clauses.push("phone_normalized = ?");
       args.push(phoneNormalized);
@@ -913,63 +1027,115 @@ export async function markCustomerInAppNotificationsRead(scope: {
 }
 
 /**
- * Attempts real OTP delivery via SMS, WhatsApp, and (when provided) Email. Returns exact honest channel outcomes.
+ * Attempts real Email OTP delivery (NO SMS/WhatsApp dependency). Returns exact honest email delivery outcome
+ * and logs a redacted audit entry (never storing plaintext OTP).
  */
 export async function dispatchOtpMessage(params: {
-  phone: string;
+  phone?: string | undefined;
   email?: string | undefined;
   otp: string;
-  purpose: "track_order" | "link_account";
-  orderNumber?: string;
+  purpose: "track_order" | "link_account" | "buyer_login" | "buyer_signup";
+  orderNumber?: string | undefined;
+  businessName?: string | undefined;
 }): Promise<{
   deliveredAny: boolean;
   channels: {
-    channel: "sms" | "whatsapp" | "email";
+    channel: "email";
     status: "sent" | "skipped_not_configured" | "failed";
     providerName: string;
     errorMessage: string;
   }[];
 }> {
-  const body =
-    params.purpose === "link_account"
-      ? `Prime Fresh Oil Mills verification code: ${params.otp}. Use this code to link your previous guest orders to your buyer account. Valid for 10 minutes.`
-      : `Prime Fresh Oil Mills order tracking OTP for ${params.orderNumber || "your order"}: ${params.otp}. Valid for 10 minutes. Do not share this code.`;
+  const recipientEmail = normalizeNotificationEmail(params.email);
+  const subject =
+    params.purpose === "buyer_signup"
+      ? "Verify Your Email to Create Your Prime Fresh Account"
+      : params.purpose === "buyer_login"
+        ? "Your Prime Fresh Sign-In OTP Code"
+        : params.purpose === "link_account"
+          ? "Verify Your Email to Link Guest Orders | Prime Fresh"
+          : `Order Tracking OTP — ${params.orderNumber || "Prime Fresh Order"}`;
 
-  const targets: { channel: "sms" | "whatsapp" | "email"; recipient: string }[] = [
-    { channel: "sms", recipient: params.phone },
-    { channel: "whatsapp", recipient: params.phone },
-  ];
-  if (params.email?.trim()) {
-    targets.push({ channel: "email", recipient: params.email.trim() });
-  }
+  const intro =
+    params.purpose === "buyer_signup"
+      ? `Use the 6-digit verification code below to verify your email address and create your Prime Fresh buyer account.`
+      : params.purpose === "buyer_login"
+        ? `Use the 6-digit login code below to sign in to your Prime Fresh buyer account.`
+        : params.purpose === "link_account"
+          ? `Use the 6-digit verification code below to securely link your previous guest orders to your Prime Fresh buyer account.`
+          : `Use the 6-digit verification code below to securely view and track order ${params.orderNumber || "details"}.`;
 
-  const outcomes: {
-    channel: "sms" | "whatsapp" | "email";
-    status: "sent" | "skipped_not_configured" | "failed";
-    providerName: string;
-    errorMessage: string;
-  }[] = [];
+  const body = `${intro}\n\nVerification Code: ${params.otp}\n\nThis code expires in 10 minutes. If you did not request this code, please ignore this email and never share it with anyone.`;
+  const html = buildPrimeFreshEmailHtml({
+    subject,
+    body: intro,
+    otpCode: params.otp,
+  });
 
-  for (const target of targets) {
-    const res = await sendViaChannel({
-      channel: target.channel,
-      recipient: target.recipient,
-      subject: "Prime Fresh Verification OTP",
-      body,
-    });
-    outcomes.push({ channel: target.channel, ...res });
-  }
+  const res = await sendViaChannel({
+    channel: "email",
+    recipient: recipientEmail,
+    subject,
+    body,
+    html,
+  });
+
+  // Log OTP email attempt with OTP redacted so audit trail shows delivery without exposing secrets
+  await persistNotificationLog({
+    id: crypto.randomUUID(),
+    orderId: null,
+    orderNumber: params.orderNumber ?? "",
+    customerId: null,
+    phoneNormalized: normalizeNotificationPhone(params.phone),
+    emailNormalized: recipientEmail,
+    eventType: "account_otp",
+    channel: "email",
+    recipient: recipientEmail,
+    subject,
+    body: `${intro} (OTP redacted for security)`,
+    status: res.status,
+    providerName: res.providerName,
+    errorMessage: res.errorMessage,
+    isRead: true,
+    readAt: new Date().toISOString(),
+    createdAt: new Date().toISOString(),
+  });
 
   return {
-    deliveredAny: outcomes.some((o) => o.status === "sent"),
-    channels: outcomes,
+    deliveredAny: res.status === "sent",
+    channels: [{ channel: "email", ...res }],
   };
 }
 
 /**
- * Alerts the factory owner / admin desk via configured Email and/or WhatsApp when a new
- * website order or bulk quotation enquiry arrives. Never fabricates delivery success and
- * never throws to disrupt a buyer submission.
+ * Sends a standalone customer confirmation email for enquiries, standalone quotations, or buyer account welcome.
+ */
+export async function dispatchCustomerAccountEmail(params: {
+  customerId: string | null;
+  businessName: string;
+  email: string;
+  phone?: string | undefined;
+  eventType: "account_welcome" | "enquiry_received" | "quotation_sent";
+  referenceCode?: string | undefined;
+  totalPaise?: number | undefined;
+  note?: string | undefined;
+}): Promise<CustomerNotificationRecord[]> {
+  return dispatchCustomerLifecycleNotification({
+    orderId: null,
+    customerId: params.customerId,
+    orderNumber: params.referenceCode ?? "",
+    businessName: params.businessName,
+    phone: params.phone ?? "",
+    email: params.email,
+    eventType: params.eventType,
+    totalPaise: params.totalPaise,
+    note: params.note,
+  });
+}
+
+/**
+ * Alerts the factory owner / admin desk via Email when a new website order or bulk quotation
+ * enquiry arrives. Does NOT depend on WhatsApp or SMS. Never fabricates delivery success.
  */
 export async function dispatchAdminNewActivityAlert(params: {
   kind: "new_order" | "new_enquiry";
@@ -989,15 +1155,14 @@ export async function dispatchAdminNewActivityAlert(params: {
     params.kind === "new_order"
       ? `New Bulk Order ${params.referenceCode} — ${params.companyName}`
       : `New Bulk Quote Request ${params.referenceCode} — ${params.companyName}`;
+  const adminUrl = formatPublicRouteUrl("/admin");
   const body =
     `${subject}\n` +
     `Contact: ${params.contactName} (${params.phone})\n` +
     `Details: ${params.summary}\n` +
-    `Review and respond inside Prime Fresh Admin (${formatPublicRouteUrl("/admin")}).`;
+    `Review and respond inside Prime Fresh Admin (${adminUrl}).`;
 
   let emailDelivered = false;
-  let whatsappDelivered = false;
-
   const targetEmail = (params.notifyEmail || readEnv("ADMIN_ALERT_EMAIL")).trim();
   if (targetEmail) {
     try {
@@ -1006,6 +1171,12 @@ export async function dispatchAdminNewActivityAlert(params: {
         recipient: targetEmail,
         subject,
         body,
+        html: buildPrimeFreshEmailHtml({
+          subject,
+          body,
+          ctaUrl: adminUrl,
+          ctaLabel: "Open Prime Fresh Admin",
+        }),
       });
       emailDelivered = res.status === "sent";
     } catch {
@@ -1013,24 +1184,9 @@ export async function dispatchAdminNewActivityAlert(params: {
     }
   }
 
-  const targetWa = (params.notifyWhatsapp || readEnv("ADMIN_ALERT_WHATSAPP")).trim();
-  if (targetWa) {
-    try {
-      const res = await sendViaChannel({
-        channel: "whatsapp",
-        recipient: targetWa,
-        subject,
-        body,
-      });
-      whatsappDelivered = res.status === "sent";
-    } catch {
-      whatsappDelivered = false;
-    }
-  }
-
   return {
-    deliveredAny: emailDelivered || whatsappDelivered,
+    deliveredAny: emailDelivered,
     emailDelivered,
-    whatsappDelivered,
+    whatsappDelivered: false,
   };
 }

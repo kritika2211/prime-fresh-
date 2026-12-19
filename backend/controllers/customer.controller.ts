@@ -4,6 +4,9 @@ import * as workflow from "@backend/services/order-workflow.server";
 import type { DeliveryLocationInput } from "@backend/models/pricing";
 import type {
   BulkOrderItemInput,
+  BuyerLoginOtpVerifyInput,
+  BuyerOtpRequestInput,
+  BuyerSignUpOtpVerifyInput,
   CustomerAddressInput,
   CustomerProfileUpdateInput,
   CustomerSignInInput,
@@ -19,6 +22,23 @@ import type {
 
 export const customerController = {
   authState: () => portal.getCustomerAuthState(),
+  requestAuthOtp: (input: BuyerOtpRequestInput) => portal.requestBuyerAuthOtp(input),
+  verifySignUpOtp: async (input: BuyerSignUpOtpVerifyInput) => {
+    const res = await portal.verifyBuyerSignUpOtp(input);
+    return {
+      customer: res.customer,
+      linkedGuestOrdersCount: res.linkedGuestOrdersCount,
+      linkedOrderNumbers: res.linkedOrderNumbers,
+    };
+  },
+  verifyLoginOtp: async (input: BuyerLoginOtpVerifyInput) => {
+    const res = await portal.verifyBuyerLoginOtp(input);
+    return {
+      customer: res.customer,
+      linkedGuestOrdersCount: res.linkedGuestOrdersCount,
+      linkedOrderNumbers: res.linkedOrderNumbers,
+    };
+  },
   signUp: async (input: CustomerSignUpInput) => {
     const res = await portal.customerSignUp(input);
     return res.customer;
@@ -49,9 +69,9 @@ export const customerController = {
   saveMyAddress: (input: CustomerAddressInput) => portal.saveMyAddress(input),
   deleteMyAddress: (addressId: string) => portal.deleteMyAddress(addressId),
   requestLinkMyGuestOrdersOtp: (input: GuestLinkOtpRequestInput) =>
-    portal.requestLinkMyGuestOrdersOtp(input.phone),
+    portal.requestLinkMyGuestOrdersOtp({ email: input.email, phone: input.phone }),
   verifyAndLinkMyGuestOrders: (input: GuestLinkOtpVerifyInput) =>
-    portal.verifyAndLinkMyGuestOrders(input.phone, input.otp),
+    portal.verifyAndLinkMyGuestOrders({ email: input.email, phone: input.phone }, input.otp),
   linkCurrentGuestSessionToMyAccount: () => portal.linkCurrentGuestSessionToMyAccount(),
 
   // Guest Order Tracking (OTP-verified, no account required)

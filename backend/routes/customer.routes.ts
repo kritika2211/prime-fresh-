@@ -2,6 +2,9 @@ import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import {
   bulkOrderItemSchema,
+  buyerLoginOtpVerifySchema,
+  buyerOtpRequestSchema,
+  buyerSignUpOtpVerifySchema,
   customerAddressSchema,
   customerProfileUpdateSchema,
   customerSignInSchema,
@@ -33,6 +36,60 @@ export const getCustomerAuthStateFn = createServerFn({ method: "GET" }).handler(
   const { customerController } = await import("@backend/controllers/customer.controller");
   return customerController.authState();
 });
+
+export const requestBuyerAuthOtpFn = createServerFn({ method: "POST" })
+  .validator(buyerOtpRequestSchema)
+  .handler(async ({ data }) =>
+    wrap(async () => {
+      const [{ customerController }, { enforceRateLimit }] = await Promise.all([
+        import("@backend/controllers/customer.controller"),
+        import("@backend/middlewares/rate-limit.server"),
+      ]);
+      enforceRateLimit({
+        scope: "buyer_email_otp_request",
+        maxRequests: 8,
+        windowMs: 15 * 60_000,
+        message: "Too many verification code requests. Please wait 15 minutes and try again.",
+      });
+      return customerController.requestAuthOtp(data);
+    }),
+  );
+
+export const verifyBuyerSignUpOtpFn = createServerFn({ method: "POST" })
+  .validator(buyerSignUpOtpVerifySchema)
+  .handler(async ({ data }) =>
+    wrap(async () => {
+      const [{ customerController }, { enforceRateLimit }] = await Promise.all([
+        import("@backend/controllers/customer.controller"),
+        import("@backend/middlewares/rate-limit.server"),
+      ]);
+      enforceRateLimit({
+        scope: "buyer_email_otp_signup",
+        maxRequests: 10,
+        windowMs: 15 * 60_000,
+        message: "Too many verification attempts. Please wait a few minutes and try again.",
+      });
+      return customerController.verifySignUpOtp(data);
+    }),
+  );
+
+export const verifyBuyerLoginOtpFn = createServerFn({ method: "POST" })
+  .validator(buyerLoginOtpVerifySchema)
+  .handler(async ({ data }) =>
+    wrap(async () => {
+      const [{ customerController }, { enforceRateLimit }] = await Promise.all([
+        import("@backend/controllers/customer.controller"),
+        import("@backend/middlewares/rate-limit.server"),
+      ]);
+      enforceRateLimit({
+        scope: "buyer_email_otp_login",
+        maxRequests: 12,
+        windowMs: 15 * 60_000,
+        message: "Too many sign-in attempts. Please wait 15 minutes and try again.",
+      });
+      return customerController.verifyLoginOtp(data);
+    }),
+  );
 
 export const customerSignUpFn = createServerFn({ method: "POST" })
   .validator(customerSignUpSchema)

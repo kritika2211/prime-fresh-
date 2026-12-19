@@ -1,7 +1,7 @@
 import { createHash, createHmac, randomInt, timingSafeEqual } from "node:crypto";
 import { deleteCookie, getCookie, setCookie, setResponseHeader } from "@tanstack/react-start/server";
 import { DEFAULT_BUSINESS_PROFILE, withB2BDb } from "@backend/config/database.server";
-import { getServerEnv } from "@backend/config/env.server";
+import { getServerEnv, isProductionRuntime } from "@backend/config/env.server";
 import type { DbClient } from "@backend/config/sqlite-driver.server";
 import { getSupabaseAdmin, getSupabaseSecretKey, isSupabaseConfigured } from "@backend/config/supabase.server";
 import { generateQuotationPdfBytes } from "@backend/services/pdf.server";
@@ -28,17 +28,21 @@ import {
   dispatchOtpMessage,
   getNotificationProviderStatus,
   isMigration006MissingError,
+  maskEmailAddress,
+  normalizeNotificationEmail,
   readSbWorkflowFallback,
   writeSbWorkflowFallback,
 } from "@backend/services/notifications.server";
 
 const GUEST_TRACK_COOKIE = "pf_guest_track_session";
 const GUEST_TRACK_TTL_MS = 2 * 60 * 60 * 1000; // 2 hours
-const OTP_TTL_MS = 10 * 60 * 1000; // 10 minutes
+export const OTP_TTL_MS = 10 * 60 * 1000; // 10 minutes
 const OTP_MAX_ATTEMPTS = 5;
 const OTP_RATE_LIMIT_WINDOW_MS = 15 * 60 * 1000;
 const OTP_RATE_LIMIT_MAX = 5;
 const GUEST_OTP_FALLBACK_KEY = "guest_otp_fallback_v1";
+
+export type OtpPurpose = "track_order" | "link_account" | "buyer_login" | "buyer_signup";
 
 export function normalizePhoneDigits(phone: string): string {
   const digits = phone.replace(/\D/g, "");
@@ -61,9 +65,15 @@ function getGuestSigningSecret(): string {
   );
 }
 
-function hashOtp(otp: string, phoneNormalized: string, purpose: string): string {
+function buildOtpIdentifier(params: { emailNormalized?: string; phoneNormalized?: string }): string {
+  const email = normalizeNotificationEmail(params.emailNormalized);
+  if (email) return `email:${email}`;
+  return normalizePhoneDigits(params.phoneNormalized ?? "");
+}
+
+function hashOtp(otp: string, identifier: string, purpose: string): string {
   return createHmac("sha256", getGuestSigningSecret())
-    .update(`${purpose}:${phoneNormalized}:${otp}`)
+    .update(`${purpose}:${identifier}:${otp}`)
     .digest("hex");
 }
 
@@ -76,14 +86,16 @@ function safeEqualHex(a: string, b: string): boolean {
   }
 }
 
-type GuestSessionPayload = {
+export type GuestSessionPayload = {
   phoneNormalized: string;
+  emailNormalized?: string | undefined;
   exp: number;
 };
 
-function signGuestTrackToken(phoneNormalized: string): string {
+function signGuestTrackToken(phoneNormalized: string, emailNormalized?: string): string {
   const payload: GuestSessionPayload = {
-    phoneNormalized,
+    phoneNormalized: normalizePhoneDigits(phoneNormalized),
+    emailNormalized: normalizeNotificationEmail(emailNormalized) || undefined,
     exp: Date.now() + GUEST_TRACK_TTL_MS,
   };
   const body = Buffer.from(JSON.stringify(payload), "utf8").toString("base64url");
@@ -101,13 +113,34 @@ export function verifyGuestTrackToken(token: string | undefined): GuestSessionPa
   if (a.length !== b.length || !timingSafeEqual(a, b)) return null;
   try {
     const parsed = JSON.parse(Buffer.from(body, "base64url").toString("utf8")) as GuestSessionPayload;
-    if (!parsed.phoneNormalized || typeof parsed.exp !== "number" || parsed.exp <= Date.now()) {
+    const hasIdentity = Boolean(parsed.phoneNormalized || parsed.emailNormalized);
+    if (!hasIdentity || typeof parsed.exp !== "number" || parsed.exp <= Date.now()) {
       return null;
     }
-    return parsed;
+    return {
+      phoneNormalized: parsed.phoneNormalized ?? "",
+      emailNormalized: normalizeNotificationEmail(parsed.emailNormalized) || undefined,
+      exp: parsed.exp,
+    };
   } catch {
     return null;
   }
+}
+
+function matchesGuestIdentity(
+  custPhone: string | undefined | null,
+  custEmail: string | undefined | null,
+  actor: { phoneNormalized?: string | undefined; emailNormalized?: string | undefined },
+): boolean {
+  const actorEmail = normalizeNotificationEmail(actor.emailNormalized);
+  const actorPhone = normalizePhoneDigits(actor.phoneNormalized ?? "");
+  if (actorEmail && normalizeNotificationEmail(custEmail) === actorEmail) {
+    return true;
+  }
+  if (actorPhone && normalizePhoneDigits(custPhone ?? "") === actorPhone) {
+    return true;
+  }
+  return false;
 }
 
 function guestCookieOptions() {
@@ -152,11 +185,12 @@ export function clearGuestTrackingSession() {
  */
 export function issueGuestTrackSessionCookie(
   phone: string,
-  options?: { setSessionCookie?: boolean },
+  options?: { email?: string | undefined; setSessionCookie?: boolean },
 ): string | null {
   const phoneNormalized = normalizePhoneDigits(phone);
-  if (phoneNormalized.length < 7) return null;
-  const token = signGuestTrackToken(phoneNormalized);
+  const emailNormalized = normalizeNotificationEmail(options?.email);
+  if (phoneNormalized.length < 7 && !emailNormalized) return null;
+  const token = signGuestTrackToken(phoneNormalized, emailNormalized || undefined);
   if (options?.setSessionCookie !== false) {
     safeSetGuestCookie(token);
   }
@@ -168,7 +202,21 @@ export function issueGuestTrackSessionCookie(
  */
 export function getVerifiedGuestPhoneFromCookie(explicitGuestToken?: string): string | null {
   const session = verifyGuestTrackToken(explicitGuestToken ?? safeGetGuestCookie());
-  return session?.phoneNormalized ?? null;
+  return session?.phoneNormalized || null;
+}
+
+/**
+ * Resolves the full verified guest identity (email + phone) from the signed httpOnly guest cookie.
+ */
+export function getVerifiedGuestSessionFromCookie(
+  explicitGuestToken?: string,
+): { phoneNormalized: string; emailNormalized: string } | null {
+  const session = verifyGuestTrackToken(explicitGuestToken ?? safeGetGuestCookie());
+  if (!session) return null;
+  return {
+    phoneNormalized: session.phoneNormalized ?? "",
+    emailNormalized: session.emailNormalized ?? "",
+  };
 }
 
 function safeNoStore() {
@@ -179,7 +227,8 @@ function safeNoStore() {
   }
 }
 
-function isDevOrTestMode(): boolean {
+export function isDevOrTestMode(): boolean {
+  if (isProductionRuntime()) return false;
   return Boolean(import.meta.env.DEV || getServerEnv("NODE_ENV") === "test");
 }
 
@@ -904,7 +953,7 @@ export async function sendOrderQuotationRevision(
 
 export type QuotationResponderActor =
   | { type: "customer"; customerId: string; displayName: string }
-  | { type: "guest"; phoneNormalized: string; displayName?: string };
+  | { type: "guest"; phoneNormalized: string; emailNormalized?: string | undefined; displayName?: string };
 
 export async function respondToOrderQuotation(
   input: RespondOrderQuotationInput,
@@ -959,7 +1008,7 @@ export async function respondToOrderQuotation(
         throw new Error("Order not found.");
       }
     } else {
-      if (normalizePhoneDigits(cust?.phone ?? "") !== actor.phoneNormalized) {
+      if (!matchesGuestIdentity(cust?.phone, cust?.email, actor)) {
         throw new Error("Order not found.");
       }
     }
@@ -1127,7 +1176,7 @@ export async function respondToOrderQuotation(
       if (actor.type === "customer") {
         if (orderRow.customer_id !== actor.customerId) throw new Error("Order not found.");
       } else {
-        if (normalizePhoneDigits(orderRow.phone) !== actor.phoneNormalized) {
+        if (!matchesGuestIdentity(orderRow.phone, orderRow.email, actor)) {
           throw new Error("Order not found.");
         }
       }
@@ -1292,7 +1341,7 @@ export async function addOrderMessage(params: {
   actor:
     | { type: "admin"; staff: StaffPrincipal }
     | { type: "customer"; customerId: string; displayName: string }
-    | { type: "guest"; phoneNormalized: string; displayName?: string };
+    | { type: "guest"; phoneNormalized: string; emailNormalized?: string | undefined; displayName?: string };
 }): Promise<OrderMessageRecord> {
   const text = params.body.trim();
   if (!text) throw new Error("Enter a message.");
@@ -1302,7 +1351,7 @@ export async function addOrderMessage(params: {
     const sb = getSupabaseAdmin();
     const { data: orderRow } = await sb
       .from("orders")
-      .select("id, customer_id, customers(business_name, contact_person, phone)")
+      .select("id, customer_id, customers(business_name, contact_person, phone, email)")
       .eq("id", params.orderId)
       .maybeSingle();
     if (!orderRow) throw new Error("Order not found.");
@@ -1311,6 +1360,7 @@ export async function addOrderMessage(params: {
       business_name?: string;
       contact_person?: string;
       phone?: string;
+      email?: string;
     } | null;
 
     if (params.actor.type === "customer" && String(orderRow.customer_id) !== params.actor.customerId) {
@@ -1318,7 +1368,7 @@ export async function addOrderMessage(params: {
     }
     if (
       params.actor.type === "guest" &&
-      normalizePhoneDigits(cust?.phone ?? "") !== params.actor.phoneNormalized
+      !matchesGuestIdentity(cust?.phone, cust?.email, params.actor)
     ) {
       throw new Error("Order not found.");
     }
@@ -1370,8 +1420,9 @@ export async function addOrderMessage(params: {
       business_name: string;
       contact_person: string;
       phone: string;
+      email: string;
     }>(
-      `SELECT o.id, o.customer_id, c.business_name, c.contact_person, c.phone
+      `SELECT o.id, o.customer_id, c.business_name, c.contact_person, c.phone, c.email
        FROM orders o JOIN customers c ON c.id = o.customer_id
        WHERE o.id = ?`,
       [params.orderId],
@@ -1383,7 +1434,7 @@ export async function addOrderMessage(params: {
     }
     if (
       params.actor.type === "guest" &&
-      normalizePhoneDigits(orderRow.phone) !== params.actor.phoneNormalized
+      !matchesGuestIdentity(orderRow.phone, orderRow.email, params.actor)
     ) {
       throw new Error("Order not found.");
     }
@@ -1407,24 +1458,14 @@ export async function addOrderMessage(params: {
 }
 
 // ============================================================================
-// STATUS LIFECYCLE NOTIFICATIONS (PROCESSING / DISPATCHED / DELIVERED / CONFIRMED)
+// STATUS & EVENT LIFECYCLE NOTIFICATIONS (ALL CUSTOMER EMAIL UPDATES)
 // ============================================================================
 
-export async function notifyOrderStatusTransition(
+export async function notifyOrderEvent(
   orderId: string,
-  nextStatus: OrderStatus,
-  note?: string,
+  eventType: CustomerNotificationEvent,
+  options?: { totalPaise?: number | undefined; note?: string | undefined },
 ): Promise<void> {
-  const statusToEvent: Partial<Record<OrderStatus, CustomerNotificationEvent>> = {
-    Confirmed: "order_confirmed",
-    Processing: "processing_started",
-    Dispatched: "order_dispatched",
-    Delivered: "order_delivered",
-    Cancelled: "order_cancelled",
-  };
-  const eventType = statusToEvent[nextStatus];
-  if (!eventType) return;
-
   try {
     if (isSupabaseConfigured()) {
       const sb = getSupabaseAdmin();
@@ -1443,8 +1484,8 @@ export async function notifyOrderStatusTransition(
         phone: cust?.phone ?? "",
         email: cust?.email ?? "",
         eventType,
-        totalPaise: Number(row.total_paise ?? 0),
-        note,
+        totalPaise: options?.totalPaise ?? Number(row.total_paise ?? 0),
+        note: options?.note,
       });
       return;
     }
@@ -1475,23 +1516,61 @@ export async function notifyOrderStatusTransition(
       phone: row.phone,
       email: row.email,
       eventType,
-      totalPaise: row.total_paise,
-      note,
+      totalPaise: options?.totalPaise ?? row.total_paise,
+      note: options?.note,
     });
   } catch {
     // Non-blocking notification failure must never break order status saving
   }
 }
 
+export async function notifyOrderStatusTransition(
+  orderId: string,
+  nextStatus: OrderStatus,
+  note?: string,
+): Promise<void> {
+  const statusMap: Record<OrderStatus, { eventType: CustomerNotificationEvent; defaultNote?: string }> = {
+    "Request Received": { eventType: "order_received" },
+    "Under Review": {
+      eventType: "status_updated",
+      defaultNote: "Your order is now Under Review by our mill desk.",
+    },
+    "Price Confirmation Pending": {
+      eventType: "status_updated",
+      defaultNote: "Our mill desk is finalising bulk pricing, packaging, and transport rates.",
+    },
+    "Awaiting Customer Confirmation": {
+      eventType: "status_updated",
+      defaultNote: "Your quotation is ready and awaiting your confirmation.",
+    },
+    Pending: {
+      eventType: "status_updated",
+      defaultNote: "Your order status is currently Pending.",
+    },
+    Confirmed: { eventType: "order_confirmed" },
+    Processing: { eventType: "processing_started" },
+    "Ready for Dispatch": { eventType: "ready_for_dispatch" },
+    Dispatched: { eventType: "order_dispatched" },
+    Delivered: { eventType: "order_delivered" },
+    Cancelled: { eventType: "order_cancelled" },
+  };
+  const mapped = statusMap[nextStatus];
+  if (!mapped) return;
+  await notifyOrderEvent(orderId, mapped.eventType, {
+    note: note?.trim() || mapped.defaultNote,
+  });
+}
+
 // ============================================================================
-// GUEST OTP CHALLENGE STORAGE (SQLITE + SUPABASE WITH FALLBACK)
+// UNIFIED EMAIL & GUEST OTP CHALLENGE STORAGE (SQLITE + SUPABASE WITH FALLBACK)
 // ============================================================================
 
 type OtpChallengeRow = {
   id: string;
-  purpose: "track_order" | "link_account";
+  purpose: OtpPurpose;
   order_number: string;
   phone_normalized: string;
+  email_normalized?: string | undefined;
   otp_hash: string;
   attempts: number;
   max_attempts: number;
@@ -1514,7 +1593,7 @@ async function writeSbOtpFallback(rows: OtpChallengeRow[]): Promise<void> {
   const sb = getSupabaseAdmin();
   // Prune records older than 24h to keep fallback setting lean
   const cutoff = Date.now() - 24 * 60 * 60 * 1000;
-  const recent = rows.filter((r) => Date.parse(r.created_at) > cutoff).slice(-200);
+  const recent = rows.filter((r) => Date.parse(r.created_at) > cutoff).slice(-250);
   await sb.from("business_settings").upsert(
     {
       setting_key: GUEST_OTP_FALLBACK_KEY,
@@ -1525,25 +1604,44 @@ async function writeSbOtpFallback(rows: OtpChallengeRow[]): Promise<void> {
   );
 }
 
-async function createOtpChallenge(params: {
-  purpose: "track_order" | "link_account";
+function isMigration009OtpMissingError(msg: string | undefined | null): boolean {
+  if (!msg) return false;
+  return (
+    isMigration006MissingError(msg) ||
+    msg.includes("email_normalized") ||
+    msg.includes("guest_otp_challenges_purpose_check") ||
+    msg.includes("23514")
+  );
+}
+
+export async function createOtpChallenge(params: {
+  purpose: OtpPurpose;
   orderNumber: string;
-  phoneNormalized: string;
+  phoneNormalized?: string | undefined;
+  emailNormalized?: string | undefined;
   otp: string;
 }): Promise<void> {
   const now = new Date();
   const expiresAt = new Date(now.getTime() + OTP_TTL_MS).toISOString();
   const windowCutoff = new Date(now.getTime() - OTP_RATE_LIMIT_WINDOW_MS).toISOString();
-  const otpHash = hashOtp(params.otp, params.phoneNormalized, params.purpose);
+  const emailNormalized = normalizeNotificationEmail(params.emailNormalized);
+  const phoneNormalized = normalizePhoneDigits(params.phoneNormalized ?? "");
+  const identifier = buildOtpIdentifier({ emailNormalized, phoneNormalized });
+  if (!identifier) {
+    throw new Error("A valid email address or mobile number is required to generate an OTP.");
+  }
+  const otpHash = hashOtp(params.otp, identifier, params.purpose);
   const id = crypto.randomUUID();
 
   if (isSupabaseConfigured()) {
     const sb = getSupabaseAdmin();
-    const { count, error: countErr } = await sb
+    const rateQuery = sb
       .from("guest_otp_challenges")
       .select("id", { count: "exact", head: true })
-      .eq("phone_normalized", params.phoneNormalized)
       .gte("created_at", windowCutoff);
+    const { count, error: countErr } = emailNormalized
+      ? await rateQuery.eq("email_normalized", emailNormalized)
+      : await rateQuery.eq("phone_normalized", phoneNormalized);
 
     if (!countErr) {
       if ((count ?? 0) >= OTP_RATE_LIMIT_MAX) {
@@ -1553,63 +1651,73 @@ async function createOtpChallenge(params: {
         id,
         purpose: params.purpose,
         order_number: params.orderNumber,
-        phone_normalized: params.phoneNormalized,
+        phone_normalized: phoneNormalized,
+        email_normalized: emailNormalized,
         otp_hash: otpHash,
         attempts: 0,
         max_attempts: OTP_MAX_ATTEMPTS,
         expires_at: expiresAt,
         created_at: now.toISOString(),
       });
-      if (insErr) throw new Error(insErr.message);
-      return;
-    }
-
-    if (isMigration006MissingError(countErr.message)) {
-      const rows = await readSbOtpFallback();
-      const recentCount = rows.filter(
-        (r) =>
-          r.phone_normalized === params.phoneNormalized &&
-          Date.parse(r.created_at) >= Date.parse(windowCutoff),
-      ).length;
-      if (recentCount >= OTP_RATE_LIMIT_MAX) {
-        throw new Error("Too many verification codes requested. Please wait 15 minutes and try again.");
+      if (!insErr) return;
+      if (!isMigration009OtpMissingError(insErr.message)) {
+        throw new Error(insErr.message);
       }
-      rows.push({
-        id,
-        purpose: params.purpose,
-        order_number: params.orderNumber,
-        phone_normalized: params.phoneNormalized,
-        otp_hash: otpHash,
-        attempts: 0,
-        max_attempts: OTP_MAX_ATTEMPTS,
-        expires_at: expiresAt,
-        verified_at: null,
-        created_at: now.toISOString(),
-      });
-      await writeSbOtpFallback(rows);
-      return;
+    } else if (!isMigration009OtpMissingError(countErr.message)) {
+      throw new Error(countErr.message);
     }
 
-    throw new Error(countErr.message);
+    // Graceful fallback when Migration 006/009 has not yet been applied in Supabase
+    const rows = await readSbOtpFallback();
+    const recentCount = rows.filter((r) => {
+      const sameTarget = emailNormalized
+        ? normalizeNotificationEmail(r.email_normalized) === emailNormalized
+        : r.phone_normalized === phoneNormalized;
+      return sameTarget && Date.parse(r.created_at) >= Date.parse(windowCutoff);
+    }).length;
+    if (recentCount >= OTP_RATE_LIMIT_MAX) {
+      throw new Error("Too many verification codes requested. Please wait 15 minutes and try again.");
+    }
+    rows.push({
+      id,
+      purpose: params.purpose,
+      order_number: params.orderNumber,
+      phone_normalized: phoneNormalized,
+      email_normalized: emailNormalized,
+      otp_hash: otpHash,
+      attempts: 0,
+      max_attempts: OTP_MAX_ATTEMPTS,
+      expires_at: expiresAt,
+      verified_at: null,
+      created_at: now.toISOString(),
+    });
+    await writeSbOtpFallback(rows);
+    return;
   }
 
   await withB2BDb(async (db) => {
-    const countRow = await db.get<{ n: number }>(
-      "SELECT COUNT(*) AS n FROM guest_otp_challenges WHERE phone_normalized = ? AND created_at >= ?",
-      [params.phoneNormalized, windowCutoff],
-    );
+    const countRow = emailNormalized
+      ? await db.get<{ n: number }>(
+          "SELECT COUNT(*) AS n FROM guest_otp_challenges WHERE email_normalized = ? AND created_at >= ?",
+          [emailNormalized, windowCutoff],
+        )
+      : await db.get<{ n: number }>(
+          "SELECT COUNT(*) AS n FROM guest_otp_challenges WHERE phone_normalized = ? AND created_at >= ?",
+          [phoneNormalized, windowCutoff],
+        );
     if (Number(countRow?.n ?? 0) >= OTP_RATE_LIMIT_MAX) {
       throw new Error("Too many verification codes requested. Please wait 15 minutes and try again.");
     }
     await db.run(
       `INSERT INTO guest_otp_challenges (
-        id, purpose, order_number, phone_normalized, otp_hash, attempts, max_attempts, expires_at, created_at
-      ) VALUES (?, ?, ?, ?, ?, 0, ?, ?, ?)`,
+        id, purpose, order_number, phone_normalized, email_normalized, otp_hash, attempts, max_attempts, expires_at, created_at
+      ) VALUES (?, ?, ?, ?, ?, ?, 0, ?, ?, ?)`,
       [
         id,
         params.purpose,
         params.orderNumber,
-        params.phoneNormalized,
+        phoneNormalized,
+        emailNormalized,
         otpHash,
         OTP_MAX_ATTEMPTS,
         expiresAt,
@@ -1619,29 +1727,40 @@ async function createOtpChallenge(params: {
   });
 }
 
-async function consumeOtpChallenge(params: {
-  purpose: "track_order" | "link_account";
-  phoneNormalized: string;
+export async function consumeOtpChallenge(params: {
+  purpose: OtpPurpose;
+  phoneNormalized?: string | undefined;
+  emailNormalized?: string | undefined;
   otp: string;
 }): Promise<void> {
-  const expectedHash = hashOtp(params.otp, params.phoneNormalized, params.purpose);
+  const emailNormalized = normalizeNotificationEmail(params.emailNormalized);
+  const phoneNormalized = normalizePhoneDigits(params.phoneNormalized ?? "");
+  const identifier = buildOtpIdentifier({ emailNormalized, phoneNormalized });
+  if (!identifier) {
+    throw new Error("No active verification code found. Please request a new OTP.");
+  }
+  const expectedHash = hashOtp(params.otp.trim(), identifier, params.purpose);
   const nowIso = new Date().toISOString();
 
   if (isSupabaseConfigured()) {
     const sb = getSupabaseAdmin();
-    const { data, error } = await sb
+    const baseQuery = sb
       .from("guest_otp_challenges")
       .select("*")
       .eq("purpose", params.purpose)
-      .eq("phone_normalized", params.phoneNormalized)
-      .is("verified_at", null)
       .order("created_at", { ascending: false })
-      .limit(1)
-      .maybeSingle();
+      .limit(1);
+
+    const { data, error } = emailNormalized
+      ? await baseQuery.eq("email_normalized", emailNormalized).maybeSingle()
+      : await baseQuery.eq("phone_normalized", phoneNormalized).maybeSingle();
 
     if (!error) {
       if (!data) throw new Error("No active verification code found. Please request a new OTP.");
       const row = data as OtpChallengeRow;
+      if (row.verified_at) {
+        throw new Error("This verification code has already been used. Please request a new OTP.");
+      }
       if (Date.parse(row.expires_at) <= Date.now()) {
         throw new Error("Verification code has expired. Please request a new OTP.");
       }
@@ -1655,25 +1774,34 @@ async function consumeOtpChallenge(params: {
           .eq("id", row.id);
         throw new Error("Invalid verification code. Please check the 6-digit OTP and try again.");
       }
-      await sb
+      const { data: updatedRow, error: updErr } = await sb
         .from("guest_otp_challenges")
         .update({ verified_at: nowIso })
-        .eq("id", row.id);
+        .eq("id", row.id)
+        .is("verified_at", null)
+        .select("id")
+        .maybeSingle();
+      if (updErr || !updatedRow) {
+        throw new Error("This verification code has already been used. Please request a new OTP.");
+      }
       return;
     }
 
-    if (isMigration006MissingError(error.message)) {
+    if (isMigration009OtpMissingError(error.message)) {
       const rows = await readSbOtpFallback();
       const candidates = rows
-        .filter(
-          (r) =>
-            r.purpose === params.purpose &&
-            r.phone_normalized === params.phoneNormalized &&
-            !r.verified_at,
-        )
+        .filter((r) => {
+          if (r.purpose !== params.purpose) return false;
+          return emailNormalized
+            ? normalizeNotificationEmail(r.email_normalized) === emailNormalized
+            : r.phone_normalized === phoneNormalized;
+        })
         .sort((a, b) => Date.parse(b.created_at) - Date.parse(a.created_at));
       const row = candidates[0];
       if (!row) throw new Error("No active verification code found. Please request a new OTP.");
+      if (row.verified_at) {
+        throw new Error("This verification code has already been used. Please request a new OTP.");
+      }
       if (Date.parse(row.expires_at) <= Date.now()) {
         throw new Error("Verification code has expired. Please request a new OTP.");
       }
@@ -1694,13 +1822,23 @@ async function consumeOtpChallenge(params: {
   }
 
   await withB2BDb(async (db) => {
-    const row = await db.get<OtpChallengeRow>(
-      `SELECT * FROM guest_otp_challenges
-       WHERE purpose = ? AND phone_normalized = ? AND verified_at IS NULL
-       ORDER BY created_at DESC LIMIT 1`,
-      [params.purpose, params.phoneNormalized],
-    );
+    const row = emailNormalized
+      ? await db.get<OtpChallengeRow>(
+          `SELECT * FROM guest_otp_challenges
+           WHERE purpose = ? AND email_normalized = ?
+           ORDER BY created_at DESC LIMIT 1`,
+          [params.purpose, emailNormalized],
+        )
+      : await db.get<OtpChallengeRow>(
+          `SELECT * FROM guest_otp_challenges
+           WHERE purpose = ? AND phone_normalized = ?
+           ORDER BY created_at DESC LIMIT 1`,
+          [params.purpose, phoneNormalized],
+        );
     if (!row) throw new Error("No active verification code found. Please request a new OTP.");
+    if (row.verified_at) {
+      throw new Error("This verification code has already been used. Please request a new OTP.");
+    }
     if (Date.parse(row.expires_at) <= Date.now()) {
       throw new Error("Verification code has expired. Please request a new OTP.");
     }
@@ -1711,7 +1849,13 @@ async function consumeOtpChallenge(params: {
       await db.run("UPDATE guest_otp_challenges SET attempts = attempts + 1 WHERE id = ?", [row.id]);
       throw new Error("Invalid verification code. Please check the 6-digit OTP and try again.");
     }
-    await db.run("UPDATE guest_otp_challenges SET verified_at = ? WHERE id = ?", [nowIso, row.id]);
+    const upd = await db.run(
+      "UPDATE guest_otp_challenges SET verified_at = ? WHERE id = ? AND verified_at IS NULL",
+      [nowIso, row.id],
+    );
+    if (!upd.changes) {
+      throw new Error("This verification code has already been used. Please request a new OTP.");
+    }
   });
 }
 
@@ -1773,12 +1917,15 @@ export type TrackedOrderRecord = {
   notifications: CustomerNotificationRecord[];
 };
 
-async function findOrderMatchingRefAndPhone(
-  orderNumber: string,
-  phoneNormalized: string,
-): Promise<{ id: string; orderNumber: string; rawPhone: string; rawEmail: string } | null> {
-  const ref = orderNumber.trim();
-  if (!ref || !phoneNormalized) return null;
+async function findOrderMatchingRefAndContact(params: {
+  orderNumber: string;
+  emailNormalized?: string | undefined;
+  phoneNormalized?: string | undefined;
+}): Promise<{ id: string; orderNumber: string; rawPhone: string; rawEmail: string } | null> {
+  const ref = params.orderNumber.trim();
+  const emailNormalized = normalizeNotificationEmail(params.emailNormalized);
+  const phoneNormalized = normalizePhoneDigits(params.phoneNormalized ?? "");
+  if (!ref || (!emailNormalized && !phoneNormalized)) return null;
 
   if (isSupabaseConfigured()) {
     const sb = getSupabaseAdmin();
@@ -1790,7 +1937,10 @@ async function findOrderMatchingRefAndPhone(
       .maybeSingle();
     if (!data) return null;
     const cust = data.customers as { phone?: string; email?: string } | null;
-    if (normalizePhoneDigits(cust?.phone ?? "") !== phoneNormalized) return null;
+    const matched = emailNormalized
+      ? normalizeNotificationEmail(cust?.email) === emailNormalized
+      : normalizePhoneDigits(cust?.phone ?? "") === phoneNormalized;
+    if (!matched) return null;
     return {
       id: String(data.id),
       orderNumber: String(data.order_number),
@@ -1807,34 +1957,72 @@ async function findOrderMatchingRefAndPhone(
        LIMIT 1`,
       [ref],
     );
-    if (!row || normalizePhoneDigits(row.phone) !== phoneNormalized) return null;
+    if (!row) return null;
+    const matched = emailNormalized
+      ? normalizeNotificationEmail(row.email) === emailNormalized
+      : normalizePhoneDigits(row.phone) === phoneNormalized;
+    if (!matched) return null;
     return { id: row.id, orderNumber: row.order_number, rawPhone: row.phone, rawEmail: row.email ?? "" };
   });
 }
 
-async function loadOrdersForVerifiedPhone(phoneNormalized: string): Promise<TrackedOrderRecord[]> {
+async function loadOrdersForVerifiedGuest(identity: {
+  phoneNormalized?: string | undefined;
+  emailNormalized?: string | undefined;
+}): Promise<TrackedOrderRecord[]> {
+  const phoneNormalized = normalizePhoneDigits(identity.phoneNormalized ?? "");
+  const emailNormalized = normalizeNotificationEmail(identity.emailNormalized);
+  if (!phoneNormalized && !emailNormalized) return [];
+
   if (isSupabaseConfigured()) {
     const sb = getSupabaseAdmin();
     let matchingCusts: Record<string, unknown>[] = [];
+    const seenCust = new Set<string>();
 
-    // Use indexed phone_normalized column (Migration 007) to avoid PostgREST's 1,000-row scan cap
-    const indexedRes = await sb
-      .from("customers")
-      .select("id, business_name, contact_person, phone, email, gstin, auth_user_id")
-      .eq("phone_normalized", phoneNormalized)
-      .is("archived_at", null);
-
-    if (!indexedRes.error) {
-      matchingCusts = (indexedRes.data ?? []) as Record<string, unknown>[];
-    } else {
-      // Pre-Migration 007 fallback
-      const { data: custs } = await sb
+    if (emailNormalized) {
+      const emailRes = await sb
         .from("customers")
         .select("id, business_name, contact_person, phone, email, gstin, auth_user_id")
+        .ilike("email", emailNormalized)
         .is("archived_at", null);
-      matchingCusts = ((custs ?? []) as Record<string, unknown>[]).filter(
-        (c) => normalizePhoneDigits(String(c["phone"] ?? "")) === phoneNormalized,
-      );
+      for (const c of (emailRes.data ?? []) as Record<string, unknown>[]) {
+        const cid = String(c["id"]);
+        if (!seenCust.has(cid) && normalizeNotificationEmail(String(c["email"] ?? "")) === emailNormalized) {
+          seenCust.add(cid);
+          matchingCusts.push(c);
+        }
+      }
+    }
+
+    if (phoneNormalized) {
+      // Use indexed phone_normalized column (Migration 007) to avoid PostgREST's 1,000-row scan cap
+      const indexedRes = await sb
+        .from("customers")
+        .select("id, business_name, contact_person, phone, email, gstin, auth_user_id")
+        .eq("phone_normalized", phoneNormalized)
+        .is("archived_at", null);
+
+      const phoneMatches = !indexedRes.error
+        ? ((indexedRes.data ?? []) as Record<string, unknown>[])
+        : (
+            (
+              await sb
+                .from("customers")
+                .select("id, business_name, contact_person, phone, email, gstin, auth_user_id")
+                .is("archived_at", null)
+            ).data ?? []
+          ).filter((c) => normalizePhoneDigits(String((c as Record<string, unknown>)["phone"] ?? "")) === phoneNormalized) as Record<
+            string,
+            unknown
+          >[];
+
+      for (const c of phoneMatches) {
+        const cid = String(c["id"]);
+        if (!seenCust.has(cid)) {
+          seenCust.add(cid);
+          matchingCusts.push(c);
+        }
+      }
     }
 
     if (matchingCusts.length === 0) return [];
@@ -1938,8 +2126,11 @@ async function loadOrdersForVerifiedPhone(phoneNormalized: string): Promise<Trac
     const custs = await db.all<Record<string, unknown>>(
       "SELECT id, business_name, contact_person, phone, email, gstin, auth_user_id FROM customers WHERE archived_at IS NULL",
     );
-    const matchingCusts = custs.filter(
-      (c) => normalizePhoneDigits(String(c["phone"] ?? "")) === phoneNormalized,
+    const matchingCusts = custs.filter((c) =>
+      matchesGuestIdentity(String(c["phone"] ?? ""), String(c["email"] ?? ""), {
+        phoneNormalized,
+        emailNormalized,
+      }),
     );
     if (matchingCusts.length === 0) return [];
     const custMap = new Map(matchingCusts.map((c) => [String(c["id"]), c]));
@@ -2032,31 +2223,44 @@ async function loadOrdersForVerifiedPhone(phoneNormalized: string): Promise<Trac
   });
 }
 
-export async function requestGuestOrderOtp(input: { orderNumber: string; phone: string }) {
+export async function requestGuestOrderOtp(input: {
+  orderNumber: string;
+  email?: string | undefined;
+  phone?: string | undefined;
+}) {
   safeNoStore();
-  const phoneNormalized = normalizePhoneDigits(input.phone);
-  if (phoneNormalized.length < 7) {
-    throw new Error("Enter a valid mobile number.");
+  const emailNormalized = normalizeNotificationEmail(input.email);
+  const phoneNormalized = normalizePhoneDigits(input.phone ?? "");
+  if (!emailNormalized && phoneNormalized.length < 7) {
+    throw new Error("Enter the email address (or mobile number) used on this order.");
   }
 
-  const matched = await findOrderMatchingRefAndPhone(input.orderNumber, phoneNormalized);
+  const matched = await findOrderMatchingRefAndContact({
+    orderNumber: input.orderNumber,
+    emailNormalized: emailNormalized || undefined,
+    phoneNormalized: phoneNormalized || undefined,
+  });
   if (!matched) {
     throw new Error(
-      "We could not match that Order Reference with the mobile number entered. Please verify both details and retry.",
+      emailNormalized
+        ? "We could not match that Order Reference with the email address entered. Please verify both details and retry."
+        : "We could not match that Order Reference with the mobile number entered. Please verify both details and retry.",
     );
   }
 
+  const targetEmail = emailNormalized || normalizeNotificationEmail(matched.rawEmail);
   const otp = String(randomInt(100000, 1000000));
   await createOtpChallenge({
     purpose: "track_order",
     orderNumber: matched.orderNumber,
-    phoneNormalized,
+    emailNormalized: emailNormalized || undefined,
+    phoneNormalized: emailNormalized ? normalizePhoneDigits(matched.rawPhone) : phoneNormalized,
     otp,
   });
 
   const dispatchResult = await dispatchOtpMessage({
+    email: targetEmail || undefined,
     phone: matched.rawPhone,
-    email: matched.rawEmail || undefined,
     otp,
     purpose: "track_order",
     orderNumber: matched.orderNumber,
@@ -2064,43 +2268,65 @@ export async function requestGuestOrderOtp(input: { orderNumber: string; phone: 
 
   return {
     orderNumber: matched.orderNumber,
-    maskedPhone: maskPhoneNumber(matched.rawPhone),
+    maskedEmail: targetEmail ? maskEmailAddress(targetEmail) : "",
+    maskedPhone: matched.rawPhone ? maskPhoneNumber(matched.rawPhone) : "",
     expiresInSeconds: Math.floor(OTP_TTL_MS / 1000),
     deliveredViaProvider: dispatchResult.deliveredAny,
     channels: dispatchResult.channels,
     providerStatus: getNotificationProviderStatus(),
-    // ONLY populated in local dev/test when SMS/WhatsApp provider credentials are not configured
+    // ONLY populated in local dev/test when Email provider credentials are not configured
     devPreviewOtp: !dispatchResult.deliveredAny && isDevOrTestMode() ? otp : undefined,
   };
 }
 
 export async function verifyGuestOrderOtp(
-  input: { orderNumber: string; phone: string; otp: string },
+  input: {
+    orderNumber: string;
+    email?: string | undefined;
+    phone?: string | undefined;
+    otp: string;
+  },
   options?: { setSessionCookie?: boolean },
 ) {
   safeNoStore();
-  const phoneNormalized = normalizePhoneDigits(input.phone);
-  const matched = await findOrderMatchingRefAndPhone(input.orderNumber, phoneNormalized);
+  const emailNormalized = normalizeNotificationEmail(input.email);
+  const phoneNormalized = normalizePhoneDigits(input.phone ?? "");
+  const matched = await findOrderMatchingRefAndContact({
+    orderNumber: input.orderNumber,
+    emailNormalized: emailNormalized || undefined,
+    phoneNormalized: phoneNormalized || undefined,
+  });
   if (!matched) {
-    throw new Error("Order reference and mobile number did not match.");
+    throw new Error(
+      emailNormalized
+        ? "Order reference and email address did not match."
+        : "Order reference and mobile number did not match.",
+    );
   }
 
   await consumeOtpChallenge({
     purpose: "track_order",
-    phoneNormalized,
+    emailNormalized: emailNormalized || undefined,
+    phoneNormalized: emailNormalized ? undefined : phoneNormalized,
     otp: input.otp.trim(),
   });
 
-  const token = signGuestTrackToken(phoneNormalized);
+  const sessionEmail = emailNormalized || normalizeNotificationEmail(matched.rawEmail);
+  const sessionPhone = normalizePhoneDigits(matched.rawPhone) || phoneNormalized;
+  const token = signGuestTrackToken(sessionPhone, sessionEmail || undefined);
   if (options?.setSessionCookie !== false) {
     safeSetGuestCookie(token);
   }
 
-  const orders = await loadOrdersForVerifiedPhone(phoneNormalized);
+  const orders = await loadOrdersForVerifiedGuest({
+    emailNormalized: sessionEmail || undefined,
+    phoneNormalized: sessionEmail ? undefined : sessionPhone,
+  });
   return {
     verified: true,
     token,
-    phoneMasked: maskPhoneNumber(matched.rawPhone),
+    emailMasked: sessionEmail ? maskEmailAddress(sessionEmail) : "",
+    phoneMasked: matched.rawPhone ? maskPhoneNumber(matched.rawPhone) : "",
     focusedOrderNumber: matched.orderNumber,
     orders,
   };
@@ -2160,19 +2386,25 @@ export async function getGuestTrackedOrders(explicitGuestToken?: string) {
   if (!session) {
     return {
       verified: false as const,
+      emailMasked: "",
       phoneMasked: "",
       orders: [] as TrackedOrderRecord[],
       paymentGuide: undefined as PublicPaymentGuide | undefined,
     };
   }
   const [orders, biz] = await Promise.all([
-    loadOrdersForVerifiedPhone(session.phoneNormalized),
+    loadOrdersForVerifiedGuest({
+      emailNormalized: session.emailNormalized,
+      phoneNormalized: session.emailNormalized ? undefined : session.phoneNormalized,
+    }),
     readPublicBusinessProfile(),
   ]);
   return {
     verified: true as const,
-    phoneMasked: maskPhoneNumber(session.phoneNormalized),
+    emailMasked: session.emailNormalized ? maskEmailAddress(session.emailNormalized) : "",
+    phoneMasked: session.phoneNormalized ? maskPhoneNumber(session.phoneNormalized) : "",
     phoneNormalized: session.phoneNormalized,
+    emailNormalized: session.emailNormalized ?? "",
     orders,
     paymentGuide: toPublicPaymentGuide(biz),
   };
@@ -2185,15 +2417,18 @@ export async function downloadGuestOrderPdf(
   safeNoStore();
   const session = verifyGuestTrackToken(explicitGuestToken ?? safeGetGuestCookie());
   if (!session) {
-    throw new Error("Please verify your mobile number with OTP to download order documents.");
+    throw new Error("Please verify your email or order with OTP to download order documents.");
   }
   const [orders, biz] = await Promise.all([
-    loadOrdersForVerifiedPhone(session.phoneNormalized),
+    loadOrdersForVerifiedGuest({
+      emailNormalized: session.emailNormalized,
+      phoneNormalized: session.emailNormalized ? undefined : session.phoneNormalized,
+    }),
     readPublicBusinessProfile(),
   ]);
   const order = orders.find((o) => o.id === orderId);
   if (!order) {
-    throw new Error("Order not found for your verified mobile number.");
+    throw new Error("Order not found for your verified session.");
   }
 
   const isConfirmedStage =
@@ -2293,11 +2528,12 @@ export async function respondToGuestOrderQuotation(
 ) {
   const session = verifyGuestTrackToken(explicitGuestToken ?? safeGetGuestCookie());
   if (!session) {
-    throw new Error("Please verify your mobile number with OTP to respond to this quotation.");
+    throw new Error("Please verify your order with Email OTP to respond to this quotation.");
   }
   return respondToOrderQuotation(input, {
     type: "guest",
     phoneNormalized: session.phoneNormalized,
+    emailNormalized: session.emailNormalized,
   });
 }
 
@@ -2307,12 +2543,16 @@ export async function addGuestOrderMessage(
 ) {
   const session = verifyGuestTrackToken(explicitGuestToken ?? safeGetGuestCookie());
   if (!session) {
-    throw new Error("Please verify your mobile number with OTP before sending a message.");
+    throw new Error("Please verify your order with Email OTP before sending a message.");
   }
   return addOrderMessage({
     orderId: input.orderId,
     body: input.body,
-    actor: { type: "guest", phoneNormalized: session.phoneNormalized },
+    actor: {
+      type: "guest",
+      phoneNormalized: session.phoneNormalized,
+      emailNormalized: session.emailNormalized,
+    },
   });
 }
 
@@ -2320,60 +2560,96 @@ export async function addGuestOrderMessage(
 // OTP-VERIFIED LINKING OF PREVIOUS GUEST ORDERS TO A BUYER ACCOUNT
 // ============================================================================
 
-async function countLinkableGuestOrders(phoneNormalized: string): Promise<number> {
+async function countLinkableGuestOrders(filter: {
+  emailNormalized?: string | undefined;
+  phoneNormalized?: string | undefined;
+}): Promise<{ count: number; guestEmail: string }> {
+  const emailNormalized = normalizeNotificationEmail(filter.emailNormalized);
+  const phoneNormalized = normalizePhoneDigits(filter.phoneNormalized ?? "");
+  if (!emailNormalized && !phoneNormalized) return { count: 0, guestEmail: "" };
+
   if (isSupabaseConfigured()) {
     const sb = getSupabaseAdmin();
     const { data: guestCusts } = await sb
       .from("customers")
-      .select("id, phone")
+      .select("id, phone, email")
       .is("auth_user_id", null)
       .is("archived_at", null);
-    const ids = ((guestCusts ?? []) as Record<string, unknown>[])
-      .filter((c) => normalizePhoneDigits(String(c["phone"] ?? "")) === phoneNormalized)
-      .map((c) => String(c["id"]));
-    if (ids.length === 0) return 0;
+    const matched = ((guestCusts ?? []) as Record<string, unknown>[]).filter((c) => {
+      if (emailNormalized) {
+        return normalizeNotificationEmail(String(c["email"] ?? "")) === emailNormalized;
+      }
+      return normalizePhoneDigits(String(c["phone"] ?? "")) === phoneNormalized;
+    });
+    const ids = matched.map((c) => String(c["id"]));
+    if (ids.length === 0) return { count: 0, guestEmail: "" };
     const { count } = await sb
       .from("orders")
       .select("id", { count: "exact", head: true })
       .in("customer_id", ids);
-    return count ?? 0;
+    const guestEmail =
+      emailNormalized ||
+      matched
+        .map((c) => normalizeNotificationEmail(String(c["email"] ?? "")))
+        .find(Boolean) ||
+      "";
+    return { count: count ?? 0, guestEmail };
   }
 
   return withB2BDb(async (db) => {
-    const guestCusts = await db.all<{ id: string; phone: string }>(
-      "SELECT id, phone FROM customers WHERE auth_user_id IS NULL AND archived_at IS NULL",
+    const guestCusts = await db.all<{ id: string; phone: string; email: string }>(
+      "SELECT id, phone, email FROM customers WHERE auth_user_id IS NULL AND archived_at IS NULL",
     );
-    const ids = guestCusts
-      .filter((c) => normalizePhoneDigits(c.phone) === phoneNormalized)
-      .map((c) => c.id);
-    if (ids.length === 0) return 0;
+    const matched = guestCusts.filter((c) => {
+      if (emailNormalized) {
+        return normalizeNotificationEmail(c.email) === emailNormalized;
+      }
+      return normalizePhoneDigits(c.phone) === phoneNormalized;
+    });
+    const ids = matched.map((c) => c.id);
+    if (ids.length === 0) return { count: 0, guestEmail: "" };
     const ph = ids.map(() => "?").join(",");
     const row = await db.get<{ n: number }>(
       `SELECT COUNT(*) AS n FROM orders WHERE customer_id IN (${ph})`,
       ids,
     );
-    return Number(row?.n ?? 0);
+    const guestEmail =
+      emailNormalized ||
+      matched.map((c) => normalizeNotificationEmail(c.email)).find(Boolean) ||
+      "";
+    return { count: Number(row?.n ?? 0), guestEmail };
   });
 }
 
 async function performGuestOrderReassignment(
   targetCustomerId: string,
-  phoneNormalized: string,
+  filter: { emailNormalized?: string | undefined; phoneNormalized?: string | undefined },
 ): Promise<{ linkedOrderCount: number; linkedOrderNumbers: string[] }> {
+  const emailNormalized = normalizeNotificationEmail(filter.emailNormalized);
+  const phoneNormalized = normalizePhoneDigits(filter.phoneNormalized ?? "");
+  if (!emailNormalized && !phoneNormalized) {
+    return { linkedOrderCount: 0, linkedOrderNumbers: [] };
+  }
+
   if (isSupabaseConfigured()) {
     const sb = getSupabaseAdmin();
     const { data: guestCusts } = await sb
       .from("customers")
-      .select("id, phone")
+      .select("id, phone, email")
       .is("auth_user_id", null)
       .is("archived_at", null);
 
     const guestIds = ((guestCusts ?? []) as Record<string, unknown>[])
-      .filter(
-        (c) =>
-          String(c["id"]) !== targetCustomerId &&
-          normalizePhoneDigits(String(c["phone"] ?? "")) === phoneNormalized,
-      )
+      .filter((c) => {
+        if (String(c["id"]) === targetCustomerId) return false;
+        if (emailNormalized && normalizeNotificationEmail(String(c["email"] ?? "")) === emailNormalized) {
+          return true;
+        }
+        if (phoneNormalized && normalizePhoneDigits(String(c["phone"] ?? "")) === phoneNormalized) {
+          return true;
+        }
+        return false;
+      })
       .map((c) => String(c["id"]));
 
     if (guestIds.length === 0) return { linkedOrderCount: 0, linkedOrderNumbers: [] };
@@ -2399,6 +2675,14 @@ async function performGuestOrderReassignment(
       .from("quotations")
       .update({ customer_id: targetCustomerId, updated_at: now })
       .in("customer_id", guestIds);
+    try {
+      await sb
+        .from("customer_notifications")
+        .update({ customer_id: targetCustomerId })
+        .in("customer_id", guestIds);
+    } catch {
+      // Non-fatal if pre-Migration 007
+    }
     await sb
       .from("customers")
       .update({
@@ -2415,11 +2699,16 @@ async function performGuestOrderReassignment(
   }
 
   return withB2BDb(async (db) => {
-    const guestCusts = await db.all<{ id: string; phone: string }>(
-      "SELECT id, phone FROM customers WHERE auth_user_id IS NULL AND archived_at IS NULL",
+    const guestCusts = await db.all<{ id: string; phone: string; email: string }>(
+      "SELECT id, phone, email FROM customers WHERE auth_user_id IS NULL AND archived_at IS NULL",
     );
     const guestIds = guestCusts
-      .filter((c) => c.id !== targetCustomerId && normalizePhoneDigits(c.phone) === phoneNormalized)
+      .filter((c) => {
+        if (c.id === targetCustomerId) return false;
+        if (emailNormalized && normalizeNotificationEmail(c.email) === emailNormalized) return true;
+        if (phoneNormalized && normalizePhoneDigits(c.phone) === phoneNormalized) return true;
+        return false;
+      })
       .map((c) => c.id);
     if (guestIds.length === 0) return { linkedOrderCount: 0, linkedOrderNumbers: [] };
 
@@ -2443,6 +2732,10 @@ async function performGuestOrderReassignment(
       [targetCustomerId, ...guestIds],
     );
     await db.run(
+      `UPDATE customer_notifications SET customer_id = ? WHERE customer_id IN (${ph})`,
+      [targetCustomerId, ...guestIds],
+    );
+    await db.run(
       `UPDATE customers SET archived_at = CURRENT_TIMESTAMP, updated_at = CURRENT_TIMESTAMP WHERE id IN (${ph})`,
       guestIds,
     );
@@ -2454,34 +2747,66 @@ async function performGuestOrderReassignment(
   });
 }
 
-export async function requestLinkGuestOrdersOtp(phone: string) {
+/**
+ * Safely links unlinked guest orders (`auth_user_id IS NULL`) matching a buyer's ALREADY OTP-verified email.
+ */
+export async function linkGuestOrdersByVerifiedEmail(
+  targetCustomerId: string,
+  verifiedEmail: string,
+): Promise<{ linkedOrderCount: number; linkedOrderNumbers: string[] }> {
+  const emailNormalized = normalizeNotificationEmail(verifiedEmail);
+  if (!emailNormalized) return { linkedOrderCount: 0, linkedOrderNumbers: [] };
+  return performGuestOrderReassignment(targetCustomerId, { emailNormalized });
+}
+
+export async function requestLinkGuestOrdersOtp(
+  input: string | { email?: string | undefined; phone?: string | undefined },
+  fallbackRecipientEmail?: string,
+) {
   safeNoStore();
-  const phoneNormalized = normalizePhoneDigits(phone);
-  if (phoneNormalized.length < 7) {
-    throw new Error("Enter a valid mobile number.");
-  }
-  const linkableCount = await countLinkableGuestOrders(phoneNormalized);
-  if (linkableCount === 0) {
-    throw new Error("No unlinked guest orders were found for this mobile number.");
+  const rawEmail = typeof input === "string" ? "" : (input.email ?? "");
+  const rawPhone = typeof input === "string" ? input : (input.phone ?? "");
+  const emailNormalized = normalizeNotificationEmail(rawEmail);
+  const phoneNormalized = normalizePhoneDigits(rawPhone);
+
+  if (!emailNormalized && phoneNormalized.length < 7) {
+    throw new Error("Enter the email address (or mobile number) used on your guest orders.");
   }
 
+  const { count: linkableCount, guestEmail } = await countLinkableGuestOrders({
+    emailNormalized: emailNormalized || undefined,
+    phoneNormalized: emailNormalized ? undefined : phoneNormalized,
+  });
+  if (linkableCount === 0) {
+    throw new Error(
+      emailNormalized
+        ? "No unlinked guest orders were found for this email address."
+        : "No unlinked guest orders were found for this mobile number.",
+    );
+  }
+
+  const deliveryEmail =
+    emailNormalized || guestEmail || normalizeNotificationEmail(fallbackRecipientEmail);
   const otp = String(randomInt(100000, 1000000));
   await createOtpChallenge({
     purpose: "link_account",
     orderNumber: "",
-    phoneNormalized,
+    emailNormalized: emailNormalized || undefined,
+    phoneNormalized: emailNormalized ? undefined : phoneNormalized,
     otp,
   });
 
   const dispatchResult = await dispatchOtpMessage({
-    phone,
+    email: deliveryEmail || undefined,
+    phone: rawPhone,
     otp,
     purpose: "link_account",
   });
 
   return {
     linkableCount,
-    maskedPhone: maskPhoneNumber(phone),
+    maskedEmail: deliveryEmail ? maskEmailAddress(deliveryEmail) : "",
+    maskedPhone: rawPhone ? maskPhoneNumber(rawPhone) : "",
     expiresInSeconds: Math.floor(OTP_TTL_MS / 1000),
     deliveredViaProvider: dispatchResult.deliveredAny,
     channels: dispatchResult.channels,
@@ -2492,16 +2817,24 @@ export async function requestLinkGuestOrdersOtp(phone: string) {
 
 export async function verifyAndLinkGuestOrders(
   targetCustomerId: string,
-  phone: string,
+  input: string | { email?: string | undefined; phone?: string | undefined },
   otp: string,
 ) {
-  const phoneNormalized = normalizePhoneDigits(phone);
+  const rawEmail = typeof input === "string" ? "" : (input.email ?? "");
+  const rawPhone = typeof input === "string" ? input : (input.phone ?? "");
+  const emailNormalized = normalizeNotificationEmail(rawEmail);
+  const phoneNormalized = normalizePhoneDigits(rawPhone);
+
   await consumeOtpChallenge({
     purpose: "link_account",
-    phoneNormalized,
+    emailNormalized: emailNormalized || undefined,
+    phoneNormalized: emailNormalized ? undefined : phoneNormalized,
     otp: otp.trim(),
   });
-  return performGuestOrderReassignment(targetCustomerId, phoneNormalized);
+  return performGuestOrderReassignment(targetCustomerId, {
+    emailNormalized: emailNormalized || undefined,
+    phoneNormalized: emailNormalized ? undefined : phoneNormalized,
+  });
 }
 
 export async function linkVerifiedGuestSessionToCustomer(
@@ -2510,9 +2843,12 @@ export async function linkVerifiedGuestSessionToCustomer(
 ) {
   const session = verifyGuestTrackToken(explicitGuestToken ?? safeGetGuestCookie());
   if (!session) {
-    throw new Error("Verify your mobile number via OTP first to link guest orders.");
+    throw new Error("Verify your email or order via OTP first to link guest orders.");
   }
-  return performGuestOrderReassignment(targetCustomerId, session.phoneNormalized);
+  return performGuestOrderReassignment(targetCustomerId, {
+    emailNormalized: session.emailNormalized,
+    phoneNormalized: session.phoneNormalized,
+  });
 }
 
 // Re-export helper for hash consistency check

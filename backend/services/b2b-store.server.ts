@@ -13,6 +13,7 @@ import { hashPassword, recordAuditLog } from "@backend/middlewares/auth.middlewa
 import { generateQuotationPdfBytes } from "@backend/services/pdf.server";
 import {
   dispatchAdminNewActivityAlert,
+  dispatchCustomerAccountEmail,
   getNotificationProviderStatus,
   listRecentNotificationDeliveryLogs,
 } from "@backend/services/notifications.server";
@@ -26,6 +27,7 @@ import {
 import { computeReservedQuantityForUnit } from "@backend/models/pricing";
 import {
   getBulkOrderWorkflowMapWithDb,
+  notifyOrderEvent,
   notifyOrderStatusTransition,
 } from "@backend/services/order-workflow.server";
 import {
@@ -390,9 +392,6 @@ export async function submitPublicEnquiry(input: PublicEnquiryInput) {
       notifyEmail: integrations.email.enabled
         ? integrations.email.notifyAdminEmail || business.email
         : undefined,
-      notifyWhatsapp: integrations.whatsapp.enabled
-        ? integrations.whatsapp.phoneNumber || business.whatsappNumber
-        : undefined,
     });
 
     return {
@@ -400,6 +399,32 @@ export async function submitPublicEnquiry(input: PublicEnquiryInput) {
       enquiryCode,
       duplicate: false,
       emailNotified: adminAlert.emailDelivered,
+      customerEmail: input.email,
+      companyName: input.companyName,
+      phone: input.phone,
+      summary: `${input.productName} (${input.quantity} ${input.unit})${deliverySuffix}`,
+    };
+  }).then(async (res) => {
+    if (!res.duplicate && "customerEmail" in res && res.customerEmail?.trim()) {
+      try {
+        await dispatchCustomerAccountEmail({
+          customerId: null,
+          businessName: res.companyName,
+          email: res.customerEmail,
+          phone: res.phone,
+          eventType: "enquiry_received",
+          referenceCode: res.enquiryCode,
+          note: `Product: ${res.summary}`,
+        });
+      } catch {
+        // Non-blocking customer enquiry acknowledgement email
+      }
+    }
+    return {
+      enquiryId: res.enquiryId,
+      enquiryCode: res.enquiryCode,
+      duplicate: res.duplicate,
+      emailNotified: res.emailNotified,
     };
   });
 }
@@ -1268,8 +1293,8 @@ export async function createAdminQuotation(
   const calc = calculateQuotationTotals(input.items, input.discountPaise, input.freightPaise);
 
   return withB2BDb(async (db) => {
-    const customer = await db.get<{ id: string; business_name: string }>(
-      "SELECT id, business_name FROM customers WHERE id = ?",
+    const customer = await db.get<{ id: string; business_name: string; email: string; phone: string }>(
+      "SELECT id, business_name, email, phone FROM customers WHERE id = ?",
       [input.customerId],
     );
     if (!customer) throw new Error("Selected customer not found.");
@@ -1346,7 +1371,38 @@ export async function createAdminQuotation(
       totalPaise: calc.totalPaise,
     });
 
-    return { id, quotationNumber, totalPaise: calc.totalPaise };
+    return {
+      id,
+      quotationNumber,
+      totalPaise: calc.totalPaise,
+      notifyCustomer:
+        input.status === "Sent"
+          ? {
+              customerId: customer.id,
+              businessName: customer.business_name,
+              email: customer.email,
+              phone: customer.phone,
+            }
+          : null,
+    };
+  }).then(async ({ notifyCustomer, ...res }) => {
+    if (notifyCustomer) {
+      try {
+        await dispatchCustomerAccountEmail({
+          customerId: notifyCustomer.customerId,
+          businessName: notifyCustomer.businessName,
+          email: notifyCustomer.email,
+          phone: notifyCustomer.phone,
+          eventType: "quotation_sent",
+          referenceCode: res.quotationNumber,
+          totalPaise: res.totalPaise,
+          note: input.validityDate ? `Valid until ${input.validityDate}.` : undefined,
+        });
+      } catch {
+        // Non-blocking
+      }
+    }
+    return res;
   });
 }
 
@@ -1357,11 +1413,22 @@ export async function updateAdminQuotationStatus(
 ) {
   if (isSupabaseConfigured()) return sbStore.sbUpdateQuotationStatus(actor, quotationId, status);
   return withB2BDb(async (db) => {
-    const q = await db.get<{ id: string; quotation_number: string; enquiry_id: string | null }>(
-      "SELECT id, quotation_number, enquiry_id FROM quotations WHERE id = ?",
+    const q = await db.get<{
+      id: string;
+      quotation_number: string;
+      enquiry_id: string | null;
+      customer_id: string;
+      total_paise: number;
+      validity_date: string;
+    }>(
+      "SELECT id, quotation_number, enquiry_id, customer_id, total_paise, validity_date FROM quotations WHERE id = ?",
       [quotationId],
     );
     if (!q) throw new Error("Quotation not found.");
+    const customer = await db.get<{ business_name: string; email: string; phone: string }>(
+      "SELECT business_name, email, phone FROM customers WHERE id = ?",
+      [q.customer_id],
+    );
     await db.run("UPDATE quotations SET status = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?", [
       status,
       quotationId,
@@ -1376,6 +1443,24 @@ export async function updateAdminQuotationStatus(
       quotationNumber: q.quotation_number,
       status,
     });
+    return { q, customer };
+  }).then(async ({ q, customer }) => {
+    if (status === "Sent" && customer) {
+      try {
+        await dispatchCustomerAccountEmail({
+          customerId: q.customer_id,
+          businessName: customer.business_name,
+          email: customer.email,
+          phone: customer.phone,
+          eventType: "quotation_sent",
+          referenceCode: q.quotation_number,
+          totalPaise: q.total_paise,
+          note: q.validity_date ? `Valid until ${q.validity_date}.` : undefined,
+        });
+      } catch {
+        // Non-blocking
+      }
+    }
   });
 }
 
@@ -1486,7 +1571,7 @@ export async function generateAdminQuotationPdf(actor: StaffPrincipal, quotation
 
 export async function reviewAdminOrder(actor: StaffPrincipal, id: string, decision: "Accepted" | "Ignored") {
   if (isSupabaseConfigured()) return sbStore.sbReviewAdminOrder(actor, id, decision);
-  return withB2BDb(async (db) => {
+  const changed = await withB2BDb(async (db) => {
     const result = await db.run(
       "UPDATE orders SET intake_decision=?, reviewed_at=?, reviewed_by=? WHERE id=? AND intake_decision IS NULL",
       [decision, new Date().toISOString(), actor.fullName, id],
@@ -1494,9 +1579,20 @@ export async function reviewAdminOrder(actor: StaffPrincipal, id: string, decisi
     if (!result.changes) {
       const current = await db.get<{ intake_decision: string }>("SELECT intake_decision FROM orders WHERE id=?", [id]);
       if (current?.intake_decision !== decision) throw new Error("Order is missing or already reviewed.");
+      return false;
     }
     return true;
   });
+  if (changed) {
+    if (decision === "Accepted") {
+      await notifyOrderEvent(id, "order_accepted");
+    } else {
+      await notifyOrderEvent(id, "order_cancelled", {
+        note: "This order request could not be accepted by the mill desk. Please reach out if you would like to submit a revised requirement.",
+      });
+    }
+  }
+  return true;
 }
 
 export async function listAdminOrders(filters?: { search?: string | undefined; status?: string | undefined }) {
@@ -1732,6 +1828,11 @@ export async function convertQuotationToOrder(
     });
 
     return { id: orderId, orderNumber, alreadyExisted: false };
+  }).then(async (res) => {
+    if (!res.alreadyExisted) {
+      await notifyOrderEvent(res.id, "order_confirmed");
+    }
+    return res;
   });
 }
 
@@ -1806,6 +1907,9 @@ export async function createManualOrder(
       totalPaise: calc.totalPaise,
     });
     return { id: orderId, orderNumber };
+  }).then(async (res) => {
+    await notifyOrderEvent(res.id, "order_received");
+    return res;
   });
 }
 
@@ -1828,15 +1932,17 @@ export async function updateAdminOrder(
       id: string;
       order_number: string;
       total_paise: number;
+      paid_paise: number;
       status: OrderStatus;
       customer_confirmed_at: string | null;
     }>(
-      "SELECT id, order_number, total_paise, status, customer_confirmed_at FROM orders WHERE id = ?",
+      "SELECT id, order_number, total_paise, paid_paise, status, customer_confirmed_at FROM orders WHERE id = ?",
       [input.id],
     );
     if (!order) throw new Error("Order not found.");
 
     const previousStatus = order.status;
+    const previousPaidPaise = Number(order.paid_paise ?? 0);
     const targetStatus: OrderStatus | undefined =
       input.status ?? (input.customerConfirmed ? "Confirmed" : undefined);
     if (targetStatus) {
@@ -1903,11 +2009,22 @@ export async function updateAdminOrder(
       paymentStatus: input.paymentStatus,
       customerConfirmed: input.customerConfirmed,
     });
-    return { previousStatus };
-  }).then(async ({ previousStatus }) => {
+    return { previousStatus, previousPaidPaise, totalPaise: order.total_paise };
+  }).then(async ({ previousStatus, previousPaidPaise, totalPaise }) => {
     const effectiveStatus = input.status ?? (input.customerConfirmed ? "Confirmed" : undefined);
     if (effectiveStatus && effectiveStatus !== previousStatus) {
       await notifyOrderStatusTransition(input.id, effectiveStatus);
+    }
+    if (input.paidPaise !== undefined && input.paidPaise > previousPaidPaise) {
+      const receivedDelta = input.paidPaise - previousPaidPaise;
+      const balanceRemaining = Math.max(0, totalPaise - input.paidPaise);
+      await notifyOrderEvent(input.id, "payment_received", {
+        totalPaise: receivedDelta,
+        note:
+          balanceRemaining === 0
+            ? "Order payment is now settled in full."
+            : `Remaining balance: ₹${(balanceRemaining / 100).toLocaleString("en-IN")}.`,
+      });
     }
   });
 }
@@ -2626,10 +2743,13 @@ export async function saveAdminDispatch(
       input.transporterName?.trim() ? `Transporter: ${input.transporterName.trim()}` : "",
       input.vehicleNumber?.trim() ? `Vehicle: ${input.vehicleNumber.trim()}` : "",
       input.lrNumber?.trim() ? `LR: ${input.lrNumber.trim()}` : "",
+      input.expectedArrival?.trim() ? `Expected arrival: ${input.expectedArrival.trim()}` : "",
     ]
       .filter(Boolean)
       .join(" · ");
-    if (input.status === "In Transit") {
+    if (input.status === "Scheduled") {
+      await notifyOrderEvent(input.orderId, "delivery_scheduled", { note: dispatchNote });
+    } else if (input.status === "In Transit") {
       await notifyOrderStatusTransition(input.orderId, "Dispatched", dispatchNote);
     } else if (input.status === "Delivered") {
       await notifyOrderStatusTransition(input.orderId, "Delivered", dispatchNote);

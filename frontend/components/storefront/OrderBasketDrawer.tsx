@@ -608,15 +608,16 @@ export function OrderBasketDrawer({
               {!submittedRef.signedIn && (
                 <p className="text-[11px] text-muted-foreground">
                   Save reference <strong className="font-mono text-foreground">{submittedRef.orderNumber}</strong>.
-                  Your order is now visible in <strong>My Orders</strong> and the{" "}
+                  Order confirmation, quotations, and delivery updates will be sent to your email.
+                  View your order in <strong>My Orders</strong>, the{" "}
                   <strong>Notification Bell</strong>, or anytime at{" "}
                   <a
                     href={`/track?ref=${encodeURIComponent(submittedRef.orderNumber)}`}
                     className="text-primary hover:underline"
                   >
                     Track Order
-                  </a>{" "}
-                  — no account required.
+                  </a>
+                  .
                 </p>
               )}
             </div>
@@ -1207,25 +1208,14 @@ export function OrderBasketDrawer({
                 </label>
 
                 <label className="text-xs text-muted-foreground">
-                  Email Address {!customer && createAccount ? "*" : "(Optional)"}
+                  Email Address *
                   <input
-                    required={Boolean(!customer && createAccount)}
+                    required
                     type="email"
                     value={email}
                     onChange={(e) => setEmail(e.target.value)}
-                    placeholder="procurement@company.com (if available)"
+                    placeholder="orders@company.com (updates emailed here)"
                     className={fieldCls}
-                  />
-                </label>
-
-                <label className="text-xs text-muted-foreground">
-                  GSTIN (Optional)
-                  <input
-                    value={gstin}
-                    onChange={(e) => setGstin(e.target.value.toUpperCase())}
-                    placeholder="15-character GSTIN"
-                    maxLength={15}
-                    className={`${fieldCls} font-mono uppercase`}
                   />
                 </label>
 
@@ -1271,40 +1261,54 @@ export function OrderBasketDrawer({
                   />
                 </label>
 
-                <div className="sm:col-span-2 space-y-2 rounded-xl border border-border bg-background/40 p-3">
-                  <label className="flex items-center gap-2 text-xs text-foreground cursor-pointer">
-                    <input
-                      type="checkbox"
-                      checked={billingSameAsDelivery}
-                      onChange={(e) => setBillingSameAsDelivery(e.target.checked)}
-                      className="accent-[var(--primary)]"
-                    />
-                    <span>Billing address is the same as delivery address</span>
-                  </label>
-                  {!billingSameAsDelivery && (
+                <details className="sm:col-span-2 rounded-xl border border-border bg-background/40 p-3 text-xs">
+                  <summary className="cursor-pointer font-medium text-muted-foreground hover:text-foreground">
+                    Optional: GSTIN, Billing Address &amp; Delivery Notes
+                  </summary>
+                  <div className="mt-3 space-y-3">
                     <label className="block text-xs text-muted-foreground">
-                      Billing Address *
+                      GSTIN (Optional)
                       <input
-                        required
-                        value={billingAddress}
-                        onChange={(e) => setBillingAddress(e.target.value)}
-                        placeholder="Registered office / billing street, city, state, PIN"
+                        value={gstin}
+                        onChange={(e) => setGstin(e.target.value.toUpperCase())}
+                        placeholder="15-character GSTIN"
+                        maxLength={15}
+                        className={`${fieldCls} font-mono uppercase`}
+                      />
+                    </label>
+                    <label className="flex items-center gap-2 text-xs text-foreground cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={billingSameAsDelivery}
+                        onChange={(e) => setBillingSameAsDelivery(e.target.checked)}
+                        className="accent-[var(--primary)]"
+                      />
+                      <span>Billing address is the same as delivery address</span>
+                    </label>
+                    {!billingSameAsDelivery && (
+                      <label className="block text-xs text-muted-foreground">
+                        Billing Address *
+                        <input
+                          required
+                          value={billingAddress}
+                          onChange={(e) => setBillingAddress(e.target.value)}
+                          placeholder="Registered office / billing street, city, state, PIN"
+                          className={fieldCls}
+                        />
+                      </label>
+                    )}
+                    <label className="block text-xs text-muted-foreground">
+                      Special Delivery Instructions / Notes (Optional)
+                      <textarea
+                        rows={2}
+                        value={specialInstructions}
+                        onChange={(e) => setSpecialInstructions(e.target.value)}
+                        placeholder="Unloading hours, vehicle size limit, or dispatch notes"
                         className={fieldCls}
                       />
                     </label>
-                  )}
-                </div>
-
-                <label className="text-xs text-muted-foreground sm:col-span-2">
-                  Special Delivery Instructions / Notes (Optional)
-                  <textarea
-                    rows={3}
-                    value={specialInstructions}
-                    onChange={(e) => setSpecialInstructions(e.target.value)}
-                    placeholder="Unloading hours, vehicle size limit, packaging instructions, or dispatch notes"
-                    className={fieldCls}
-                  />
-                </label>
+                  </div>
+                </details>
               </div>
 
               {!customer && (
