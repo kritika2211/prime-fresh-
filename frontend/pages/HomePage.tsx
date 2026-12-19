@@ -544,12 +544,9 @@ export function HomePage({
             <a
               href="#"
               aria-label={business.tradeName + " home"}
-              className="flex min-w-0 items-center gap-2"
+              className="flex shrink-0 items-center"
             >
-              <img src="/images/emblem.png" alt="" className="h-7 w-7 sm:h-8 sm:w-8 shrink-0" />
-              <span className="truncate font-display text-sm sm:text-base font-medium tracking-tight text-foreground">
-                {business.tradeName}
-              </span>
+              <img src="/images/emblem.png" alt="" className="h-8 w-8 sm:h-9 sm:w-9 shrink-0" />
             </a>
           </div>
 
