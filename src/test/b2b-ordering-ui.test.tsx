@@ -45,10 +45,16 @@ vi.mock("@backend/routes/customer.routes", () => ({
   submitPublicBulkOrderFn: submitBulkOrderMock,
   fetchMyOrdersFn: fetchMyOrdersMock,
   confirmMyOrderFn: confirmMyOrderMock,
+  cancelMyOrderFn: vi.fn(async () => ({ ok: true, data: { cancelled: true } })),
   customerSignInFn: customerSignInMock,
   customerSignUpFn: customerSignUpMock,
   customerSignOutFn: customerSignOutMock,
   fetchMyAddressesFn: vi.fn(async () => ({ ok: true, data: [] })),
+  fetchMyNotificationsFn: vi.fn(async () => ({
+    ok: true,
+    data: { authenticated: true, notifications: [], unreadCount: 0 },
+  })),
+  markMyNotificationsReadFn: vi.fn(async () => ({ ok: true, data: { markedCount: 0 } })),
   saveMyAddressFn: vi.fn(async () => ({ ok: true, data: {} })),
   deleteMyAddressFn: vi.fn(async () => ({ ok: true, data: true })),
   updateMyProfileFn: vi.fn(async () => ({ ok: true, data: {} })),
@@ -633,26 +639,20 @@ describe("Prime Fresh B2B Storefront Ordering UI", () => {
     fireEvent.click(within(dialog).getByRole("button", { name: /Add to Cart/i }));
     expect(within(dialog).getByText(/Added 50 kg/i)).toBeInTheDocument();
 
-    // Open Order Basket -> Base: ₹41,350.00, GST (5%): ₹2,067.50, Packaging: To be confirmed, Transport: To be confirmed, Est Subtotal: ₹43,417.50
+    // Open Order Basket -> Product Subtotal: ₹41,350.00, GST (5%): ₹2,067.50, Packaging & Transportation: Pending Confirmation, Estimated Total: ₹43,417.50
     fireEvent.click(within(dialog).getByRole("button", { name: /Open Cart/i }));
     dialog = screen.getByRole("dialog");
-    expect(within(dialog).getByText("Base Product Cost")).toBeInTheDocument();
+    expect(within(dialog).getByText("Product Subtotal")).toBeInTheDocument();
     expect(within(dialog).getByText("GST (5%)")).toBeInTheDocument();
     expect(within(dialog).getByText("Packaging Charges")).toBeInTheDocument();
-    expect(within(dialog).getByText("Transportation")).toBeInTheDocument();
+    expect(within(dialog).getByText("Transportation Charges")).toBeInTheDocument();
     expect(within(dialog).getByText("₹41,350.00")).toBeInTheDocument();
     expect(within(dialog).getByText("₹2,067.50")).toBeInTheDocument();
     expect(within(dialog).getByText("₹43,417.50")).toBeInTheDocument();
-    expect(within(dialog).getByText("Estimated Subtotal (incl. 5% GST)")).toBeInTheDocument();
-    expect(
-      within(dialog).getByText("Excluding pending packaging & transportation charges"),
-    ).toBeInTheDocument();
-    expect(within(dialog).getAllByText("To be confirmed").length).toBeGreaterThanOrEqual(2);
+    expect(within(dialog).getByText("Estimated Total")).toBeInTheDocument();
+    expect(within(dialog).getAllByText("Pending Confirmation").length).toBeGreaterThanOrEqual(2);
     expect(within(dialog).queryByText("₹0.00")).not.toBeInTheDocument();
-    expect(
-      within(dialog).getByText(
-        "Final payable amount will be confirmed by the admin after packaging and transportation charges are finalised.",
-      ),
-    ).toBeInTheDocument();
+    expect(within(dialog).getByText(/Final payable confirmed on quotation/i)).toBeInTheDocument();
+    expect(within(dialog).getByRole("button", { name: /Delivery Location/i })).toBeInTheDocument();
   });
 });

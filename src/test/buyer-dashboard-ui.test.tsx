@@ -4,6 +4,8 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 const {
   fetchMyOrdersMock,
   fetchMyAddressesMock,
+  fetchMyNotificationsMock,
+  markMyNotificationsReadMock,
   requestBuyerAuthOtpMock,
   verifyBuyerLoginOtpMock,
   requestLinkGuestOrdersOtpMock,
@@ -13,6 +15,8 @@ const {
 } = vi.hoisted(() => ({
   fetchMyOrdersMock: vi.fn(),
   fetchMyAddressesMock: vi.fn(),
+  fetchMyNotificationsMock: vi.fn(),
+  markMyNotificationsReadMock: vi.fn(),
   requestBuyerAuthOtpMock: vi.fn(),
   verifyBuyerLoginOtpMock: vi.fn(),
   requestLinkGuestOrdersOtpMock: vi.fn(),
@@ -29,11 +33,13 @@ vi.mock("@backend/routes/customer.routes", () => ({
   customerSignOutFn: vi.fn(async () => ({ ok: true, data: true })),
   deleteMyAddressFn: vi.fn(async () => ({ ok: true, data: true })),
   fetchMyAddressesFn: fetchMyAddressesMock,
+  fetchMyNotificationsFn: fetchMyNotificationsMock,
   fetchMyOrdersFn: fetchMyOrdersMock,
   getGuestTrackedOrdersFn: vi.fn(async () => ({
     ok: true,
     data: { verified: false, orders: [], emailMasked: "", phoneMasked: "" },
   })),
+  markMyNotificationsReadFn: markMyNotificationsReadMock,
   requestBuyerAuthOtpFn: requestBuyerAuthOtpMock,
   requestLinkGuestOrdersOtpFn: requestLinkGuestOrdersOtpMock,
   respondGuestOrderQuotationFn: vi.fn(async () => ({ ok: true, data: {} })),
@@ -55,6 +61,11 @@ describe("My Orders / Buyer Account & Registered Buyer Dashboard", () => {
     vi.clearAllMocks();
     fetchMyOrdersMock.mockResolvedValue({ ok: true, data: [] });
     fetchMyAddressesMock.mockResolvedValue({ ok: true, data: [] });
+    fetchMyNotificationsMock.mockResolvedValue({
+      ok: true,
+      data: { authenticated: true, notifications: [], unreadCount: 0 },
+    });
+    markMyNotificationsReadMock.mockResolvedValue({ ok: true, data: { markedCount: 1 } });
   });
 
   it("renders simplified unauthenticated Buyer Account with compact Guest Tracking, Email OTP sign-in, and no password toggle", async () => {
@@ -143,6 +154,48 @@ describe("My Orders / Buyer Account & Registered Buyer Dashboard", () => {
       ],
     });
 
+    fetchMyNotificationsMock.mockResolvedValue({
+      ok: true,
+      data: {
+        authenticated: true,
+        unreadCount: 1,
+        notifications: [
+          {
+            id: "notif-1",
+            orderId: "ord-1",
+            orderNumber: "PF-ORD-2026-0101",
+            eventType: "order_confirmed",
+            channel: "in_app",
+            recipient: "rajesh@sharmafoods.in",
+            subject: "Order Confirmed | Prime Fresh Oil Mills",
+            body: "Long verbose factory body that should be simplified",
+            status: "sent",
+            providerName: "Prime Fresh Website",
+            errorMessage: "",
+            isRead: false,
+            readAt: null,
+            createdAt: "2026-12-19T05:12:00.000Z",
+          },
+          {
+            id: "notif-dup",
+            orderId: "ord-1",
+            orderNumber: "PF-ORD-2026-0101",
+            eventType: "order_confirmed",
+            channel: "in_app",
+            recipient: "rajesh@sharmafoods.in",
+            subject: "Order Confirmed | Prime Fresh Oil Mills",
+            body: "Duplicate notification",
+            status: "sent",
+            providerName: "Prime Fresh Website",
+            errorMessage: "",
+            isRead: true,
+            readAt: "2026-12-19T05:13:00.000Z",
+            createdAt: "2026-12-19T05:11:00.000Z",
+          },
+        ],
+      },
+    });
+
     render(
       <MyOrdersDrawer
         open
@@ -166,40 +219,28 @@ describe("My Orders / Buyer Account & Registered Buyer Dashboard", () => {
       />,
     );
 
-    // Collapsible Account Information (no prominent Refresh button)
-    const accountBtn = screen.getByRole("button", { name: /Account Information/i });
-    expect(accountBtn).toHaveAttribute("aria-expanded", "false");
-    expect(screen.queryByRole("button", { name: /Refresh/i })).not.toBeInTheDocument();
-    fireEvent.click(accountBtn);
-    expect(accountBtn).toHaveAttribute("aria-expanded", "true");
-    expect(screen.getByText(/Rajesh Sharma/)).toBeInTheDocument();
-    expect(screen.getByText(/9876543210/)).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: /Sign Out/i })).toBeInTheDocument();
-
-    // 3 primary tabs: Orders, Addresses, Profile
+    // 5-item simplified dashboard navigation: My Orders, My Account, Notifications, Help & Support, Log Out
     await waitFor(() => {
-      expect(screen.getByRole("button", { name: /Orders \(1\)/i })).toBeInTheDocument();
+      expect(screen.getByRole("button", { name: /^My Orders$/i })).toBeInTheDocument();
+      expect(screen.getByRole("button", { name: /^My Account$/i })).toBeInTheDocument();
+      expect(screen.getByRole("button", { name: /Notifications/i })).toBeInTheDocument();
+      expect(screen.getByRole("button", { name: /Help & Support/i })).toBeInTheDocument();
+      expect(screen.getByRole("button", { name: /Log Out/i })).toBeInTheDocument();
     });
-    expect(screen.getByRole("button", { name: /Addresses \(0\)/i })).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: /^Profile$/i })).toBeInTheDocument();
+    // No separate Profile or Addresses tabs
+    expect(screen.queryByRole("button", { name: /^Profile$/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /^Addresses/i })).not.toBeInTheDocument();
 
-    // Collapsible Link Guest Orders below navigation
-    const linkBtn = screen.getByRole("button", { name: /Link Guest Orders/i });
-    expect(linkBtn).toHaveAttribute("aria-expanded", "false");
-    fireEvent.click(linkBtn);
-    expect(screen.getByRole("button", { name: "By Email" })).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "By Mobile (Legacy)" })).toBeInTheDocument();
-
-    // Your Orders heading + single View Order button (replaces separate Track & Details)
+    // Your Orders card with View Details (no confusing Hide Order)
     await waitFor(() => {
       expect(screen.getByRole("heading", { name: "Your Orders" })).toBeInTheDocument();
       expect(screen.getByText("PF-ORD-2026-0101")).toBeInTheDocument();
     });
-    expect(screen.queryByRole("link", { name: /^Track$/i })).not.toBeInTheDocument();
-    const viewOrderBtn = screen.getByRole("button", { name: "View Order" });
-    fireEvent.click(viewOrderBtn);
+    const viewDetailsBtn = screen.getByRole("button", { name: "View Details" });
+    fireEvent.click(viewDetailsBtn);
     expect(screen.getByText(/Formal Quotation v1/i)).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Hide Order" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Close Details" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Hide Order" })).not.toBeInTheDocument();
 
     // Compact Delivery location without repeated city/state/PIN and no Billing address block
     expect(screen.getByText(/Delivery:/i)).toBeInTheDocument();
@@ -210,11 +251,10 @@ describe("My Orders / Buyer Account & Registered Buyer Dashboard", () => {
 
     // Messages panel collapsed by default; opens on click
     expect(screen.queryByPlaceholderText("Message Prime Fresh…")).not.toBeInTheDocument();
-    const messagesBtn = screen.getByRole("button", { name: /^Messages$/i });
-    fireEvent.click(messagesBtn);
+    fireEvent.click(screen.getByRole("button", { name: /^Messages$/i }));
     expect(screen.getByPlaceholderText("Message Prime Fresh…")).toBeInTheDocument();
 
-    // Cancel Order is separate from Hide Order and requires confirmation
+    // Cancel Order is separate and requires confirmation
     cancelMyOrderMock.mockResolvedValueOnce({
       ok: true,
       data: { cancelled: true, cancelledAt: "2026-12-19T06:00:00.000Z" },
@@ -227,18 +267,35 @@ describe("My Orders / Buyer Account & Registered Buyer Dashboard", () => {
       expect(cancelMyOrderMock).toHaveBeenCalledWith({ data: { orderId: "ord-1" } });
     });
 
-    // Addresses tab empty state + Add Address
-    fireEvent.click(screen.getByRole("button", { name: /Addresses \(0\)/i }));
-    expect(screen.getByText(/No saved addresses yet/i)).toBeInTheDocument();
+    // Unified My Account tab (Business Details + Delivery Address + Edit Details + collapsible Link Guest Orders)
+    fireEvent.click(screen.getByRole("button", { name: /^My Account$/i }));
+    expect(screen.getByText("Business Details")).toBeInTheDocument();
+    expect(screen.getByText("Delivery Address")).toBeInTheDocument();
+    expect(screen.getByText("Sharma Foods Pvt. Ltd.")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Edit Details" })).toBeInTheDocument();
+
+    // Collapsible Link Guest Orders inside My Account
+    const linkBtn = screen.getByRole("button", { name: /Link Guest Orders/i });
+    expect(linkBtn).toHaveAttribute("aria-expanded", "false");
+    fireEvent.click(linkBtn);
+    expect(screen.getByRole("button", { name: "By Email" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "By Mobile (Legacy)" })).toBeInTheDocument();
+
+    // Edit Details opens unified form with Business Name + Saved Delivery Addresses
+    fireEvent.click(screen.getByRole("button", { name: "Edit Details" }));
+    expect(screen.getByRole("button", { name: "Save Changes" })).toBeInTheDocument();
+    expect(screen.getByText("Saved Delivery Addresses")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: /Add Address/i })).toBeInTheDocument();
 
-    // Profile tab
-    fireEvent.click(screen.getByRole("button", { name: /^Profile$/i }));
-    expect(screen.getByRole("button", { name: "Save Profile" })).toBeInTheDocument();
+    // Compact Notifications tab (deduplicated + concise 1-line copy + Mark all read)
+    fireEvent.click(screen.getByRole("button", { name: /Notifications/i }));
+    expect(screen.getAllByText("Order Confirmed")).toHaveLength(1);
+    expect(screen.getByText("Your order PF-ORD-2026-0101 is confirmed.")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /Mark all read/i })).toBeInTheDocument();
 
-    // Need Help? support section
-    expect(screen.getByText("Need Help?")).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: "Contact Support" })).toHaveAttribute(
+    // Help & Support tab
+    fireEvent.click(screen.getByRole("button", { name: /Help & Support/i }));
+    expect(screen.getByRole("link", { name: "support@primefreshoilmill.com" })).toHaveAttribute(
       "href",
       "mailto:support@primefreshoilmill.com",
     );

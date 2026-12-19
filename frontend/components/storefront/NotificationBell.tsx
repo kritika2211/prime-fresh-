@@ -1,12 +1,23 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Bell, CheckCheck, ExternalLink, Package, X } from "lucide-react";
+import {
+  Bell,
+  CheckCheck,
+  CheckCircle2,
+  Clock,
+  CreditCard,
+  FileText,
+  Package,
+  Truck,
+  X,
+  XCircle,
+} from "lucide-react";
 import {
   fetchMyNotificationsFn,
   markMyNotificationsReadFn,
 } from "@backend/routes/customer.routes";
 import type { CustomerNotificationRecord } from "@backend/models/types";
 
-function formatNotificationTime(iso: string): string {
+export function formatNotificationTime(iso: string): string {
   if (!iso) return "";
   const d = new Date(iso.includes("T") ? iso : iso.replace(" ", "T") + "Z");
   if (Number.isNaN(d.getTime())) return iso;
@@ -19,33 +30,207 @@ function formatNotificationTime(iso: string): string {
   return d.toLocaleDateString("en-IN", {
     day: "numeric",
     month: "short",
-    hour: "2-digit",
-    minute: "2-digit",
     timeZone: "Asia/Kolkata",
   });
 }
 
-const EVENT_LABELS: Record<string, string> = {
-  order_received: "Order Received",
-  order_accepted: "Order Accepted",
-  status_updated: "Status Update",
-  quotation_sent: "Quotation Ready",
-  quotation_revised: "Quotation Revised",
-  quotation_accepted: "Quotation Accepted",
-  quotation_rejected: "Quotation Rejected",
-  changes_requested: "Changes Requested",
-  order_confirmed: "Order Confirmed",
-  payment_received: "Payment Confirmed",
-  processing_started: "Processing",
-  ready_for_dispatch: "Ready for Dispatch",
-  delivery_scheduled: "Dispatch Scheduled",
-  order_dispatched: "Dispatched",
-  order_delivered: "Delivered",
-  order_cancelled: "Order Cancelled",
-  enquiry_received: "Enquiry Received",
-  account_welcome: "Account Verified",
-  account_otp: "Verification OTP",
-};
+export function getCompactNotificationCopy(item: CustomerNotificationRecord): {
+  title: string;
+  description: string;
+  icon: "package" | "file" | "check" | "clock" | "truck" | "payment" | "cancel";
+} {
+  const ref = item.orderNumber ? ` ${item.orderNumber}` : "";
+  switch (item.eventType) {
+    case "order_received":
+      return {
+        title: "Order Received",
+        description: ref ? `We've received your order${ref}.` : "We've received your order.",
+        icon: "package",
+      };
+    case "quotation_sent":
+    case "quotation_revised":
+      return {
+        title: "Quotation Ready",
+        description: ref
+          ? `Your quotation for${ref} is ready for review.`
+          : "Your quotation is ready for review.",
+        icon: "file",
+      };
+    case "quotation_accepted":
+      return {
+        title: "Quotation Accepted",
+        description: "Your quotation has been accepted.",
+        icon: "check",
+      };
+    case "quotation_rejected":
+      return {
+        title: "Quotation Declined",
+        description: ref ? `Quotation for${ref} was declined.` : "Your quotation was declined.",
+        icon: "cancel",
+      };
+    case "changes_requested":
+      return {
+        title: "Changes Requested",
+        description: "Your quotation change request was sent.",
+        icon: "file",
+      };
+    case "order_confirmed":
+    case "order_accepted":
+      return {
+        title: "Order Confirmed",
+        description: ref ? `Your order${ref} is confirmed.` : "Your order is confirmed.",
+        icon: "check",
+      };
+    case "processing_started":
+      return {
+        title: "Order Processing",
+        description: "Your order is being prepared.",
+        icon: "clock",
+      };
+    case "ready_for_dispatch":
+    case "delivery_scheduled":
+      return {
+        title: "Ready for Dispatch",
+        description: "Your order is scheduled for dispatch.",
+        icon: "truck",
+      };
+    case "order_dispatched":
+      return {
+        title: "Order Dispatched",
+        description: "Your order has been dispatched.",
+        icon: "truck",
+      };
+    case "order_delivered":
+      return {
+        title: "Order Delivered",
+        description: "Your order has been delivered.",
+        icon: "check",
+      };
+    case "payment_received":
+      return {
+        title: "Payment Received",
+        description: "Your payment has been received.",
+        icon: "payment",
+      };
+    case "order_cancelled":
+      return {
+        title: "Order Cancelled",
+        description: ref ? `Your order${ref} was cancelled.` : "Your order was cancelled.",
+        icon: "cancel",
+      };
+    case "account_welcome":
+      return {
+        title: "Account Ready",
+        description: "Your buyer account is active.",
+        icon: "check",
+      };
+    default: {
+      const cleanSubject = item.subject.replace(/\s*\|\s*Prime Fresh Oil Mills$/i, "").trim();
+      return {
+        title: cleanSubject || "Order Update",
+        description: ref ? `Update on order${ref}.` : "Your order has been updated.",
+        icon: "package",
+      };
+    }
+  }
+}
+
+export function dedupeNotifications(
+  items: CustomerNotificationRecord[],
+): CustomerNotificationRecord[] {
+  const result: CustomerNotificationRecord[] = [];
+  const seenKeys = new Map<string, number>();
+  for (const item of items) {
+    const key = item.orderNumber ? `${item.orderNumber}::${item.eventType}` : item.id;
+    const existingIdx = seenKeys.get(key);
+    if (existingIdx === undefined) {
+      seenKeys.set(key, result.length);
+      result.push(item);
+    } else if (!item.isRead && result[existingIdx]?.isRead) {
+      // Preserve unread state if a duplicate record in the same group is unread
+      result[existingIdx] = { ...result[existingIdx]!, isRead: false, readAt: null };
+    }
+  }
+  return result;
+}
+
+function NotificationIcon({
+  kind,
+}: {
+  kind: "package" | "file" | "check" | "clock" | "truck" | "payment" | "cancel";
+}) {
+  const cls = "h-3.5 w-3.5 shrink-0 text-primary";
+  switch (kind) {
+    case "file":
+      return <FileText className={cls} />;
+    case "check":
+      return <CheckCircle2 className="h-3.5 w-3.5 shrink-0 text-emerald-400" />;
+    case "clock":
+      return <Clock className={cls} />;
+    case "truck":
+      return <Truck className={cls} />;
+    case "payment":
+      return <CreditCard className="h-3.5 w-3.5 shrink-0 text-emerald-400" />;
+    case "cancel":
+      return <XCircle className="h-3.5 w-3.5 shrink-0 text-rose-400" />;
+    default:
+      return <Package className={cls} />;
+  }
+}
+
+export function CompactNotificationList({
+  items,
+  onSelect,
+}: {
+  items: CustomerNotificationRecord[];
+  onSelect: (item: CustomerNotificationRecord) => void;
+}) {
+  const deduped = dedupeNotifications(items);
+  return (
+    <ul className="divide-y divide-border/70">
+      {deduped.map((item) => {
+        const isUnread = !item.isRead;
+        const copy = getCompactNotificationCopy(item);
+        return (
+          <li key={item.id}>
+            <button
+              type="button"
+              onClick={() => onSelect(item)}
+              className={`flex w-full items-start gap-2.5 px-3 py-2.5 text-left transition hover:bg-background/70 cursor-pointer ${
+                isUnread ? "bg-primary/5" : ""
+              }`}
+            >
+              <span className="mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-full border border-border bg-background">
+                <NotificationIcon kind={copy.icon} />
+              </span>
+              <div className="min-w-0 flex-1">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="flex items-center gap-1.5 min-w-0">
+                    <span className="truncate text-xs font-semibold text-foreground">
+                      {copy.title}
+                    </span>
+                    {isUnread && (
+                      <span
+                        className="h-1.5 w-1.5 shrink-0 rounded-full bg-primary"
+                        aria-label="Unread"
+                      />
+                    )}
+                  </span>
+                  <span className="shrink-0 text-[10px] text-muted-foreground/80">
+                    {formatNotificationTime(item.createdAt)}
+                  </span>
+                </div>
+                <p className="mt-0.5 truncate text-[11px] text-muted-foreground">
+                  {copy.description}
+                </p>
+              </div>
+            </button>
+          </li>
+        );
+      })}
+    </ul>
+  );
+}
 
 export function NotificationBell({
   refreshTrigger = 0,
@@ -70,8 +255,9 @@ export function NotificationBell({
       const res = await fetchMyNotificationsFn();
       if (res.ok) {
         setAuthenticated(res.data.authenticated);
-        setNotifications(res.data.notifications);
-        setUnreadCount(res.data.unreadCount);
+        const deduped = dedupeNotifications(res.data.notifications);
+        setNotifications(deduped);
+        setUnreadCount(deduped.filter((n) => !n.isRead).length);
       }
     } catch {
       // Non-blocking
@@ -164,15 +350,14 @@ export function NotificationBell({
         <div
           role="dialog"
           aria-label="Notification Centre"
-          className="fixed right-4 top-16 z-50 w-[calc(100vw-2rem)] max-w-sm rounded-xl border border-border bg-card shadow-2xl sm:absolute sm:right-0 sm:top-full sm:mt-2 sm:w-96"
+          className="fixed right-3 top-14 z-50 w-[calc(100vw-1.5rem)] max-w-xs sm:max-w-sm rounded-xl border border-border bg-card shadow-2xl sm:absolute sm:right-0 sm:top-full sm:mt-2 sm:w-80"
         >
-          <div className="flex items-center justify-between border-b border-border px-4 py-3">
-            <div className="flex items-center gap-2">
-              <Bell className="h-4 w-4 text-primary" />
-              <h3 className="text-sm font-semibold text-foreground">Notifications</h3>
+          <div className="flex items-center justify-between border-b border-border px-3 py-2.5">
+            <div className="flex items-center gap-1.5">
+              <h3 className="text-xs font-semibold text-foreground">Notifications</h3>
               {unreadCount > 0 && (
-                <span className="rounded-full bg-primary/15 px-2 py-0.5 text-[10px] font-medium text-primary tabular-nums">
-                  {unreadCount} new
+                <span className="rounded-full bg-primary/15 px-1.5 py-0.5 text-[10px] font-medium text-primary tabular-nums">
+                  {unreadCount}
                 </span>
               )}
             </div>
@@ -184,7 +369,7 @@ export function NotificationBell({
                   disabled={markingAll}
                   className="inline-flex items-center gap-1 text-[11px] font-medium text-primary hover:underline disabled:opacity-50 cursor-pointer"
                 >
-                  <CheckCheck className="h-3.5 w-3.5" />
+                  <CheckCheck className="h-3 w-3" />
                   Mark all read
                 </button>
               )}
@@ -199,101 +384,44 @@ export function NotificationBell({
             </div>
           </div>
 
-          <div className="max-h-96 overflow-y-auto">
+          <div className="max-h-80 overflow-y-auto">
             {loading ? (
-              <div className="px-4 py-8 text-center text-xs text-muted-foreground">
-                Loading your updates…
+              <div className="px-3 py-6 text-center text-xs text-muted-foreground">
+                Loading…
               </div>
             ) : !authenticated ? (
-              <div className="px-4 py-6 text-center space-y-3">
-                <div className="mx-auto flex h-10 w-10 items-center justify-center rounded-full border border-border bg-background text-muted-foreground">
-                  <Package className="h-4 w-4" />
-                </div>
-                <div className="space-y-1">
-                  <p className="text-xs font-medium text-foreground">No active order session</p>
-                  <p className="text-[11px] leading-relaxed text-muted-foreground">
-                    Sign in with Email OTP or verify your order on Track Order to view your
-                    real-time order confirmations, quotations, payment confirmations, and delivery
-                    updates.
-                  </p>
-                </div>
-                <div className="flex items-center justify-center gap-2 pt-1">
-                  <a
-                    href="/track"
-                    className="inline-flex items-center gap-1 rounded-lg bg-gold px-3 py-1.5 text-xs font-medium text-primary-foreground shadow-gold hover:brightness-110"
-                  >
-                    Track Order <ExternalLink className="h-3 w-3" />
-                  </a>
+              <div className="px-4 py-5 text-center space-y-2.5">
+                <p className="text-xs font-medium text-foreground">Sign in for order updates</p>
+                <div className="flex items-center justify-center gap-2">
                   <button
                     type="button"
                     onClick={() => {
                       setOpen(false);
                       onOpenMyOrders();
                     }}
-                    className="rounded-lg border border-border px-3 py-1.5 text-xs font-medium text-foreground hover:border-primary hover:text-primary cursor-pointer"
+                    className="rounded-lg bg-gold px-3 py-1.5 text-xs font-medium text-primary-foreground shadow-gold hover:brightness-110 cursor-pointer"
                   >
                     My Orders
                   </button>
+                  <a
+                    href="/track"
+                    className="rounded-lg border border-border px-3 py-1.5 text-xs font-medium text-foreground hover:border-primary hover:text-primary"
+                  >
+                    Track Order
+                  </a>
                 </div>
               </div>
             ) : notifications.length === 0 ? (
-              <div className="px-4 py-8 text-center space-y-1.5">
-                <p className="text-xs font-medium text-foreground">All caught up</p>
-                <p className="text-[11px] text-muted-foreground">
-                  Order confirmations, quotations, and dispatch updates will appear here.
-                </p>
+              <div className="px-4 py-6 text-center text-xs text-muted-foreground">
+                No notifications yet.
               </div>
             ) : (
-              <ul className="divide-y divide-border">
-                {notifications.map((item) => {
-                  const isUnread = !item.isRead;
-                  const badgeLabel = EVENT_LABELS[item.eventType] ?? "Order Update";
-                  return (
-                    <li key={item.id}>
-                      <button
-                        type="button"
-                        onClick={() => void handleClickNotification(item)}
-                        className={`w-full px-4 py-3 text-left transition hover:bg-background/70 cursor-pointer ${
-                          isUnread ? "bg-primary/5" : ""
-                        }`}
-                      >
-                        <div className="flex items-start justify-between gap-2">
-                          <div className="flex items-center gap-1.5 min-w-0">
-                            {isUnread && (
-                              <span
-                                className="h-2 w-2 shrink-0 rounded-full bg-primary"
-                                aria-label="Unread"
-                              />
-                            )}
-                            <span className="text-[10px] font-semibold uppercase tracking-wider text-primary">
-                              {badgeLabel}
-                            </span>
-                            {item.orderNumber && (
-                              <span className="rounded border border-border bg-background px-1.5 py-0.5 font-mono text-[10px] text-foreground">
-                                {item.orderNumber}
-                              </span>
-                            )}
-                          </div>
-                          <span className="shrink-0 text-[10px] text-muted-foreground">
-                            {formatNotificationTime(item.createdAt)}
-                          </span>
-                        </div>
-                        <p className="mt-1 text-xs font-medium text-foreground line-clamp-1">
-                          {item.subject.replace(/\s*\|\s*Prime Fresh Oil Mills$/i, "")}
-                        </p>
-                        <p className="mt-0.5 text-[11px] leading-relaxed text-muted-foreground line-clamp-2">
-                          {item.body}
-                        </p>
-                      </button>
-                    </li>
-                  );
-                })}
-              </ul>
+              <CompactNotificationList items={notifications} onSelect={handleClickNotification} />
             )}
           </div>
 
           {authenticated && (
-            <div className="flex items-center justify-between border-t border-border px-4 py-2.5 text-[11px]">
+            <div className="flex items-center justify-between border-t border-border px-3 py-2 text-[11px]">
               <button
                 type="button"
                 onClick={() => {
@@ -302,10 +430,10 @@ export function NotificationBell({
                 }}
                 className="font-medium text-primary hover:underline cursor-pointer"
               >
-                Open My Orders
+                My Orders
               </button>
               <a href="/track" className="text-muted-foreground hover:text-foreground">
-                Track Page →
+                Track Order →
               </a>
             </div>
           )}

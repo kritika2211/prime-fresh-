@@ -3,6 +3,7 @@ import {
   AlertTriangle,
   ArrowLeft,
   CheckCircle2,
+  ChevronDown,
   MapPin,
   Minus,
   Plus,
@@ -109,6 +110,7 @@ export function OrderBasketDrawer({
   onOpenMyOrders: () => void;
 }) {
   const [step, setStep] = useState<"basket" | "checkout" | "success">(initialStep);
+  const [locationOpen, setLocationOpen] = useState(false);
   const [businessName, setBusinessName] = useState("");
   const [contactPerson, setContactPerson] = useState("");
   const [phone, setPhone] = useState("");
@@ -641,343 +643,321 @@ export function OrderBasketDrawer({
               </a>
             </div>
           ) : step === "basket" ? (
-            <div className="space-y-4">
-              {items.map((item, idx) => {
-                const editableValue =
-                  item.packagingMode !== "bulk" && item.packCount !== undefined
-                    ? item.packCount
-                    : item.totalQuantity;
-                const editableLabel =
-                  item.packagingMode !== "bulk" && item.packCount !== undefined
-                    ? item.packUnitLabel || "packs"
-                    : item.baseUnit;
-                const lineCalc = estimate?.lines[idx];
-                const matchedProd = products.find(
-                  (p) =>
-                    (item.productId && p.id === item.productId) ||
-                    p.name.toLowerCase() === item.productName.toLowerCase(),
-                );
-                const activeVariants = (matchedProd?.packaging ?? []).filter(
-                  (v) => v.is_active !== 0,
-                );
-                const stdOptions = getStandardOptionsForProduct(
-                  item.categoryFamily,
-                  activeVariants.length,
-                );
-                const currentPackKey = getCurrentPackSelectKey(item);
-                const visibleStdOptions =
-                  item.packagingMode === "pack" && !stdOptions.some((o) => o.key === currentPackKey)
-                    ? FAMILY_PACK_OPTIONS[item.categoryFamily]
-                    : stdOptions;
+            <div className="space-y-3">
+              {/* A. Product Details */}
+              <div className="space-y-2.5">
+                {items.map((item, idx) => {
+                  const editableValue =
+                    item.packagingMode !== "bulk" && item.packCount !== undefined
+                      ? item.packCount
+                      : item.totalQuantity;
+                  const editableLabel =
+                    item.packagingMode !== "bulk" && item.packCount !== undefined
+                      ? item.packUnitLabel || "packs"
+                      : item.baseUnit;
+                  const lineCalc = estimate?.lines[idx];
+                  const matchedProd = products.find(
+                    (p) =>
+                      (item.productId && p.id === item.productId) ||
+                      p.name.toLowerCase() === item.productName.toLowerCase(),
+                  );
+                  const activeVariants = (matchedProd?.packaging ?? []).filter(
+                    (v) => v.is_active !== 0,
+                  );
+                  const stdOptions = getStandardOptionsForProduct(
+                    item.categoryFamily,
+                    activeVariants.length,
+                  );
+                  const currentPackKey = getCurrentPackSelectKey(item);
+                  const visibleStdOptions =
+                    item.packagingMode === "pack" && !stdOptions.some((o) => o.key === currentPackKey)
+                      ? FAMILY_PACK_OPTIONS[item.categoryFamily]
+                      : stdOptions;
 
-                return (
-                  <div
-                    key={item.lineKey}
-                    className="rounded-xl border border-border bg-background/60 p-4 space-y-3"
-                  >
-                    <div className="flex items-start justify-between gap-3">
-                      <div className="flex items-start gap-3 min-w-0">
-                        {item.imgUrl ? (
-                          <img
-                            src={item.imgUrl}
-                            alt={item.productName}
-                            className="h-14 w-14 shrink-0 rounded-lg border border-border object-cover"
-                          />
-                        ) : (
-                          <div className="flex h-14 w-14 shrink-0 items-center justify-center rounded-lg border border-border bg-accent font-display text-xl text-gold">
-                            {item.productName.slice(0, 1)}
-                          </div>
-                        )}
-                        <div className="min-w-0">
-                          <p className="text-[11px] uppercase tracking-widest text-primary">
-                            {item.categoryFamily === "Oils"
-                              ? "Edible Oils"
-                              : item.categoryFamily === "Seeds"
-                                ? "Raw Seeds"
-                                : "De-oiled Cakes"}
-                          </p>
-                          <h3 className="mt-0.5 font-display text-xl leading-snug text-foreground">
-                            {item.productName}
-                          </h3>
-                          <p className="mt-0.5 text-xs text-muted-foreground">
-                            {item.packagingLabel}
-                          </p>
-                        </div>
-                      </div>
-                      <button
-                        type="button"
-                        aria-label={`Remove ${item.productName}`}
-                        onClick={() => onRemoveItem(item.lineKey)}
-                        className="rounded-lg p-1.5 text-muted-foreground transition hover:bg-destructive/10 hover:text-destructive cursor-pointer"
-                      >
-                        <Trash2 className="h-4 w-4" />
-                      </button>
-                    </div>
-
-                    {/* Inline Packaging Switcher */}
-                    {onReplaceItem && (
-                      <label className="block text-[11px] text-muted-foreground">
-                        Packaging
-                        <select
-                          aria-label={`Packaging for ${item.productName}`}
-                          value={getCurrentPackSelectKey(item)}
-                          onChange={(e) => handlePackagingChange(item, e.target.value)}
-                          className="mt-1 w-full rounded-lg border border-input bg-card px-2.5 py-1.5 text-xs text-foreground outline-none focus:border-primary"
-                        >
-                          {activeVariants.length > 0 && (
-                            <optgroup label="Configured Packaging">
-                              {activeVariants.map((v) => {
-                                const parsed = parseConfiguredVariant(v, item.categoryFamily);
-                                return (
-                                  <option key={v.id} value={`variant:${v.id}`}>
-                                    {parsed.displayName}
-                                  </option>
-                                );
-                              })}
-                            </optgroup>
+                  return (
+                    <div
+                      key={item.lineKey}
+                      className="rounded-xl border border-border bg-background/60 p-3 space-y-2.5"
+                    >
+                      <div className="flex items-start justify-between gap-2.5">
+                        <div className="flex items-start gap-2.5 min-w-0">
+                          {item.imgUrl ? (
+                            <img
+                              src={item.imgUrl}
+                              alt={item.productName}
+                              className="h-11 w-11 shrink-0 rounded-lg border border-border object-cover"
+                            />
+                          ) : (
+                            <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-lg border border-border bg-accent font-display text-base text-gold">
+                              {item.productName.slice(0, 1)}
+                            </div>
                           )}
-                          <optgroup label="Standard Options">
-                            {visibleStdOptions.map((opt) => (
-                              <option key={opt.key} value={opt.key}>
-                                {opt.label}
-                              </option>
-                            ))}
-                          </optgroup>
-                        </select>
-                      </label>
-                    )}
-
-                    <div className="flex flex-wrap items-center justify-between gap-3 border-t border-border pt-3">
-                      <div className="flex items-center gap-1.5">
+                          <div className="min-w-0">
+                            <h3 className="text-sm font-semibold leading-snug text-foreground truncate">
+                              {item.productName}
+                            </h3>
+                            <p className="mt-0.5 text-[11px] text-muted-foreground">
+                              <span className="font-medium text-foreground/90 tabular-nums">
+                                {formatQty(item.totalQuantity)} {item.baseUnit}
+                              </span>
+                              {" · "}
+                              {item.packagingLabel}
+                            </p>
+                            {lineCalc && (
+                              <p className="mt-0.5 text-[11px] text-muted-foreground tabular-nums">
+                                {lineCalc.unitRatePaise !== null && lineCalc.unitRatePaise > 0
+                                  ? `${formatINR(lineCalc.unitRatePaise)}${lineCalc.rateUnitConfirmed ? `/${lineCalc.rateUnit === "litres" ? "L" : "kg"}` : ""}`
+                                  : "Rate pending"}
+                                {lineCalc.productCostPaise !== null && (
+                                  <>
+                                    {" · "}
+                                    <span className="font-semibold text-foreground">
+                                      {formatINR(lineCalc.productCostPaise)}
+                                    </span>
+                                  </>
+                                )}
+                              </p>
+                            )}
+                          </div>
+                        </div>
                         <button
                           type="button"
-                          aria-label={`Decrease quantity for ${item.productName}`}
-                          onClick={() =>
-                            onUpdateQty(item.lineKey, Math.max(1, editableValue - 1))
-                          }
-                          className="rounded-md border border-border bg-card p-1.5 text-foreground hover:border-primary cursor-pointer"
+                          aria-label={`Remove ${item.productName}`}
+                          onClick={() => onRemoveItem(item.lineKey)}
+                          className="shrink-0 rounded-md p-1 text-muted-foreground transition hover:bg-destructive/10 hover:text-destructive cursor-pointer"
                         >
-                          <Minus className="h-3.5 w-3.5" />
+                          <Trash2 className="h-3.5 w-3.5" />
                         </button>
-                        <input
-                          type="number"
-                          min="0.1"
-                          step="any"
-                          aria-label={`Quantity for ${item.productName}`}
-                          value={editableValue}
-                          onChange={(e) => {
-                            const val = Number(e.target.value);
-                            if (Number.isFinite(val) && val > 0) {
-                              onUpdateQty(item.lineKey, val);
+                      </div>
+
+                      {/* Compact Packaging & Quantity Controls */}
+                      <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border/60 pt-2">
+                        <div className="flex items-center gap-1">
+                          <button
+                            type="button"
+                            aria-label={`Decrease quantity for ${item.productName}`}
+                            onClick={() =>
+                              onUpdateQty(item.lineKey, Math.max(1, editableValue - 1))
                             }
-                          }}
-                          className="w-20 rounded-md border border-input bg-card px-2 py-1 text-center text-sm text-foreground tabular-nums outline-none focus:border-primary"
-                        />
-                        <button
-                          type="button"
-                          aria-label={`Increase quantity for ${item.productName}`}
-                          onClick={() => onUpdateQty(item.lineKey, editableValue + 1)}
-                          className="rounded-md border border-border bg-card p-1.5 text-foreground hover:border-primary cursor-pointer"
-                        >
-                          <Plus className="h-3.5 w-3.5" />
-                        </button>
-                        <span className="ml-1 text-xs text-muted-foreground">{editableLabel}</span>
+                            className="rounded-md border border-border bg-card p-1 text-foreground hover:border-primary cursor-pointer"
+                          >
+                            <Minus className="h-3 w-3" />
+                          </button>
+                          <input
+                            type="number"
+                            min="0.1"
+                            step="any"
+                            aria-label={`Quantity for ${item.productName}`}
+                            value={editableValue}
+                            onChange={(e) => {
+                              const val = Number(e.target.value);
+                              if (Number.isFinite(val) && val > 0) {
+                                onUpdateQty(item.lineKey, val);
+                              }
+                            }}
+                            className="w-16 rounded-md border border-input bg-card px-1.5 py-0.5 text-center text-xs text-foreground tabular-nums outline-none focus:border-primary"
+                          />
+                          <button
+                            type="button"
+                            aria-label={`Increase quantity for ${item.productName}`}
+                            onClick={() => onUpdateQty(item.lineKey, editableValue + 1)}
+                            className="rounded-md border border-border bg-card p-1 text-foreground hover:border-primary cursor-pointer"
+                          >
+                            <Plus className="h-3 w-3" />
+                          </button>
+                          <span className="ml-0.5 text-[11px] text-muted-foreground">
+                            {editableLabel}
+                          </span>
+                        </div>
+
+                        {onReplaceItem && (
+                          <select
+                            aria-label={`Packaging for ${item.productName}`}
+                            value={getCurrentPackSelectKey(item)}
+                            onChange={(e) => handlePackagingChange(item, e.target.value)}
+                            className="min-w-0 max-w-full flex-1 sm:flex-none sm:max-w-[200px] rounded-md border border-input bg-card px-2 py-1 text-[11px] text-foreground outline-none focus:border-primary"
+                          >
+                            {activeVariants.length > 0 && (
+                              <optgroup label="Configured Packaging">
+                                {activeVariants.map((v) => {
+                                  const parsed = parseConfiguredVariant(v, item.categoryFamily);
+                                  return (
+                                    <option key={v.id} value={`variant:${v.id}`}>
+                                      {parsed.displayName}
+                                    </option>
+                                  );
+                                })}
+                              </optgroup>
+                            )}
+                            <optgroup label="Standard Options">
+                              {visibleStdOptions.map((opt) => (
+                                <option key={opt.key} value={opt.key}>
+                                  {opt.label}
+                                </option>
+                              ))}
+                            </optgroup>
+                          </select>
+                        )}
                       </div>
 
-                      <div className="text-right">
-                        <p className="text-[11px] uppercase tracking-wider text-muted-foreground">
-                          Total
+                      {lineCalc && !lineCalc.moqMet && lineCalc.moqMessage && (
+                        <p className="text-[11px] font-medium text-amber-300" role="alert">
+                          {lineCalc.moqMessage}
                         </p>
-                        <p className="text-sm font-semibold text-foreground tabular-nums">
-                          {formatQty(item.totalQuantity)} {item.baseUnit}
-                        </p>
-                      </div>
+                      )}
                     </div>
-
-                    {/* Line Price Details */}
-                    {lineCalc && (
-                      <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border/60 pt-2 text-[11px] text-muted-foreground">
-                        <span>
-                          {lineCalc.unitRatePaise !== null && lineCalc.unitRatePaise > 0
-                            ? `Rate: ${formatINR(lineCalc.unitRatePaise)}${lineCalc.rateUnitConfirmed ? `/${lineCalc.rateUnit === "litres" ? "L" : "kg"}` : ""} · Base: ${formatINR(lineCalc.productCostPaise ?? 0)} · GST (5%): ${formatINR(lineCalc.gstPaise ?? 0)}`
-                            : "Rate: Requires confirmation"}
-                          {lineCalc.packagingCostPaise !== null
-                            ? ` · Packaging: ${formatINR(lineCalc.packagingCostPaise)}`
-                            : " · Packaging: To be confirmed"}
-                        </span>
-                        <span className="font-medium text-foreground tabular-nums">
-                          {lineCalc.lineTotalPaise !== null
-                            ? `${formatINR(lineCalc.lineTotalPaise)} (incl. 5% GST)`
-                            : "Est. pending"}
-                        </span>
-                      </div>
-                    )}
-
-                    {lineCalc && !lineCalc.moqMet && lineCalc.moqMessage && (
-                      <p className="text-[11px] font-medium text-amber-300" role="alert">
-                        {lineCalc.moqMessage}
-                      </p>
-                    )}
-                  </div>
-                );
-              })}
-
-              {/* Quick Delivery Location in Cart for Live Transport Estimate */}
-              <div className="rounded-xl border border-border bg-background/50 p-3.5 space-y-2">
-                <p className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-widest text-muted-foreground">
-                  <MapPin className="h-3.5 w-3.5 text-primary" /> Estimate Transportation
-                </p>
-                <div className="grid gap-2.5 sm:grid-cols-2">
-                  <select
-                    aria-label="Cart delivery state"
-                    value={deliveryState}
-                    onChange={(e) => updateLocation({ state: e.target.value })}
-                    className="min-w-0 w-full rounded-lg border border-input bg-card px-2.5 py-2 text-xs text-foreground outline-none focus:border-primary"
-                  >
-                    <option value="">Select delivery state…</option>
-                    {INDIAN_STATES.map((st) => (
-                      <option key={st} value={st}>
-                        {st}
-                      </option>
-                    ))}
-                  </select>
-                  <input
-                    type="text"
-                    inputMode="numeric"
-                    maxLength={6}
-                    aria-label="Cart delivery PIN code"
-                    placeholder="PIN code (e.g. 302013)"
-                    value={deliveryPincode}
-                    onChange={(e) =>
-                      updateLocation({ pincode: e.target.value.replace(/\D/g, "").slice(0, 6) })
-                    }
-                    className="min-w-0 w-full rounded-lg border border-input bg-card px-2.5 py-2 text-xs text-foreground outline-none focus:border-primary tabular-nums"
-                  />
-                </div>
+                  );
+                })}
               </div>
 
-              {/* Unit-Separated Quantity + Dynamic Price Summary */}
-              {estimate && (
-                <div className="rounded-xl border border-primary/25 bg-primary/5 p-4 space-y-3">
-                  <p className="text-xs font-semibold uppercase tracking-widest text-primary">
-                    Order Summary &amp; Price Estimate
-                  </p>
-                  <ul className="space-y-1 text-xs">
-                    {unitSummary.map((row) => (
-                      <li key={row.unit} className="flex items-center justify-between">
-                        <span className="text-muted-foreground">
-                          {row.lineCount} {row.lineCount === 1 ? "line" : "lines"} ({row.unit})
-                        </span>
-                        <span className="font-semibold text-foreground tabular-nums">
-                          {formatQty(row.total)} {row.unit}
-                        </span>
-                      </li>
-                    ))}
-                  </ul>
+              {/* C. Compact Collapsible Delivery Location */}
+              <div className="rounded-xl border border-border bg-background/50">
+                <button
+                  type="button"
+                  aria-expanded={locationOpen}
+                  onClick={() => setLocationOpen((v) => !v)}
+                  className="flex w-full items-center justify-between gap-2 px-3 py-2.5 text-left cursor-pointer"
+                >
+                  <span className="flex items-center gap-1.5 min-w-0 text-xs">
+                    <MapPin className="h-3.5 w-3.5 shrink-0 text-primary" />
+                    <span className="font-medium text-foreground">Delivery Location</span>
+                    <span className="truncate text-[11px] text-muted-foreground">
+                      {deliveryState || deliveryPincode
+                        ? `· ${[deliveryState, deliveryPincode].filter(Boolean).join(" · ")}`
+                        : "· Optional"}
+                    </span>
+                  </span>
+                  <ChevronDown
+                    className={`h-3.5 w-3.5 shrink-0 text-muted-foreground transition-transform ${
+                      locationOpen ? "rotate-180" : ""
+                    }`}
+                  />
+                </button>
+                {locationOpen && (
+                  <div className="grid gap-2 border-t border-border/60 px-3 py-2.5 sm:grid-cols-2">
+                    <select
+                      aria-label="Cart delivery state"
+                      value={deliveryState}
+                      onChange={(e) => updateLocation({ state: e.target.value })}
+                      className="min-w-0 w-full rounded-lg border border-input bg-card px-2.5 py-1.5 text-xs text-foreground outline-none focus:border-primary"
+                    >
+                      <option value="">Select delivery state…</option>
+                      {INDIAN_STATES.map((st) => (
+                        <option key={st} value={st}>
+                          {st}
+                        </option>
+                      ))}
+                    </select>
+                    <input
+                      type="text"
+                      inputMode="numeric"
+                      maxLength={6}
+                      aria-label="Cart delivery PIN code"
+                      placeholder="PIN code (e.g. 302013)"
+                      value={deliveryPincode}
+                      onChange={(e) =>
+                        updateLocation({ pincode: e.target.value.replace(/\D/g, "").slice(0, 6) })
+                      }
+                      className="min-w-0 w-full rounded-lg border border-input bg-card px-2.5 py-1.5 text-xs text-foreground outline-none focus:border-primary tabular-nums"
+                    />
+                  </div>
+                )}
+              </div>
 
-                  <dl className="space-y-1.5 border-t border-border pt-2.5 text-xs">
-                    <div className="flex justify-between">
-                      <dt className="text-muted-foreground">Base Product Cost</dt>
+              {/* B. Minimal Price Summary */}
+              {estimate && (
+                <div className="rounded-xl border border-border bg-background/60 p-3 space-y-2.5">
+                  {unitSummary.length > 0 && (
+                    <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border/60 pb-2 text-[11px] text-muted-foreground">
+                      <span>Total Quantity</span>
+                      <span className="flex flex-wrap items-center gap-2 font-medium text-foreground tabular-nums">
+                        {unitSummary.map((row) => (
+                          <span key={row.unit}>
+                            {formatQty(row.total)} {row.unit}
+                          </span>
+                        ))}
+                      </span>
+                    </div>
+                  )}
+                  <dl className="space-y-1.5 text-xs">
+                    <div className="flex justify-between gap-2">
+                      <dt className="text-muted-foreground">Product Subtotal</dt>
                       <dd className="font-medium text-foreground tabular-nums">
                         {estimate.totalOilAndGoodsPaise !== null
                           ? formatINR(estimate.totalOilAndGoodsPaise)
-                          : "Requires confirmation"}
+                          : "Pending Confirmation"}
                       </dd>
                     </div>
-                    <div className="flex justify-between">
+                    <div className="flex justify-between gap-2">
                       <dt className="text-muted-foreground">GST (5%)</dt>
                       <dd className="font-medium text-foreground tabular-nums">
                         {estimate.totalGstPaise !== null
                           ? formatINR(estimate.totalGstPaise)
-                          : "Requires confirmation"}
+                          : "Pending Confirmation"}
                       </dd>
                     </div>
                     <div className="flex justify-between gap-2">
                       <dt className="text-muted-foreground">Packaging Charges</dt>
-                      <dd className="text-right font-medium text-foreground tabular-nums">
+                      <dd className="text-right font-medium tabular-nums">
                         {estimate.packagingStatus === "confirmed" ? (
-                          formatINR(estimate.totalPackagingPaise)
-                        ) : estimate.packagingStatus === "partial" ? (
-                          <span className="text-amber-300">
-                            {formatINR(estimate.totalPackagingPaise)} + {PACKAGING_TBC_MESSAGE}
+                          <span className="text-foreground">
+                            {formatINR(estimate.totalPackagingPaise)}
                           </span>
                         ) : (
-                          <span className="text-amber-300">{PACKAGING_TBC_MESSAGE}</span>
+                          <span className="text-amber-300">Pending Confirmation</span>
                         )}
                       </dd>
                     </div>
                     <div className="flex justify-between gap-2">
-                      <dt className="text-muted-foreground">
-                        Transportation
-                        {estimate.transportZoneName ? ` (${estimate.transportZoneName})` : ""}
-                      </dt>
-                      <dd className="text-right font-medium text-foreground tabular-nums">
+                      <dt className="text-muted-foreground">Transportation Charges</dt>
+                      <dd className="text-right font-medium tabular-nums">
                         {estimate.transportStatus === "free" ? (
-                          "Free"
+                          <span className="text-foreground">Free</span>
                         ) : estimate.transportStatus === "estimated" &&
                           estimate.transportChargePaise !== null ? (
-                          formatINR(estimate.transportChargePaise)
+                          <span className="text-foreground">
+                            {formatINR(estimate.transportChargePaise)}
+                          </span>
                         ) : estimate.transportStatus === "unserviceable" ? (
-                          "Unavailable"
+                          <span className="text-muted-foreground">Unavailable</span>
                         ) : (
-                          <span className="text-amber-300">{TRANSPORT_TBC_MESSAGE}</span>
+                          <span className="text-amber-300">Pending Confirmation</span>
                         )}
                       </dd>
                     </div>
-                    {estimate.otherCharges.map((chg) => (
-                      <div key={chg.id} className="flex justify-between">
-                        <dt className="text-muted-foreground">{chg.label}</dt>
-                        <dd className="font-medium text-foreground tabular-nums">
-                          {formatINR(chg.amountPaise)}
-                        </dd>
-                      </div>
-                    ))}
-                    <div className="flex items-start justify-between gap-2 border-t border-border pt-2 text-sm font-semibold">
-                      <dt className="text-foreground">
-                        <span>
-                          {estimate.hasPendingCharges
-                            ? "Estimated Subtotal (incl. 5% GST)"
-                            : "Estimated Grand Total (incl. 5% GST)"}
+                    <div className="flex items-start justify-between gap-2 border-t border-border pt-2">
+                      <dt>
+                        <span className="text-sm font-semibold text-foreground">
+                          Estimated Total
                         </span>
-                        {estimate.hasPendingCharges && estimate.pendingChargeLabels.length > 0 && (
-                          <span className="mt-0.5 block text-[11px] font-normal text-muted-foreground">
-                            Excluding pending {estimate.pendingChargeLabels.join(" & ")} charges
-                          </span>
-                        )}
+                        <span className="block text-[11px] text-muted-foreground/80">
+                          {estimate.hasPendingCharges
+                            ? "Excludes pending charges · Final payable confirmed on quotation"
+                            : "Estimated · Final payable confirmed on quotation"}
+                        </span>
                       </dt>
-                      <dd className="text-primary tabular-nums shrink-0">
+                      <dd className="text-sm font-semibold text-primary tabular-nums shrink-0">
                         {estimate.estimatedGrandTotalPaise !== null
                           ? formatINR(estimate.estimatedGrandTotalPaise)
-                          : "Confirmation Required"}
+                          : "Pending Confirmation"}
                       </dd>
                     </div>
                   </dl>
 
-                  <p className="rounded-lg border border-amber-500/25 bg-amber-500/10 px-3 py-2 text-[11px] leading-relaxed text-amber-200">
-                    {PENDING_CHARGES_NOTICE}
+                  {/* D. Single-line Delivery Estimate */}
+                  <p className="flex items-center gap-1.5 border-t border-border/60 pt-2 text-[11px] text-muted-foreground">
+                    <Truck className="h-3.5 w-3.5 shrink-0 text-primary" />
+                    <span className="truncate">
+                      Estimated delivery: <strong className="text-foreground/90">{estimate.deliveryTimeline.label}</strong>
+                    </span>
                   </p>
 
-                  {/* Delivery Window */}
-                  <div className="flex items-start gap-2 rounded-lg border border-border/80 bg-background/60 px-3 py-2 text-xs">
-                    <Truck className="mt-0.5 h-3.5 w-3.5 shrink-0 text-primary" />
-                    <div>
-                      <p className="font-medium text-foreground">
-                        Delivery: {estimate.deliveryTimeline.label}
-                      </p>
-                      <p className="text-[11px] text-muted-foreground">
-                        {estimate.deliveryTimeline.detail}
-                      </p>
-                    </div>
-                  </div>
-
                   {estimate.validationErrors.length > 0 && (
-                    <p className="flex items-start gap-1.5 text-xs text-amber-300" role="alert">
+                    <p className="flex items-start gap-1.5 text-[11px] text-amber-300" role="alert">
                       <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
                       <span>{estimate.validationErrors[0]}</span>
                     </p>
                   )}
-
-                  <p className="text-[11px] text-muted-foreground">{EX_FACTORY_PRICING_NOTE}</p>
                 </div>
               )}
             </div>
@@ -1380,7 +1360,7 @@ export function OrderBasketDrawer({
 
         {/* Footer Actions */}
         {step !== "success" && items.length > 0 && (
-          <div className="basket-actions border-t border-border bg-background/80 px-6 py-4">
+          <div className="basket-actions shrink-0 border-t border-border bg-background/90 px-4 py-3">
             {step === "basket" ? (
               <div className="flex flex-wrap items-center justify-between gap-3">
                 <button

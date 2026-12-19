@@ -1,11 +1,15 @@
 import { useEffect, useState, type FormEvent } from "react";
 import {
+  Bell,
+  CheckCheck,
   CheckCircle2,
   ChevronDown,
+  HelpCircle,
   LogOut,
   MapPin,
   MessageSquare,
   Package,
+  Pencil,
   Plus,
   RefreshCw,
   RotateCcw,
@@ -24,8 +28,10 @@ import {
   customerSignOutFn,
   deleteMyAddressFn,
   fetchMyAddressesFn,
+  fetchMyNotificationsFn,
   fetchMyOrdersFn,
   getGuestTrackedOrdersFn,
+  markMyNotificationsReadFn,
   requestBuyerAuthOtpFn,
   requestLinkGuestOrdersOtpFn,
   respondGuestOrderQuotationFn,
@@ -41,10 +47,16 @@ import type {
   CustomerPrincipal,
 } from "@backend/services/customer-portal.server";
 import type { TrackedOrderRecord } from "@backend/services/order-workflow.server";
-import { formatDateIN, formatINR, type CustomerAddressRecord } from "@backend/models/types";
+import {
+  formatDateIN,
+  formatINR,
+  type CustomerAddressRecord,
+  type CustomerNotificationRecord,
+} from "@backend/models/types";
 import { INDIAN_STATES } from "@backend/models/pricing";
 import { formatQty } from "@frontend/services/cart";
 import { OrderProgressTracker } from "./OrderProgressTracker";
+import { CompactNotificationList, dedupeNotifications } from "./NotificationBell";
 
 const btnGold =
   "inline-flex items-center justify-center gap-2 rounded-lg bg-gold px-4 py-2 text-xs sm:text-sm font-medium text-primary-foreground shadow-gold transition hover:brightness-110 disabled:cursor-not-allowed disabled:opacity-60 cursor-pointer";
@@ -116,7 +128,14 @@ const REORDERABLE_ORDER_STATUSES = new Set<string>([
   "Cancelled",
 ]);
 
-type BuyerTab = "orders" | "addresses" | "profile";
+type BuyerTab = "orders" | "account" | "notifications" | "support";
+
+function getInitials(name: string): string {
+  const parts = name.trim().split(/\s+/).filter(Boolean);
+  if (parts.length === 0) return "B";
+  if (parts.length === 1) return parts[0]!.slice(0, 2).toUpperCase();
+  return `${parts[0]![0] ?? ""}${parts[1]![0] ?? ""}`.toUpperCase();
+}
 
 export function MyOrdersDrawer({
   open,
@@ -145,8 +164,10 @@ export function MyOrdersDrawer({
 }) {
   const [authMode, setAuthMode] = useState<"signin" | "signup">("signin");
   const [authOtpStage, setAuthOtpStage] = useState<"input" | "verify">("input");
-  const [accountInfoOpen, setAccountInfoOpen] = useState(false);
+  const [editingAccount, setEditingAccount] = useState(false);
   const [linkSectionOpen, setLinkSectionOpen] = useState(false);
+  const [notifications, setNotifications] = useState<CustomerNotificationRecord[]>([]);
+  const [unreadNotifCount, setUnreadNotifCount] = useState(0);
   const [authEmail, setAuthEmail] = useState("");
   const [authOtpCode, setAuthOtpCode] = useState("");
   const [signUpDetails, setSignUpDetails] = useState({
@@ -220,7 +241,11 @@ export function MyOrdersDrawer({
   async function loadDashboardData() {
     setLoadingOrders(true);
     setError("");
-    const [ordRes, addrRes] = await Promise.all([fetchMyOrdersFn(), fetchMyAddressesFn()]);
+    const [ordRes, addrRes, notifRes] = await Promise.all([
+      fetchMyOrdersFn(),
+      fetchMyAddressesFn(),
+      fetchMyNotificationsFn().catch(() => null),
+    ]);
     if (ordRes.ok) {
       setOrders(ordRes.data);
     } else {
@@ -229,7 +254,45 @@ export function MyOrdersDrawer({
     if (addrRes.ok) {
       setAddresses(addrRes.data);
     }
+    if (notifRes && notifRes.ok) {
+      const deduped = dedupeNotifications(notifRes.data.notifications);
+      setNotifications(deduped);
+      setUnreadNotifCount(deduped.filter((n) => !n.isRead).length);
+    }
     setLoadingOrders(false);
+  }
+
+  async function handleMarkAllNotificationsRead() {
+    if (unreadNotifCount === 0) return;
+    const res = await markMyNotificationsReadFn({ data: {} });
+    if (res.ok) {
+      const nowIso = new Date().toISOString();
+      setNotifications((prev) =>
+        prev.map((n) => (n.isRead ? n : { ...n, isRead: true, readAt: nowIso })),
+      );
+      setUnreadNotifCount(0);
+      onNotificationsChanged?.();
+    }
+  }
+
+  function handleSelectNotification(item: CustomerNotificationRecord) {
+    if (!item.isRead) {
+      const nowIso = new Date().toISOString();
+      setNotifications((prev) =>
+        prev.map((n) => (n.id === item.id ? { ...n, isRead: true, readAt: nowIso } : n)),
+      );
+      setUnreadNotifCount((c) => Math.max(0, c - 1));
+      void markMyNotificationsReadFn({ data: { notificationId: item.id } });
+      onNotificationsChanged?.();
+    }
+    setActiveTab("orders");
+    const targetOrderNum = item.orderNumber;
+    if (targetOrderNum) {
+      const matched = orders.find(
+        (o) => o.orderNumber.toLowerCase() === targetOrderNum.toLowerCase(),
+      );
+      if (matched) setExpandedOrderId(matched.id);
+    }
   }
 
   async function loadGuestOrders() {
@@ -596,7 +659,8 @@ export function MyOrdersDrawer({
       return;
     }
     onAuthChange(res.data);
-    setNotice("Buyer profile saved.");
+    setEditingAccount(false);
+    setNotice("Account details saved.");
   }
 
   async function handleRequestLinkOtp(e: FormEvent) {
@@ -1308,235 +1372,97 @@ export function MyOrdersDrawer({
               )}
             </div>
           ) : (
-            <div className="space-y-4">
-              {/* Collapsible Account Information */}
-              <div className="rounded-xl border border-border bg-background/60">
+            <div className="space-y-3.5">
+              {/* 5-Item Compact Buyer Dashboard Navigation */}
+              <nav
+                aria-label="Buyer dashboard navigation"
+                className="flex flex-wrap items-center gap-1 rounded-xl border border-border bg-background p-1 text-xs font-medium"
+              >
                 <button
                   type="button"
-                  aria-expanded={accountInfoOpen}
-                  onClick={() => setAccountInfoOpen((v) => !v)}
-                  className="flex w-full items-center justify-between gap-2 px-3.5 py-2.5 text-left cursor-pointer"
+                  onClick={() => {
+                    setActiveTab("orders");
+                    setError("");
+                    setNotice("");
+                  }}
+                  className={`inline-flex flex-1 min-w-[92px] items-center justify-center gap-1.5 rounded-lg px-2 py-2 transition cursor-pointer ${
+                    activeTab === "orders"
+                      ? "bg-primary text-primary-foreground"
+                      : "text-muted-foreground hover:text-foreground"
+                  }`}
                 >
-                  <div className="min-w-0">
-                    <p className="text-xs font-semibold text-foreground">Account Information</p>
-                    <p className="truncate text-[11px] text-muted-foreground">
-                      {customer.businessName} · {customer.email}
-                    </p>
-                  </div>
-                  <ChevronDown
-                    className={`h-4 w-4 shrink-0 text-muted-foreground transition-transform ${
-                      accountInfoOpen ? "rotate-180" : ""
-                    }`}
-                  />
+                  <Package className="h-3.5 w-3.5 shrink-0" />
+                  <span className="truncate">My Orders</span>
                 </button>
-                {accountInfoOpen && (
-                  <div className="border-t border-border/70 px-3.5 py-3 text-xs space-y-2">
-                    <div className="grid gap-1.5 sm:grid-cols-2">
-                      <p className="text-muted-foreground">
-                        <span className="text-foreground font-medium">Buyer:</span>{" "}
-                        {customer.contactPerson} ({customer.businessName})
-                      </p>
-                      <p className="text-muted-foreground break-all">
-                        <span className="text-foreground font-medium">Email:</span> {customer.email}
-                      </p>
-                      <p className="text-muted-foreground">
-                        <span className="text-foreground font-medium">Mobile:</span>{" "}
-                        {customer.phone || "Not provided"}
-                      </p>
-                    </div>
-                    <div className="pt-1">
-                      <button
-                        type="button"
-                        onClick={handleSignOut}
-                        disabled={busy}
-                        className={btnGhost}
-                      >
-                        <LogOut className="h-3.5 w-3.5" /> Sign Out
-                      </button>
-                    </div>
-                  </div>
-                )}
-              </div>
-
-              {/* 3 Primary Dashboard Navigation Tabs */}
-              <div className="grid grid-cols-3 gap-1 rounded-xl border border-border bg-background p-1 text-xs font-medium">
-                {(
-                  [
-                    ["orders", `Orders (${orders.length})`, Package],
-                    ["addresses", `Addresses (${addresses.length})`, MapPin],
-                    ["profile", "Profile", User],
-                  ] as const
-                ).map(([tabId, label, Icon]) => (
-                  <button
-                    key={tabId}
-                    type="button"
-                    onClick={() => {
-                      setActiveTab(tabId);
-                      setError("");
-                      setNotice("");
-                    }}
-                    className={`inline-flex items-center justify-center gap-1.5 rounded-lg py-2 px-2 transition cursor-pointer ${
-                      activeTab === tabId
-                        ? "bg-primary text-primary-foreground"
-                        : "text-muted-foreground hover:text-foreground"
-                    }`}
-                  >
-                    <Icon className="h-3.5 w-3.5 shrink-0" />
-                    <span className="truncate">{label}</span>
-                  </button>
-                ))}
-              </div>
-
-              {/* Collapsible Link Guest Orders Section */}
-              <div className="rounded-xl border border-border bg-background/50">
                 <button
                   type="button"
-                  aria-expanded={linkSectionOpen}
-                  onClick={() => setLinkSectionOpen((v) => !v)}
-                  className="flex w-full items-center justify-between gap-2 px-3.5 py-2.5 text-left text-xs cursor-pointer"
+                  onClick={() => {
+                    setActiveTab("account");
+                    setError("");
+                    setNotice("");
+                  }}
+                  className={`inline-flex flex-1 min-w-[92px] items-center justify-center gap-1.5 rounded-lg px-2 py-2 transition cursor-pointer ${
+                    activeTab === "account"
+                      ? "bg-primary text-primary-foreground"
+                      : "text-muted-foreground hover:text-foreground"
+                  }`}
                 >
-                  <span className="font-medium text-foreground">Link Guest Orders</span>
-                  <ChevronDown
-                    className={`h-4 w-4 shrink-0 text-muted-foreground transition-transform ${
-                      linkSectionOpen ? "rotate-180" : ""
-                    }`}
-                  />
+                  <User className="h-3.5 w-3.5 shrink-0" />
+                  <span className="truncate">My Account</span>
                 </button>
-                {linkSectionOpen && (
-                  <div className="border-t border-border/70 px-3.5 py-2.5 space-y-2.5">
-                    <p className="text-[11px] leading-snug text-muted-foreground/80">
-                      Import previous guest orders via OTP.
-                    </p>
-
-                    {linkStage === "contact" ? (
-                      <form onSubmit={handleRequestLinkOtp} className="space-y-3">
-                        <div className="grid grid-cols-2 gap-1 rounded-lg border border-border bg-card p-1 text-xs font-medium">
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setLinkBy("email");
-                              setError("");
-                            }}
-                            className={`rounded-md py-1.5 transition cursor-pointer ${
-                              linkBy === "email"
-                                ? "bg-primary text-primary-foreground"
-                                : "text-muted-foreground hover:text-foreground"
-                            }`}
-                          >
-                            By Email
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setLinkBy("phone");
-                              setError("");
-                            }}
-                            className={`rounded-md py-1.5 transition cursor-pointer ${
-                              linkBy === "phone"
-                                ? "bg-primary text-primary-foreground"
-                                : "text-muted-foreground hover:text-foreground"
-                            }`}
-                          >
-                            By Mobile (Legacy)
-                          </button>
-                        </div>
-
-                        {linkBy === "email" ? (
-                          <label className="block text-xs text-muted-foreground">
-                            Email Address *
-                            <input
-                              required
-                              type="email"
-                              value={linkEmail}
-                              onChange={(e) => setLinkEmail(e.target.value)}
-                              placeholder="orders@company.com"
-                              className={fieldCls}
-                            />
-                          </label>
-                        ) : (
-                          <label className="block text-xs text-muted-foreground">
-                            Mobile Number *
-                            <input
-                              required
-                              type="tel"
-                              value={linkPhone}
-                              onChange={(e) => setLinkPhone(e.target.value)}
-                              placeholder="+91 98XXXXXXXX"
-                              className={fieldCls}
-                            />
-                          </label>
-                        )}
-                        <button type="submit" disabled={busy} className={btnGold}>
-                          {busy ? "Checking guest orders…" : "Send Verification OTP"}
-                        </button>
-                      </form>
-                    ) : (
-                      <form onSubmit={handleVerifyLinkOtp} className="space-y-3">
-                        <p className="text-xs text-muted-foreground">
-                          Found{" "}
-                          <strong className="text-foreground">
-                            {linkOtpMeta?.linkableCount} guest order(s)
-                          </strong>{" "}
-                          matching{" "}
-                          <strong className="text-foreground break-all">
-                            {linkOtpMeta?.maskedEmail || linkOtpMeta?.maskedPhone}
-                          </strong>
-                          .
-                        </p>
-
-                        {linkOtpMeta?.deliveredViaProvider ? (
-                          <div className="rounded-lg border border-emerald-500/40 bg-emerald-500/10 p-2.5 text-xs text-emerald-300">
-                            A 6-digit verification code has been emailed to {linkOtpMeta.maskedEmail}.
-                          </div>
-                        ) : (
-                          <div className="rounded-lg border border-amber-500/40 bg-amber-500/10 p-2.5 text-xs text-amber-300 space-y-1">
-                            <p>Live email delivery is not yet configured on this server.</p>
-                            {import.meta.env.DEV && linkOtpMeta?.devPreviewOtp && (
-                              <p>
-                                Local verification code:{" "}
-                                <strong className="font-mono text-primary">
-                                  {linkOtpMeta.devPreviewOtp}
-                                </strong>
-                              </p>
-                            )}
-                          </div>
-                        )}
-
-                        <label className="block text-xs text-muted-foreground">
-                          6-Digit Verification OTP *
-                          <input
-                            required
-                            inputMode="numeric"
-                            maxLength={6}
-                            value={linkOtp}
-                            onChange={(e) =>
-                              setLinkOtp(e.target.value.replace(/\D/g, "").slice(0, 6))
-                            }
-                            placeholder="Enter 6-digit OTP"
-                            className={`${fieldCls} text-center font-mono tracking-[0.3em]`}
-                          />
-                        </label>
-                        <div className="flex flex-wrap gap-2">
-                          <button
-                            type="submit"
-                            disabled={busy || linkOtp.length !== 6}
-                            className={btnGold}
-                          >
-                            {busy ? "Linking…" : "Verify & Link Guest Orders"}
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => setLinkStage("contact")}
-                            className={btnGhost}
-                          >
-                            Back
-                          </button>
-                        </div>
-                      </form>
-                    )}
-                  </div>
-                )}
-              </div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setActiveTab("notifications");
+                    setError("");
+                    setNotice("");
+                  }}
+                  className={`inline-flex flex-1 min-w-[96px] items-center justify-center gap-1.5 rounded-lg px-2 py-2 transition cursor-pointer ${
+                    activeTab === "notifications"
+                      ? "bg-primary text-primary-foreground"
+                      : "text-muted-foreground hover:text-foreground"
+                  }`}
+                >
+                  <Bell className="h-3.5 w-3.5 shrink-0" />
+                  <span className="truncate">Notifications</span>
+                  {unreadNotifCount > 0 && (
+                    <span
+                      className={`inline-flex min-w-[16px] items-center justify-center rounded-full px-1 text-[10px] font-semibold tabular-nums ${
+                        activeTab === "notifications"
+                          ? "bg-primary-foreground/20 text-primary-foreground"
+                          : "bg-gold text-primary-foreground"
+                      }`}
+                    >
+                      {unreadNotifCount > 99 ? "99+" : unreadNotifCount}
+                    </span>
+                  )}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setActiveTab("support");
+                    setError("");
+                    setNotice("");
+                  }}
+                  className={`inline-flex flex-1 min-w-[96px] items-center justify-center gap-1.5 rounded-lg px-2 py-2 transition cursor-pointer ${
+                    activeTab === "support"
+                      ? "bg-primary text-primary-foreground"
+                      : "text-muted-foreground hover:text-foreground"
+                  }`}
+                >
+                  <HelpCircle className="h-3.5 w-3.5 shrink-0" />
+                  <span className="truncate">Help &amp; Support</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={handleSignOut}
+                  disabled={busy}
+                  className="inline-flex items-center justify-center gap-1 rounded-lg px-2.5 py-2 text-muted-foreground transition hover:bg-destructive/10 hover:text-destructive disabled:opacity-50 cursor-pointer"
+                >
+                  <LogOut className="h-3.5 w-3.5 shrink-0" />
+                  <span>Log Out</span>
+                </button>
+              </nav>
 
               {error && (
                 <p
@@ -1660,13 +1586,14 @@ export function MyOrdersDrawer({
                                 }
                                 className={btnGhost}
                               >
-                                {isExpanded ? "Hide Order" : "View Order"}
+                                {isExpanded ? "Close Details" : "View Details"}
                               </button>
                             </div>
 
+                            <OrderProgressTracker status={order.status} />
+
                             {isExpanded && (
                               <div className="space-y-2 border-t border-border/70 pt-2">
-                                <OrderProgressTracker status={order.status} />
 
                                 {/* Requested Products */}
                                 <div className="divide-y divide-border rounded-lg border border-border bg-card/70">
@@ -2060,254 +1987,579 @@ export function MyOrdersDrawer({
                 </div>
               )}
 
-              {/* TAB 2: SAVED BILLING & DELIVERY ADDRESSES */}
-              {activeTab === "addresses" && (
+              {/* TAB 2: UNIFIED MY ACCOUNT (PROFILE + DELIVERY ADDRESSES + LINK GUEST ORDERS) */}
+              {activeTab === "account" && (
                 <div className="space-y-3">
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <h3 className="text-sm font-semibold text-foreground">Saved Addresses</h3>
+                  {/* Account Header */}
+                  <div className="flex items-center justify-between gap-3 rounded-xl border border-border bg-background/60 p-3.5">
+                    <div className="flex items-center gap-3 min-w-0">
+                      <div
+                        aria-hidden="true"
+                        className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full border border-primary/40 bg-primary/15 text-xs font-semibold text-primary"
+                      >
+                        {getInitials(customer.contactPerson || customer.businessName)}
+                      </div>
+                      <div className="min-w-0">
+                        <p className="truncate text-sm font-semibold text-foreground">
+                          {customer.contactPerson || customer.businessName}
+                        </p>
+                        <p className="truncate text-[11px] text-muted-foreground">
+                          {customer.email}
+                        </p>
+                      </div>
+                    </div>
                     <button
                       type="button"
+                      aria-label={editingAccount ? "Close edit details" : "Edit account details"}
                       onClick={() => {
-                        setShowAddrForm((v) => !v);
-                        setAddrForm({
-                          id: "",
-                          addressType: "shipping",
-                          line1: "",
-                          line2: "",
-                          city: "",
-                          state: "",
-                          postalCode: "",
-                          isDefault: true,
-                        });
+                        setEditingAccount((v) => !v);
+                        setError("");
+                        setNotice("");
                       }}
-                      className={btnGold}
+                      className="shrink-0 rounded-lg border border-border p-2 text-muted-foreground transition hover:border-primary hover:text-primary cursor-pointer"
                     >
-                      <Plus className="h-3.5 w-3.5" />
-                      {showAddrForm ? "Close Form" : "Add Address"}
+                      <Pencil className="h-3.5 w-3.5" />
                     </button>
                   </div>
 
-                  {showAddrForm && (
-                    <form
-                      onSubmit={handleSaveAddress}
-                      className="rounded-xl border border-primary/30 bg-background/70 p-3.5 space-y-3"
-                    >
-                      <div className="grid gap-2.5 sm:grid-cols-2">
-                        <label className="text-xs text-muted-foreground">
-                          Address Type
-                          <select
-                            value={addrForm.addressType}
-                            onChange={(e) =>
-                              setAddrForm((f) => ({
-                                ...f,
-                                addressType: e.target.value as "billing" | "shipping",
-                              }))
-                            }
-                            className={fieldCls}
-                          >
-                            <option value="shipping">Delivery Address</option>
-                            <option value="billing">Billing Address</option>
-                          </select>
-                        </label>
-                        <label className="text-xs text-muted-foreground">
-                          PIN Code
-                          <input
-                            type="text"
-                            maxLength={6}
-                            value={addrForm.postalCode}
-                            onChange={(e) =>
-                              setAddrForm((f) => ({
-                                ...f,
-                                postalCode: e.target.value.replace(/\D/g, "").slice(0, 6),
-                              }))
-                            }
-                            placeholder="6-digit PIN"
-                            className={fieldCls}
-                          />
-                        </label>
-                        <label className="text-xs text-muted-foreground sm:col-span-2">
-                          Address Line 1 *
-                          <input
-                            required
-                            value={addrForm.line1}
-                            onChange={(e) => setAddrForm((f) => ({ ...f, line1: e.target.value }))}
-                            placeholder="Plot / street, industrial area"
-                            className={fieldCls}
-                          />
-                        </label>
-                        <label className="text-xs text-muted-foreground">
-                          City
-                          <input
-                            value={addrForm.city}
-                            onChange={(e) => setAddrForm((f) => ({ ...f, city: e.target.value }))}
-                            placeholder="City"
-                            className={fieldCls}
-                          />
-                        </label>
-                        <label className="text-xs text-muted-foreground">
-                          State
-                          <select
-                            value={addrForm.state}
-                            onChange={(e) => setAddrForm((f) => ({ ...f, state: e.target.value }))}
-                            className={fieldCls}
-                          >
-                            <option value="">Select state…</option>
-                            {INDIAN_STATES.map((st) => (
-                              <option key={st} value={st}>
-                                {st}
-                              </option>
-                            ))}
-                          </select>
-                        </label>
-                      </div>
-                      <label className="flex items-center gap-2 text-xs text-foreground cursor-pointer">
-                        <input
-                          type="checkbox"
-                          checked={addrForm.isDefault}
-                          onChange={(e) =>
-                            setAddrForm((f) => ({ ...f, isDefault: e.target.checked }))
-                          }
-                          className="accent-[var(--primary)]"
-                        />
-                        Set as default{" "}
-                        {addrForm.addressType === "billing" ? "billing" : "delivery"} address
-                      </label>
-                      <button type="submit" disabled={busy} className={btnGold}>
-                        {busy ? "Saving…" : "Save Address"}
-                      </button>
-                    </form>
-                  )}
-
-                  {addresses.length === 0 ? (
-                    <div className="rounded-xl border border-dashed border-border py-6 px-4 text-center text-[11px] text-muted-foreground/80">
-                      No saved addresses yet.
-                    </div>
-                  ) : (
-                    <div className="space-y-2.5">
-                      {addresses.map((addr) => (
-                        <div
-                          key={addr.id}
-                          className="flex items-start justify-between gap-3 rounded-xl border border-border bg-background/60 p-3.5 text-xs"
-                        >
+                  {!editingAccount ? (
+                    <>
+                      {/* Business Details */}
+                      <div className="rounded-xl border border-border bg-background/60 p-3.5 space-y-2">
+                        <p className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground/80">
+                          Business Details
+                        </p>
+                        <dl className="grid gap-2 text-xs sm:grid-cols-2">
                           <div>
-                            <div className="flex items-center gap-2">
-                              <span className="rounded-full border border-primary/35 bg-primary/10 px-2 py-0.5 text-[10px] font-semibold uppercase text-primary">
-                                {addr.addressType === "billing" ? "Billing" : "Delivery"}
-                              </span>
-                              {addr.isDefault && (
-                                <span className="text-[10px] text-emerald-400 font-medium">
-                                  Default
-                                </span>
-                              )}
-                            </div>
-                            <p className="mt-1.5 font-medium text-foreground">
-                              {[addr.line1, addr.line2, addr.city, addr.state, addr.postalCode]
-                                .filter(Boolean)
-                                .join(", ")}
-                            </p>
+                            <dt className="text-[11px] text-muted-foreground/80">
+                              Business / Company Name
+                            </dt>
+                            <dd className="font-medium text-foreground">
+                              {customer.businessName || "—"}
+                            </dd>
                           </div>
+                          <div>
+                            <dt className="text-[11px] text-muted-foreground/80">Contact Person</dt>
+                            <dd className="font-medium text-foreground">
+                              {customer.contactPerson || "—"}
+                            </dd>
+                          </div>
+                          <div>
+                            <dt className="text-[11px] text-muted-foreground/80">Mobile Number</dt>
+                            <dd className="font-medium text-foreground">
+                              {customer.phone || "Not provided"}
+                            </dd>
+                          </div>
+                          <div>
+                            <dt className="text-[11px] text-muted-foreground/80">GSTIN</dt>
+                            <dd className="font-mono font-medium text-foreground">
+                              {customer.gstin || "Not provided"}
+                            </dd>
+                          </div>
+                        </dl>
+                      </div>
+
+                      {/* Delivery Address */}
+                      <div className="rounded-xl border border-border bg-background/60 p-3.5 space-y-2">
+                        <p className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground/80">
+                          Delivery Address
+                        </p>
+                        {addresses.length === 0 ? (
+                          <p className="text-xs text-muted-foreground">
+                            No saved delivery address yet.
+                          </p>
+                        ) : (
+                          <ul className="space-y-1.5 text-xs">
+                            {addresses.map((addr) => (
+                              <li
+                                key={addr.id}
+                                className="flex items-start justify-between gap-2 rounded-lg border border-border/70 bg-card/60 px-2.5 py-2"
+                              >
+                                <div className="min-w-0">
+                                  <span className="text-[10px] font-semibold uppercase tracking-wider text-primary">
+                                    {addr.addressType === "billing" ? "Billing" : "Delivery"}
+                                    {addr.isDefault ? " · Default" : ""}
+                                  </span>
+                                  <p className="mt-0.5 text-foreground">
+                                    {formatCompactAddress(
+                                      [
+                                        addr.line1,
+                                        addr.line2,
+                                        addr.city,
+                                        addr.state,
+                                        addr.postalCode,
+                                      ]
+                                        .filter(Boolean)
+                                        .join(", "),
+                                    )}
+                                  </p>
+                                </div>
+                              </li>
+                            ))}
+                          </ul>
+                        )}
+                      </div>
+
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setEditingAccount(true);
+                          setError("");
+                          setNotice("");
+                        }}
+                        className={`${btnGold} w-full`}
+                      >
+                        Edit Details
+                      </button>
+
+                      {/* Collapsible Link Guest Orders inside My Account */}
+                      <div className="rounded-xl border border-border bg-background/50">
+                        <button
+                          type="button"
+                          aria-expanded={linkSectionOpen}
+                          onClick={() => setLinkSectionOpen((v) => !v)}
+                          className="flex w-full items-center justify-between gap-2 px-3.5 py-2.5 text-left text-xs cursor-pointer"
+                        >
+                          <span className="font-medium text-foreground">Link Guest Orders</span>
+                          <ChevronDown
+                            className={`h-3.5 w-3.5 shrink-0 text-muted-foreground transition-transform ${
+                              linkSectionOpen ? "rotate-180" : ""
+                            }`}
+                          />
+                        </button>
+                        {linkSectionOpen && (
+                          <div className="border-t border-border/70 px-3.5 py-2.5 space-y-2.5">
+                            <p className="text-[11px] text-muted-foreground/80">
+                              Import previous guest orders via OTP.
+                            </p>
+                            {linkStage === "contact" ? (
+                              <form onSubmit={handleRequestLinkOtp} className="space-y-2.5">
+                                <div className="grid grid-cols-2 gap-1 rounded-lg border border-border bg-card p-1 text-xs font-medium">
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      setLinkBy("email");
+                                      setError("");
+                                    }}
+                                    className={`rounded-md py-1.5 transition cursor-pointer ${
+                                      linkBy === "email"
+                                        ? "bg-primary text-primary-foreground"
+                                        : "text-muted-foreground hover:text-foreground"
+                                    }`}
+                                  >
+                                    By Email
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      setLinkBy("phone");
+                                      setError("");
+                                    }}
+                                    className={`rounded-md py-1.5 transition cursor-pointer ${
+                                      linkBy === "phone"
+                                        ? "bg-primary text-primary-foreground"
+                                        : "text-muted-foreground hover:text-foreground"
+                                    }`}
+                                  >
+                                    By Mobile (Legacy)
+                                  </button>
+                                </div>
+                                {linkBy === "email" ? (
+                                  <label className="block text-xs text-muted-foreground">
+                                    Email Address *
+                                    <input
+                                      required
+                                      type="email"
+                                      value={linkEmail}
+                                      onChange={(e) => setLinkEmail(e.target.value)}
+                                      placeholder="orders@company.com"
+                                      className={fieldCls}
+                                    />
+                                  </label>
+                                ) : (
+                                  <label className="block text-xs text-muted-foreground">
+                                    Mobile Number *
+                                    <input
+                                      required
+                                      type="tel"
+                                      value={linkPhone}
+                                      onChange={(e) => setLinkPhone(e.target.value)}
+                                      placeholder="+91 98XXXXXXXX"
+                                      className={fieldCls}
+                                    />
+                                  </label>
+                                )}
+                                <button type="submit" disabled={busy} className={btnGold}>
+                                  {busy ? "Checking…" : "Send Verification OTP"}
+                                </button>
+                              </form>
+                            ) : (
+                              <form onSubmit={handleVerifyLinkOtp} className="space-y-2.5">
+                                <p className="text-xs text-muted-foreground">
+                                  Found{" "}
+                                  <strong className="text-foreground">
+                                    {linkOtpMeta?.linkableCount} guest order(s)
+                                  </strong>{" "}
+                                  for{" "}
+                                  <strong className="text-foreground break-all">
+                                    {linkOtpMeta?.maskedEmail || linkOtpMeta?.maskedPhone}
+                                  </strong>
+                                  .
+                                </p>
+                                <label className="block text-xs text-muted-foreground">
+                                  6-Digit Verification OTP *
+                                  <input
+                                    required
+                                    inputMode="numeric"
+                                    maxLength={6}
+                                    value={linkOtp}
+                                    onChange={(e) =>
+                                      setLinkOtp(e.target.value.replace(/\D/g, "").slice(0, 6))
+                                    }
+                                    placeholder="Enter 6-digit OTP"
+                                    className={`${fieldCls} text-center font-mono tracking-[0.3em]`}
+                                  />
+                                </label>
+                                <div className="flex flex-wrap gap-2">
+                                  <button
+                                    type="submit"
+                                    disabled={busy || linkOtp.length !== 6}
+                                    className={btnGold}
+                                  >
+                                    {busy ? "Linking…" : "Verify & Link Guest Orders"}
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => setLinkStage("contact")}
+                                    className={btnGhost}
+                                  >
+                                    Back
+                                  </button>
+                                </div>
+                              </form>
+                            )}
+                          </div>
+                        )}
+                      </div>
+                    </>
+                  ) : (
+                    /* Unified Edit Details View (Business Details + Saved Delivery Addresses) */
+                    <div className="space-y-3">
+                      <form
+                        onSubmit={handleUpdateProfile}
+                        className="rounded-xl border border-border bg-background/60 p-3.5 space-y-3"
+                      >
+                        <div className="grid gap-2.5 sm:grid-cols-2">
+                          <label className="text-xs text-muted-foreground sm:col-span-2">
+                            Business Name *
+                            <input
+                              required
+                              value={profileForm.businessName}
+                              onChange={(e) =>
+                                setProfileForm((f) => ({ ...f, businessName: e.target.value }))
+                              }
+                              className={fieldCls}
+                            />
+                          </label>
+                          <label className="text-xs text-muted-foreground">
+                            Contact Person *
+                            <input
+                              required
+                              value={profileForm.contactPerson}
+                              onChange={(e) =>
+                                setProfileForm((f) => ({ ...f, contactPerson: e.target.value }))
+                              }
+                              className={fieldCls}
+                            />
+                          </label>
+                          <label className="text-xs text-muted-foreground">
+                            Mobile Number
+                            <input
+                              type="tel"
+                              value={profileForm.phone}
+                              onChange={(e) =>
+                                setProfileForm((f) => ({ ...f, phone: e.target.value }))
+                              }
+                              className={fieldCls}
+                            />
+                          </label>
+                          <label className="text-xs text-muted-foreground">
+                            GSTIN (Optional)
+                            <input
+                              maxLength={15}
+                              value={profileForm.gstin}
+                              onChange={(e) =>
+                                setProfileForm((f) => ({
+                                  ...f,
+                                  gstin: e.target.value.toUpperCase(),
+                                }))
+                              }
+                              className={`${fieldCls} font-mono uppercase`}
+                            />
+                          </label>
+                          <label className="text-xs text-muted-foreground">
+                            Email
+                            <input
+                              disabled
+                              value={customer.email}
+                              className={`${fieldCls} opacity-60 cursor-not-allowed`}
+                            />
+                          </label>
+                        </div>
+                        <div className="flex flex-wrap gap-2">
+                          <button type="submit" disabled={busy} className={btnGold}>
+                            {busy ? "Saving…" : "Save Changes"}
+                          </button>
                           <button
                             type="button"
-                            disabled={busy}
-                            aria-label="Delete address"
-                            onClick={() => void handleDeleteAddress(addr.id)}
-                            className="rounded-lg p-1.5 text-muted-foreground hover:bg-destructive/10 hover:text-destructive cursor-pointer"
+                            onClick={() => setEditingAccount(false)}
+                            className={btnGhost}
                           >
-                            <Trash2 className="h-4 w-4" />
+                            Cancel
                           </button>
                         </div>
-                      ))}
+                      </form>
+
+                      {/* Saved Delivery Addresses Editor */}
+                      <div className="rounded-xl border border-border bg-background/60 p-3.5 space-y-2.5">
+                        <div className="flex items-center justify-between gap-2">
+                          <p className="text-xs font-semibold text-foreground">
+                            Saved Delivery Addresses
+                          </p>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setShowAddrForm((v) => !v);
+                              setAddrForm({
+                                id: "",
+                                addressType: "shipping",
+                                line1: "",
+                                line2: "",
+                                city: "",
+                                state: "",
+                                postalCode: "",
+                                isDefault: true,
+                              });
+                            }}
+                            className={btnGhost}
+                          >
+                            <Plus className="h-3.5 w-3.5 text-primary" />
+                            {showAddrForm ? "Close" : "Add Address"}
+                          </button>
+                        </div>
+
+                        {showAddrForm && (
+                          <form
+                            onSubmit={handleSaveAddress}
+                            className="rounded-lg border border-primary/30 bg-card/70 p-3 space-y-2.5"
+                          >
+                            <div className="grid gap-2 sm:grid-cols-2">
+                              <label className="text-xs text-muted-foreground">
+                                Type
+                                <select
+                                  value={addrForm.addressType}
+                                  onChange={(e) =>
+                                    setAddrForm((f) => ({
+                                      ...f,
+                                      addressType: e.target.value as "billing" | "shipping",
+                                    }))
+                                  }
+                                  className={fieldCls}
+                                >
+                                  <option value="shipping">Delivery Address</option>
+                                  <option value="billing">Billing Address</option>
+                                </select>
+                              </label>
+                              <label className="text-xs text-muted-foreground">
+                                PIN Code
+                                <input
+                                  type="text"
+                                  maxLength={6}
+                                  value={addrForm.postalCode}
+                                  onChange={(e) =>
+                                    setAddrForm((f) => ({
+                                      ...f,
+                                      postalCode: e.target.value.replace(/\D/g, "").slice(0, 6),
+                                    }))
+                                  }
+                                  placeholder="6-digit PIN"
+                                  className={fieldCls}
+                                />
+                              </label>
+                              <label className="text-xs text-muted-foreground sm:col-span-2">
+                                Address Line 1 *
+                                <input
+                                  required
+                                  value={addrForm.line1}
+                                  onChange={(e) =>
+                                    setAddrForm((f) => ({ ...f, line1: e.target.value }))
+                                  }
+                                  placeholder="Plot / street, industrial area"
+                                  className={fieldCls}
+                                />
+                              </label>
+                              <label className="text-xs text-muted-foreground">
+                                City
+                                <input
+                                  value={addrForm.city}
+                                  onChange={(e) =>
+                                    setAddrForm((f) => ({ ...f, city: e.target.value }))
+                                  }
+                                  placeholder="City"
+                                  className={fieldCls}
+                                />
+                              </label>
+                              <label className="text-xs text-muted-foreground">
+                                State
+                                <select
+                                  value={addrForm.state}
+                                  onChange={(e) =>
+                                    setAddrForm((f) => ({ ...f, state: e.target.value }))
+                                  }
+                                  className={fieldCls}
+                                >
+                                  <option value="">Select state…</option>
+                                  {INDIAN_STATES.map((st) => (
+                                    <option key={st} value={st}>
+                                      {st}
+                                    </option>
+                                  ))}
+                                </select>
+                              </label>
+                            </div>
+                            <label className="flex items-center gap-2 text-xs text-foreground cursor-pointer">
+                              <input
+                                type="checkbox"
+                                checked={addrForm.isDefault}
+                                onChange={(e) =>
+                                  setAddrForm((f) => ({ ...f, isDefault: e.target.checked }))
+                                }
+                                className="accent-[var(--primary)]"
+                              />
+                              Set as default
+                            </label>
+                            <button type="submit" disabled={busy} className={btnGold}>
+                              {busy ? "Saving…" : "Save Address"}
+                            </button>
+                          </form>
+                        )}
+
+                        {addresses.length === 0 ? (
+                          <p className="text-[11px] text-muted-foreground/80">
+                            No saved addresses yet.
+                          </p>
+                        ) : (
+                          <div className="space-y-2">
+                            {addresses.map((addr) => (
+                              <div
+                                key={addr.id}
+                                className="flex items-start justify-between gap-2 rounded-lg border border-border bg-card/60 p-2.5 text-xs"
+                              >
+                                <div className="min-w-0">
+                                  <span className="text-[10px] font-semibold uppercase text-primary">
+                                    {addr.addressType === "billing" ? "Billing" : "Delivery"}
+                                    {addr.isDefault ? " · Default" : ""}
+                                  </span>
+                                  <p className="mt-0.5 text-foreground">
+                                    {formatCompactAddress(
+                                      [
+                                        addr.line1,
+                                        addr.line2,
+                                        addr.city,
+                                        addr.state,
+                                        addr.postalCode,
+                                      ]
+                                        .filter(Boolean)
+                                        .join(", "),
+                                    )}
+                                  </p>
+                                </div>
+                                <button
+                                  type="button"
+                                  disabled={busy}
+                                  aria-label="Delete address"
+                                  onClick={() => void handleDeleteAddress(addr.id)}
+                                  className="shrink-0 rounded-md p-1 text-muted-foreground hover:bg-destructive/10 hover:text-destructive cursor-pointer"
+                                >
+                                  <Trash2 className="h-3.5 w-3.5" />
+                                </button>
+                              </div>
+                            ))}
+                          </div>
+                        )}
+                      </div>
                     </div>
                   )}
                 </div>
               )}
 
-              {/* TAB 3: PROFILE MANAGEMENT */}
-              {activeTab === "profile" && (
-                <form
-                  onSubmit={handleUpdateProfile}
-                  className="rounded-xl border border-border bg-background/60 p-3.5 space-y-3"
-                >
-                  <div className="grid gap-2.5 sm:grid-cols-2">
-                    <label className="text-xs text-muted-foreground sm:col-span-2">
-                      Business / Company Name *
-                      <input
-                        required
-                        value={profileForm.businessName}
-                        onChange={(e) =>
-                          setProfileForm((f) => ({ ...f, businessName: e.target.value }))
-                        }
-                        className={fieldCls}
-                      />
-                    </label>
-                    <label className="text-xs text-muted-foreground">
-                      Contact Person *
-                      <input
-                        required
-                        value={profileForm.contactPerson}
-                        onChange={(e) =>
-                          setProfileForm((f) => ({ ...f, contactPerson: e.target.value }))
-                        }
-                        className={fieldCls}
-                      />
-                    </label>
-                    <label className="text-xs text-muted-foreground">
-                      Mobile Number *
-                      <input
-                        required
-                        type="tel"
-                        value={profileForm.phone}
-                        onChange={(e) => setProfileForm((f) => ({ ...f, phone: e.target.value }))}
-                        className={fieldCls}
-                      />
-                    </label>
-                    <label className="text-xs text-muted-foreground">
-                      GSTIN (Optional)
-                      <input
-                        maxLength={15}
-                        value={profileForm.gstin}
-                        onChange={(e) =>
-                          setProfileForm((f) => ({ ...f, gstin: e.target.value.toUpperCase() }))
-                        }
-                        className={`${fieldCls} font-mono uppercase`}
-                      />
-                    </label>
-                    <label className="text-xs text-muted-foreground">
-                      Account Email
-                      <input
-                        disabled
-                        value={customer.email}
-                        className={`${fieldCls} opacity-60 cursor-not-allowed`}
-                      />
-                    </label>
+              {/* TAB 3: COMPACT NOTIFICATIONS */}
+              {activeTab === "notifications" && (
+                <div className="rounded-xl border border-border bg-background/60 overflow-hidden">
+                  <div className="flex items-center justify-between border-b border-border px-3.5 py-2.5">
+                    <h3 className="text-xs font-semibold text-foreground">
+                      Notifications{unreadNotifCount > 0 ? ` (${unreadNotifCount})` : ""}
+                    </h3>
+                    {unreadNotifCount > 0 && (
+                      <button
+                        type="button"
+                        onClick={() => void handleMarkAllNotificationsRead()}
+                        className="inline-flex items-center gap-1 text-[11px] font-medium text-primary hover:underline cursor-pointer"
+                      >
+                        <CheckCheck className="h-3.5 w-3.5" />
+                        Mark all read
+                      </button>
+                    )}
                   </div>
-                  <button type="submit" disabled={busy} className={btnGold}>
-                    {busy ? "Saving…" : "Save Profile"}
-                  </button>
-                </form>
+                  {notifications.length === 0 ? (
+                    <p className="px-4 py-8 text-center text-xs text-muted-foreground">
+                      No notifications yet.
+                    </p>
+                  ) : (
+                    <CompactNotificationList
+                      items={notifications}
+                      onSelect={handleSelectNotification}
+                    />
+                  )}
+                </div>
               )}
 
-              {/* Compact Support Section */}
-              {(supportContact?.email || supportContact?.phone) && (
-                <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border/70 bg-background/40 px-3 py-2 text-[11px]">
-                  <span className="font-medium text-muted-foreground/80">Need Help?</span>
-                  <div className="flex flex-wrap items-center gap-3">
-                    {supportContact.email && (
-                      <a
-                        href={`mailto:${supportContact.email}`}
-                        className="text-primary hover:underline"
-                      >
-                        Contact Support
-                      </a>
+              {/* TAB 4: HELP & SUPPORT */}
+              {activeTab === "support" && (
+                <div className="rounded-xl border border-border bg-background/60 p-4 space-y-3 text-xs">
+                  <h3 className="text-sm font-semibold text-foreground">Help &amp; Support</h3>
+                  <p className="text-muted-foreground">
+                    Need help with an order, quotation, or delivery? Reach our team directly.
+                  </p>
+                  <div className="space-y-2">
+                    {supportContact?.email && (
+                      <div className="flex items-center justify-between rounded-lg border border-border/70 bg-card/60 px-3 py-2">
+                        <span className="text-muted-foreground">Email Support</span>
+                        <a
+                          href={`mailto:${supportContact.email}`}
+                          className="font-medium text-primary hover:underline"
+                        >
+                          {supportContact.email}
+                        </a>
+                      </div>
                     )}
-                    {supportContact.phone && (
-                      <a
-                        href={supportContact.phoneHref || `tel:${supportContact.phone}`}
-                        className="text-muted-foreground hover:text-foreground"
-                      >
-                        {supportContact.phone}
-                      </a>
+                    {supportContact?.phone && (
+                      <div className="flex items-center justify-between rounded-lg border border-border/70 bg-card/60 px-3 py-2">
+                        <span className="text-muted-foreground">Phone Support</span>
+                        <a
+                          href={supportContact.phoneHref || `tel:${supportContact.phone}`}
+                          className="font-medium text-foreground hover:text-primary"
+                        >
+                          {supportContact.phone}
+                        </a>
+                      </div>
                     )}
+                    <div className="flex items-center justify-between rounded-lg border border-border/70 bg-card/60 px-3 py-2">
+                      <span className="text-muted-foreground">Guest Order Tracking</span>
+                      <a href="/track" className="font-medium text-primary hover:underline">
+                        Track Order →
+                      </a>
+                    </div>
                   </div>
                 </div>
               )}

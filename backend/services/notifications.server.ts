@@ -661,29 +661,64 @@ export async function dispatchCustomerLifecycleNotification(params: {
   const results: CustomerNotificationRecord[] = [];
 
   // 1. Always persist a real, customer-scoped in-app notification for the website Notification Bell
-  const inAppRecord: CustomerNotificationRecord = {
-    id: crypto.randomUUID(),
-    orderId: params.orderId,
-    orderNumber: params.orderNumber,
-    eventType: params.eventType,
-    channel: "in_app",
-    recipient: emailNormalized || params.phone || params.businessName,
-    subject,
-    body,
-    status: "sent",
-    providerName: "Prime Fresh Website",
-    errorMessage: "",
-    isRead: false,
-    readAt: null,
-    createdAt: nowIso,
-  };
-  await persistNotificationLog({
-    ...inAppRecord,
-    customerId: params.customerId,
-    phoneNormalized,
-    emailNormalized,
-  });
-  results.push(inAppRecord);
+  // Guard against duplicate in-app notifications when the same order event is processed more than once
+  let duplicateInAppFound = false;
+  if (params.orderId) {
+    const dedupCutoffIso = new Date(Date.now() - 2 * 60_000).toISOString();
+    try {
+      if (isSupabaseConfigured()) {
+        const sb = getSupabaseAdmin();
+        const { data: existingDup } = await sb
+          .from("customer_notifications")
+          .select("id")
+          .eq("order_id", params.orderId)
+          .eq("event_type", params.eventType)
+          .eq("channel", "in_app")
+          .gte("created_at", dedupCutoffIso)
+          .limit(1)
+          .maybeSingle();
+        if (existingDup?.id) duplicateInAppFound = true;
+      } else {
+        const dup = await withB2BDb(async (db) =>
+          db.get<{ id: string }>(
+            `SELECT id FROM customer_notifications
+             WHERE order_id = ? AND event_type = ? AND channel = 'in_app' AND created_at >= ?
+             LIMIT 1`,
+            [params.orderId, params.eventType, dedupCutoffIso],
+          ),
+        );
+        if (dup?.id) duplicateInAppFound = true;
+      }
+    } catch {
+      // Non-blocking dedup check
+    }
+  }
+
+  if (!duplicateInAppFound) {
+    const inAppRecord: CustomerNotificationRecord = {
+      id: crypto.randomUUID(),
+      orderId: params.orderId,
+      orderNumber: params.orderNumber,
+      eventType: params.eventType,
+      channel: "in_app",
+      recipient: emailNormalized || params.phone || params.businessName,
+      subject,
+      body,
+      status: "sent",
+      providerName: "Prime Fresh Website",
+      errorMessage: "",
+      isRead: false,
+      readAt: null,
+      createdAt: nowIso,
+    };
+    await persistNotificationLog({
+      ...inAppRecord,
+      customerId: params.customerId,
+      phoneNormalized,
+      emailNormalized,
+    });
+    results.push(inAppRecord);
+  }
 
   // 2. Dispatch external customer update strictly via Email (no SMS/WhatsApp dependency)
   const trackUrl = params.orderNumber
