@@ -247,4 +247,155 @@ describe("TrackOrderPage — Email OTP Verification & Quotation Approval UI", ()
       ).toBeInTheDocument();
     });
   });
+
+  it("switches between orders dynamically, renders the 5-step tracker, hides duplicate billing/policy cards, and sends compact chat messages", async () => {
+    const orderA = {
+      id: "aaaa1111-1111-4111-8111-111111111111",
+      orderNumber: "PF-ORD-2026-0101",
+      businessName: "Jaipur Spice Traders",
+      contactPerson: "Ramesh",
+      phoneMasked: "******5511",
+      email: "ramesh@jaipurspice.in",
+      gstin: "",
+      isGuestOrder: false,
+      status: "Dispatched",
+      paymentStatus: "Paid",
+      pricingConfirmed: true,
+      customerConfirmedAt: "2026-12-10T12:00:00Z",
+      currentQuotationVersion: 1,
+      approvedQuotationVersion: 1,
+      subtotalPaise: 2400000,
+      discountPaise: 0,
+      taxPaise: 120000,
+      freightPaise: 80000,
+      totalPaise: 2600000,
+      paidPaise: 2600000,
+      billingAddress: "Plot 9, Sitapura, Jaipur",
+      deliveryAddress: "Plot 9, Sitapura, Jaipur",
+      expectedDeliveryDate: "2026-12-20",
+      notes: "",
+      createdAt: "2026-12-10T10:00:00Z",
+      updatedAt: "2026-12-14T11:00:00Z",
+      items: [
+        {
+          id: "oi-a1",
+          productId: null,
+          productName: "Yellow Mustard Oil",
+          packaging: "15L Tin",
+          quantity: 100,
+          unit: "litres",
+          unitPricePaise: 24000,
+          gstRateBps: 500,
+          lineTotalPaise: 2520000,
+        },
+      ],
+      dispatches: [],
+      revisions: [],
+      messages: [
+        {
+          id: "msg-a1",
+          orderId: "aaaa1111-1111-4111-8111-111111111111",
+          senderRole: "admin",
+          senderName: "Mill Desk",
+          body: "Vehicle left Alwar mill.",
+          createdAt: "2026-12-14T09:00:00Z",
+        },
+      ],
+      notifications: [],
+    };
+
+    const orderB = {
+      ...orderA,
+      id: "bbbb2222-2222-4222-8222-222222222222",
+      orderNumber: "PF-ORD-2026-0102",
+      status: "Request Received",
+      pricingConfirmed: false,
+      currentQuotationVersion: 0,
+      approvedQuotationVersion: null,
+      totalPaise: 0,
+      billingAddress: "HO, MI Road, Jaipur",
+      deliveryAddress: "Warehouse 4, VKI, Jaipur",
+      expectedDeliveryDate: null,
+      items: [
+        {
+          id: "oi-b1",
+          productId: null,
+          productName: "Mustard Oil Cake (Khal)",
+          packaging: "50kg Bag",
+          quantity: 500,
+          unit: "kg",
+          unitPricePaise: 0,
+          gstRateBps: 0,
+          lineTotalPaise: 0,
+        },
+      ],
+      messages: [],
+    };
+
+    getGuestTrackedOrdersMock.mockResolvedValue({
+      ok: true,
+      data: {
+        verified: true,
+        emailMasked: "ra****@jaipurspice.in",
+        phoneMasked: "******5511",
+        orders: [orderA, orderB],
+      },
+    });
+    addGuestOrderMessageMock.mockResolvedValue({ ok: true, data: { id: "msg-new" } });
+
+    render(<TrackOrderPage />);
+
+    // Order A loads initially
+    await waitFor(() => {
+      expect(screen.getByRole("heading", { name: "PF-ORD-2026-0101" })).toBeInTheDocument();
+    });
+
+    // 5-step tracker labels present
+    expect(screen.getByText("Received")).toBeInTheDocument();
+    expect(screen.getByText("Confirmed")).toBeInTheDocument();
+    expect(screen.getByText("Processing")).toBeInTheDocument();
+    expect(screen.getByText("Delivered")).toBeInTheDocument();
+    expect(screen.getByLabelText("Order progress: Dispatched")).toBeInTheDocument();
+
+    // Order Confirmation PDF available for Dispatched order
+    expect(screen.getByRole("button", { name: /Order Confirmation PDF/i })).toBeInTheDocument();
+
+    // Same delivery & billing address -> Billing Address not repeated
+    expect(screen.getByText("Plot 9, Sitapura, Jaipur")).toBeInTheDocument();
+    expect(screen.queryByText(/Billing Address/i)).not.toBeInTheDocument();
+
+    // Removed policy/payment clutter must not exist
+    expect(screen.queryByText(/Approved Payment Methods/i)).not.toBeInTheDocument();
+    expect(screen.queryByText(/Storage Care/i)).not.toBeInTheDocument();
+
+    // Message for order A visible
+    expect(screen.getByText("Vehicle left Alwar mill.")).toBeInTheDocument();
+
+    // Click Order B in Order History
+    fireEvent.click(screen.getByRole("button", { name: /PF-ORD-2026-0102/i }));
+
+    await waitFor(() => {
+      expect(screen.getByRole("heading", { name: "PF-ORD-2026-0102" })).toBeInTheDocument();
+    });
+
+    // Dynamic status, tracker, separate billing address, no PDF button, and empty messages for Order B
+    expect(screen.getByLabelText("Order progress: Received")).toBeInTheDocument();
+    expect(screen.getByText("Warehouse 4, VKI, Jaipur")).toBeInTheDocument();
+    expect(screen.getByText("HO, MI Road, Jaipur")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /Order Confirmation PDF/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /Quotation PDF/i })).not.toBeInTheDocument();
+    expect(screen.queryByText("Vehicle left Alwar mill.")).not.toBeInTheDocument();
+
+    // Send a message on Order B
+    fireEvent.change(screen.getByPlaceholderText(/Message Prime Fresh/i), {
+      target: { value: "Please deliver before 5 PM" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: /^Send$/i }));
+
+    await waitFor(() => {
+      expect(addGuestOrderMessageMock).toHaveBeenCalledWith({
+        data: { orderId: orderB.id, body: "Please deliver before 5 PM" },
+      });
+    });
+  });
 });

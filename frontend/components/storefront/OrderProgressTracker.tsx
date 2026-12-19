@@ -1,11 +1,11 @@
 import { Check, XCircle } from "lucide-react";
 
 const TRACKER_STEPS = [
-  { key: "received", label: "Order Received", shortLabel: "Received" },
-  { key: "confirmed", label: "Confirmed", shortLabel: "Confirmed" },
-  { key: "processing", label: "Processing", shortLabel: "Processing" },
-  { key: "dispatched", label: "Dispatched", shortLabel: "Dispatched" },
-  { key: "delivered", label: "Delivered", shortLabel: "Delivered" },
+  { key: "received", label: "Received" },
+  { key: "confirmed", label: "Confirmed" },
+  { key: "processing", label: "Processing" },
+  { key: "dispatched", label: "Dispatched" },
+  { key: "delivered", label: "Delivered" },
 ] as const;
 
 export function getOrderProgressStepIndex(status: string): number {
@@ -81,11 +81,14 @@ export function OrderProgressTracker({ status }: { status: string }) {
               </span>
               <span
                 className={`mt-1 w-full truncate text-[10px] leading-tight ${
-                  isDoneOrCurrent ? "font-medium text-foreground" : "text-muted-foreground/75"
+                  isCurrent
+                    ? "font-semibold text-primary"
+                    : isCompleted
+                      ? "font-medium text-primary/90"
+                      : "text-muted-foreground/60"
                 }`}
               >
-                <span className="sm:hidden">{step.shortLabel}</span>
-                <span className="hidden sm:inline">{step.label}</span>
+                {step.label}
               </span>
             </li>
           );

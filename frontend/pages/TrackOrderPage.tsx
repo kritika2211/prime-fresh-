@@ -1,9 +1,8 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import {
   AlertCircle,
   ArrowLeft,
   CheckCircle2,
-  Clock,
   Download,
   FileText,
   KeyRound,
@@ -20,7 +19,7 @@ import {
 } from "lucide-react";
 import { useBusiness } from "@frontend/services/business-context";
 import { formatDateIN, formatINR } from "@backend/models/types";
-import type { PublicPaymentGuide, TrackedOrderRecord } from "@backend/services/order-workflow.server";
+import type { TrackedOrderRecord } from "@backend/services/order-workflow.server";
 import {
   addGuestOrderMessageFn,
   clearGuestTrackingSessionFn,
@@ -59,21 +58,28 @@ const REV_BADGE: Record<string, string> = {
   Superseded: "border-border bg-muted/40 text-muted-foreground",
 };
 
-const PROGRESS_STEPS = [
-  "Request Received",
-  "Under Review",
-  "Awaiting Customer Confirmation",
-  "Confirmed",
-  "Processing",
-  "Ready for Dispatch",
-  "Dispatched",
-  "Delivered",
-] as const;
+function normalizeAddress(addr: string | null | undefined): string {
+  return (addr ?? "").trim().replace(/\s+/g, " ").toLowerCase();
+}
 
-function getStepIndex(status: string): number {
-  if (status === "Price Confirmation Pending") return 1;
-  if (status === "Pending") return 2;
-  return PROGRESS_STEPS.indexOf(status as (typeof PROGRESS_STEPS)[number]);
+function addressesDiffer(delivery: string | null | undefined, billing: string | null | undefined): boolean {
+  const b = normalizeAddress(billing);
+  if (!b) return false;
+  return b !== normalizeAddress(delivery);
+}
+
+function formatOrderQuantity(items: TrackedOrderRecord["items"]): string {
+  if (!items || items.length === 0) return "";
+  const first = items[0]!;
+  if (items.length === 1) {
+    return `${first.quantity.toLocaleString("en-IN")} ${first.unit}`;
+  }
+  const sameUnit = items.every((i) => i.unit === first.unit);
+  if (sameUnit) {
+    const total = items.reduce((sum, i) => sum + i.quantity, 0);
+    return `${total.toLocaleString("en-IN")} ${first.unit}`;
+  }
+  return `${items.length} items`;
 }
 
 export function TrackOrderPage() {
@@ -97,9 +103,9 @@ export function TrackOrderPage() {
   const [verified, setVerified] = useState(false);
   const [verifiedContact, setVerifiedContact] = useState("");
   const [orders, setOrders] = useState<TrackedOrderRecord[]>([]);
-  const [paymentGuide, setPaymentGuide] = useState<PublicPaymentGuide | undefined>(undefined);
   const [downloadingPdfId, setDownloadingPdfId] = useState<string | null>(null);
   const [selectedOrderId, setSelectedOrderId] = useState<string | null>(null);
+  const detailRef = useRef<HTMLDivElement | null>(null);
 
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -143,7 +149,6 @@ export function TrackOrderPage() {
       setVerified(true);
       setVerifiedContact(res.data.emailMasked || res.data.phoneMasked);
       setOrders(res.data.orders);
-      setPaymentGuide(res.data.paymentGuide);
       if (res.data.orders.length > 0) {
         const refToFocus = focusRef?.trim().toLowerCase();
         const found = refToFocus
@@ -473,42 +478,52 @@ export function TrackOrderPage() {
   return (
     <div className="min-h-screen bg-background text-foreground">
       <header className="sticky top-0 z-40 border-b border-border bg-background/85 backdrop-blur-md">
-        <div className="mx-auto flex max-w-5xl items-center justify-between gap-4 px-6 py-4">
+        <div className="mx-auto flex max-w-5xl items-center justify-between gap-3 px-4 sm:px-6 py-3">
           <a href="/" aria-label={business.tradeName + " home"} className="shrink-0">
-            <img src="/images/emblem.png" alt="" className="size-10" />
+            <img src="/images/emblem.png" alt="" className="size-9" />
           </a>
           <a
             href="/"
-            className="inline-flex items-center gap-1.5 rounded-lg border border-border px-3.5 py-2 text-xs sm:text-sm font-medium text-foreground transition hover:border-primary hover:text-primary"
+            className="inline-flex items-center gap-1.5 rounded-lg border border-border px-3 py-1.5 text-xs font-medium text-foreground transition hover:border-primary hover:text-primary"
           >
-            <ArrowLeft className="h-4 w-4" />
+            <ArrowLeft className="h-3.5 w-3.5" />
             Back to Storefront
           </a>
         </div>
       </header>
 
-      <main className="mx-auto max-w-5xl px-4 sm:px-6 py-5 sm:py-10 overflow-x-hidden">
+      <main className="mx-auto max-w-5xl px-3.5 sm:px-6 py-4 sm:py-8 overflow-x-hidden">
         <div className="max-w-2xl">
-          <p className="text-[11px] font-medium uppercase tracking-wider text-muted-foreground/80">
+          <p className="text-[10px] font-medium uppercase tracking-wider text-muted-foreground/80">
             Order Tracking &amp; Quotations
           </p>
-          <h1 className="mt-1.5 font-display text-2xl sm:text-4xl leading-tight">
-            Track Your <em className="text-gold">Bulk Order.</em>
+          <h1 className="mt-1 font-display text-xl sm:text-3xl leading-tight">
+            {verified ? (
+              <>
+                Order <em className="text-gold">History &amp; Tracking</em>
+              </>
+            ) : (
+              <>
+                Track Your <em className="text-gold">Bulk Order.</em>
+              </>
+            )}
           </h1>
-          <p className="mt-1.5 text-xs text-muted-foreground/80 leading-snug">
-            Verify with Email OTP to view order status, quotations, and dispatch updates.
-          </p>
+          {!verified && (
+            <p className="mt-1 text-xs text-muted-foreground/80 leading-snug">
+              Verify with Email OTP to view order status, quotations, and dispatch updates.
+            </p>
+          )}
         </div>
 
         {error && (
-          <div className="mt-6 flex items-start gap-2.5 rounded-xl border border-destructive/40 bg-destructive/10 px-4 py-3 text-sm text-destructive">
+          <div className="mt-4 flex items-start gap-2 rounded-xl border border-destructive/40 bg-destructive/10 px-3.5 py-2.5 text-xs sm:text-sm text-destructive">
             <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
             <span>{error}</span>
           </div>
         )}
 
         {notice && (
-          <div className="mt-6 flex items-start gap-2.5 rounded-xl border border-emerald-500/40 bg-emerald-500/10 px-4 py-3 text-sm text-emerald-400">
+          <div className="mt-4 flex items-start gap-2 rounded-xl border border-emerald-500/40 bg-emerald-500/10 px-3.5 py-2.5 text-xs sm:text-sm text-emerald-400">
             <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0" />
             <span>{notice}</span>
           </div>
@@ -755,65 +770,58 @@ export function TrackOrderPage() {
             </div>
           </div>
         ) : (
-          <div className="mt-8 space-y-6">
+          <div className="mt-4 space-y-4">
             {/* Verified session bar */}
-            <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-border bg-card px-5 py-4">
-              <div className="flex items-center gap-2.5">
-                <ShieldCheck className="h-5 w-5 text-emerald-400" />
-                <div className="min-w-0">
-                  <p className="text-sm font-medium text-foreground break-all">
-                    Verified Contact: <span className="font-mono">{verifiedContact}</span>
-                  </p>
-                  <p className="text-xs text-muted-foreground">
-                    Showing {orders.length} order{orders.length === 1 ? "" : "s"} associated with
-                    your verified session.
-                  </p>
-                </div>
+            <div className="flex flex-wrap items-center justify-between gap-2.5 rounded-xl border border-border/80 bg-card px-3.5 py-2.5">
+              <div className="flex items-center gap-2 min-w-0">
+                <ShieldCheck className="h-4 w-4 shrink-0 text-emerald-400" />
+                <p className="text-xs text-foreground truncate">
+                  <span className="font-mono">{verifiedContact}</span>
+                  <span className="text-muted-foreground">
+                    {" "}
+                    · {orders.length} order{orders.length === 1 ? "" : "s"}
+                  </span>
+                </p>
               </div>
-              <div className="flex flex-wrap items-center gap-2">
+              <div className="flex items-center gap-1.5">
                 <button
                   type="button"
                   onClick={() => void loadTrackedOrders(selectedOrder?.orderNumber)}
-                  className="inline-flex items-center gap-1.5 rounded-lg border border-border px-3 py-1.5 text-xs font-medium text-muted-foreground hover:border-primary hover:text-foreground cursor-pointer"
+                  className="inline-flex items-center gap-1 rounded-lg border border-border px-2.5 py-1 text-[11px] font-medium text-muted-foreground hover:border-primary hover:text-foreground cursor-pointer"
                 >
-                  <RefreshCw className="h-3.5 w-3.5" />
+                  <RefreshCw className="h-3 w-3" />
                   Refresh
                 </button>
                 <button
                   type="button"
                   onClick={() => void handleEndSession()}
-                  className="inline-flex items-center gap-1.5 rounded-lg border border-border px-3 py-1.5 text-xs font-medium text-muted-foreground hover:border-destructive hover:text-destructive cursor-pointer"
+                  className="inline-flex items-center gap-1 rounded-lg border border-border px-2.5 py-1 text-[11px] font-medium text-muted-foreground hover:border-destructive hover:text-destructive cursor-pointer"
                 >
-                  <LogOut className="h-3.5 w-3.5" />
-                  End Session
+                  <LogOut className="h-3 w-3" />
+                  Sign Out
                 </button>
               </div>
             </div>
 
             {/* Optional guest-to-account linking callout */}
             {hasGuestOrders && (
-              <div className="rounded-2xl border border-primary/30 bg-primary/5 p-5">
-                <div className="flex flex-wrap items-center justify-between gap-3">
-                  <div className="flex items-start gap-3">
-                    <Link2 className="mt-0.5 h-5 w-5 shrink-0 text-primary" />
-                    <div>
-                      <p className="text-sm font-semibold text-foreground">
-                        Optional: Save these orders to a Buyer Account
-                      </p>
-                      <p className="text-xs text-muted-foreground">
-                        Creating an account is completely optional. Link your verified guest orders
-                        anytime for saved addresses and 1-click reorders.
-                      </p>
-                    </div>
+              <div className="rounded-xl border border-primary/25 bg-primary/5 px-3.5 py-3">
+                <div className="flex flex-wrap items-center justify-between gap-2.5">
+                  <div className="flex items-center gap-2 min-w-0">
+                    <Link2 className="h-4 w-4 shrink-0 text-primary" />
+                    <p className="text-xs text-foreground">
+                      Save guest orders to a Buyer Account{" "}
+                      <span className="text-muted-foreground">(optional)</span>
+                    </p>
                   </div>
                   {signedInEmail ? (
                     <button
                       type="button"
                       disabled={linkBusy}
                       onClick={() => void handleLinkToSignedInAccount()}
-                      className="rounded-lg bg-gold px-4 py-2 text-xs font-semibold text-primary-foreground shadow-gold hover:brightness-110 disabled:opacity-60 cursor-pointer"
+                      className="rounded-lg bg-gold px-3 py-1.5 text-[11px] font-semibold text-primary-foreground shadow-gold hover:brightness-110 disabled:opacity-60 cursor-pointer"
                     >
-                      {linkBusy ? "Linking…" : `Link Orders to ${signedInEmail}`}
+                      {linkBusy ? "Linking…" : `Link to ${signedInEmail}`}
                     </button>
                   ) : (
                     <button
@@ -833,9 +841,9 @@ export function TrackOrderPage() {
                           }));
                         }
                       }}
-                      className="rounded-lg border border-primary/50 bg-background px-4 py-2 text-xs font-medium text-primary hover:bg-primary/10 cursor-pointer"
+                      className="rounded-lg border border-primary/40 bg-background px-3 py-1.5 text-[11px] font-medium text-primary hover:bg-primary/10 cursor-pointer"
                     >
-                      {linkPanelOpen ? "Hide Account Option" : "Create / Sign In & Link Orders"}
+                      {linkPanelOpen ? "Close" : "Link Account"}
                     </button>
                   )}
                 </div>
@@ -996,643 +1004,604 @@ export function TrackOrderPage() {
             )}
 
             {orders.length === 0 ? (
-              <div className="rounded-2xl border border-border bg-card p-10 text-center text-sm text-muted-foreground">
-                No orders found for this verified mobile number.
+              <div className="rounded-xl border border-border bg-card p-6 text-center text-xs text-muted-foreground">
+                No orders found for this verified session.
               </div>
             ) : (
-              <div className="grid gap-6 lg:grid-cols-[0.36fr_0.64fr]">
-                {/* Order selector list (all previous & current orders for this verified mobile) */}
-                <div className="space-y-2.5">
-                  <p className="text-xs font-medium uppercase tracking-wider text-muted-foreground">
-                    Your Orders ({orders.length})
+              <div className="grid gap-4 lg:grid-cols-[0.35fr_0.65fr] lg:items-start">
+                {/* Order History List */}
+                <div className="space-y-2">
+                  <p className="text-[11px] font-medium uppercase tracking-wider text-muted-foreground">
+                    Order History ({orders.length})
                   </p>
-                  {orders.map((ord) => {
-                    const active = ord.id === selectedOrder?.id;
-                    return (
-                      <button
-                        key={ord.id}
-                        type="button"
-                        onClick={() => setSelectedOrderId(ord.id)}
-                        className={`w-full rounded-xl border p-4 text-left transition cursor-pointer ${
-                          active
-                            ? "border-primary bg-primary/10"
-                            : "border-border bg-card hover:border-primary/40"
-                        }`}
-                      >
-                        <div className="flex items-center justify-between gap-2">
-                          <span className="font-mono text-xs font-semibold text-primary">
-                            {ord.orderNumber}
-                          </span>
-                          <span
-                            className={`rounded-full border px-2 py-0.5 text-[10px] font-medium ${
-                              STATUS_BADGE[ord.status] ??
-                              "border-border bg-background text-muted-foreground"
-                            }`}
-                          >
-                            {ord.status}
-                          </span>
-                        </div>
-                        <p className="mt-1.5 text-sm font-medium text-foreground truncate">
-                          {ord.items[0]?.productName ?? "Order items"}
-                          {ord.items.length > 1 ? ` + ${ord.items.length - 1} more` : ""}
-                        </p>
-                        <p className="mt-0.5 text-xs text-muted-foreground">
-                          {formatDateIN(ord.createdAt)} · {ord.items.length} item
-                          {ord.items.length === 1 ? "" : "s"}
-                        </p>
-                        <div className="mt-2 flex items-center justify-between text-xs">
-                          <span className="text-muted-foreground">
-                            {ord.currentQuotationVersion > 0
-                              ? `Quotation v${ord.currentQuotationVersion}`
-                              : "Awaiting quote"}
-                          </span>
-                          <span className="font-semibold text-foreground">
-                            {ord.pricingConfirmed && ord.totalPaise > 0
-                              ? formatINR(ord.totalPaise)
-                              : "To Be Confirmed"}
-                          </span>
-                        </div>
-                      </button>
-                    );
-                  })}
-                </div>
-
-                {/* Selected Order Full Detail */}
-                {selectedOrder && (
-                  <div className="space-y-5">
-                    <div className="rounded-2xl border border-border bg-card p-5 sm:p-6 space-y-5">
-                      <OrderProgressTracker status={selectedOrder.status} />
-                      <div className="flex flex-wrap items-start justify-between gap-3">
-                        <div>
-                          <div className="flex flex-wrap items-center gap-2">
-                            <h2 className="font-mono text-lg font-semibold text-primary">
-                              {selectedOrder.orderNumber}
-                            </h2>
+                  <div className="space-y-2">
+                    {orders.map((ord) => {
+                      const active = ord.id === selectedOrder?.id;
+                      const qtySummary = formatOrderQuantity(ord.items);
+                      return (
+                        <button
+                          key={ord.id}
+                          type="button"
+                          aria-pressed={active}
+                          onClick={() => {
+                            setSelectedOrderId(ord.id);
+                            if (typeof window !== "undefined" && window.innerWidth < 1024) {
+                              setTimeout(() => {
+                                detailRef.current?.scrollIntoView({
+                                  behavior: "smooth",
+                                  block: "start",
+                                });
+                              }, 40);
+                            }
+                          }}
+                          className={`w-full rounded-xl border p-2.5 sm:p-3 text-left transition cursor-pointer ${
+                            active
+                              ? "border-primary bg-primary/10"
+                              : "border-border/80 bg-card hover:border-primary/40"
+                          }`}
+                        >
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="font-mono text-xs font-semibold text-primary truncate">
+                              {ord.orderNumber}
+                            </span>
                             <span
-                              className={`rounded-full border px-2.5 py-0.5 text-xs font-medium ${
-                                STATUS_BADGE[selectedOrder.status] ??
+                              className={`shrink-0 rounded-full border px-2 py-0.5 text-[10px] font-medium ${
+                                STATUS_BADGE[ord.status] ??
                                 "border-border bg-background text-muted-foreground"
                               }`}
                             >
-                              {selectedOrder.status}
+                              {ord.status}
                             </span>
-                            {selectedOrder.isGuestOrder && (
-                              <span className="rounded-full border border-border px-2 py-0.5 text-[11px] text-muted-foreground">
-                                Guest Order
+                          </div>
+                          <p className="mt-1 text-xs font-medium text-foreground truncate">
+                            {ord.items[0]?.productName ?? "Bulk Order"}
+                            {ord.items.length > 1 ? ` + ${ord.items.length - 1} more` : ""}
+                            {qtySummary ? (
+                              <span className="font-normal text-muted-foreground">
+                                {" "}
+                                · {qtySummary}
                               </span>
-                            )}
-                          </div>
-                          <p className="mt-1 text-xs text-muted-foreground">
-                            Submitted {formatDateIN(selectedOrder.createdAt)} ·{" "}
-                            {selectedOrder.businessName} ({selectedOrder.contactPerson})
+                            ) : null}
                           </p>
-                        </div>
-                        <div className="text-right space-y-1.5">
-                          <div>
-                            <p className="text-[11px] uppercase tracking-wider text-muted-foreground">
-                              {selectedOrder.pricingConfirmed ? "Quoted Total" : "Pricing"}
-                            </p>
-                            <p className="text-lg font-semibold text-foreground">
-                              {selectedOrder.pricingConfirmed && selectedOrder.totalPaise > 0
-                                ? formatINR(selectedOrder.totalPaise)
-                                : "Awaiting Mill Quotation"}
-                            </p>
+                          <div className="mt-1.5 flex items-center justify-between gap-2 text-[11px]">
+                            <span className="text-muted-foreground">
+                              {formatDateIN(ord.createdAt)}
+                            </span>
+                            <span className="font-semibold text-foreground">
+                              {ord.pricingConfirmed && ord.totalPaise > 0
+                                ? formatINR(ord.totalPaise)
+                                : "Pending Quote"}
+                            </span>
                           </div>
-                          {(selectedOrder.revisions.length > 0 ||
-                            selectedOrder.status === "Confirmed" ||
-                            selectedOrder.status === "Processing" ||
-                            selectedOrder.status === "Ready for Dispatch" ||
-                            selectedOrder.status === "Dispatched" ||
-                            selectedOrder.status === "Delivered") && (
-                            <button
-                              type="button"
-                              disabled={downloadingPdfId === selectedOrder.id}
-                              onClick={() => void handleDownloadOrderPdf(selectedOrder.id)}
-                              className="inline-flex items-center gap-1.5 rounded-lg border border-primary/45 bg-primary/10 px-3 py-1.5 text-xs font-medium text-primary hover:bg-primary/20 disabled:opacity-50 cursor-pointer"
-                            >
-                              <Download className="h-3.5 w-3.5" />
-                              {downloadingPdfId === selectedOrder.id
-                                ? "Preparing PDF…"
-                                : selectedOrder.status === "Confirmed" ||
-                                    selectedOrder.status === "Processing" ||
-                                    selectedOrder.status === "Ready for Dispatch" ||
-                                    selectedOrder.status === "Dispatched" ||
-                                    selectedOrder.status === "Delivered"
-                                  ? "Order Confirmation PDF"
-                                  : "Download Quotation PDF"}
-                            </button>
-                          )}
-                        </div>
-                      </div>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
 
-                      {/* Order Status Timeline */}
-                      {selectedOrder.status !== "Cancelled" && (
-                        <div className="rounded-xl border border-border bg-background/60 p-4">
-                          <p className="text-[11px] font-medium uppercase tracking-wider text-muted-foreground mb-3">
-                            Order Progress
-                          </p>
-                          <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
-                            {PROGRESS_STEPS.map((step, idx) => {
-                              const currentIdx = getStepIndex(selectedOrder.status);
-                              const done = currentIdx >= idx;
-                              const isCurrent = currentIdx === idx;
-                              return (
-                                <div
-                                  key={step}
-                                  className={`rounded-lg border px-2.5 py-2 text-[11px] ${
-                                    isCurrent
-                                      ? "border-primary bg-primary/15 font-semibold text-primary"
-                                      : done
-                                        ? "border-emerald-500/30 bg-emerald-500/10 text-emerald-400"
-                                        : "border-border bg-card/50 text-muted-foreground"
-                                  }`}
-                                >
-                                  <span className="block truncate">{step}</span>
-                                </div>
-                              );
-                            })}
-                          </div>
-                          <p className="mt-2.5 flex items-center gap-1.5 text-[11px] text-muted-foreground">
-                            <Clock className="h-3.5 w-3.5 text-primary shrink-0" />
-                            {selectedOrder.expectedDeliveryDate
-                              ? `Expected Delivery: ${formatDateIN(selectedOrder.expectedDeliveryDate)} (subject to stock & logistics).`
-                              : "Target delivery window: Within 7 days of confirmation, subject to stock availability, location, and logistics."}
-                          </p>
-                        </div>
-                      )}
+                {/* Selected Order Details */}
+                {selectedOrder && (() => {
+                  const qtySummary = formatOrderQuantity(selectedOrder.items);
+                  const isConfirmedStage =
+                    selectedOrder.status === "Confirmed" ||
+                    selectedOrder.status === "Processing" ||
+                    selectedOrder.status === "Ready for Dispatch" ||
+                    selectedOrder.status === "Dispatched" ||
+                    selectedOrder.status === "Delivered";
+                  const pdfAvailable = selectedOrder.revisions.length > 0 || isConfirmedStage;
+                  const showSeparateBilling = addressesDiffer(
+                    selectedOrder.deliveryAddress,
+                    selectedOrder.billingAddress,
+                  );
 
-                      {/* Latest Quotation & Approval Action Box */}
-                      {selectedOrder.revisions.length > 0 && (() => {
-                        const latest = selectedOrder.revisions[0]!;
-                        const older = selectedOrder.revisions.slice(1);
-                        const awaitingApproval =
-                          selectedOrder.status === "Awaiting Customer Confirmation" &&
-                          latest.status === "Sent";
-
-                        return (
-                          <div className="rounded-xl border border-primary/40 bg-primary/5 p-5 space-y-4">
-                            <div className="flex flex-wrap items-center justify-between gap-2">
-                              <div>
-                                <p className="text-xs font-semibold uppercase tracking-wider text-primary">
-                                  Formal Quotation — Version v{latest.versionNumber}
-                                </p>
-                                <p className="text-[11px] text-muted-foreground">
-                                  Issued {formatDateIN(latest.createdAt)}
-                                  {latest.sentByName ? ` by ${latest.sentByName}` : ""}
-                                  {latest.validityDate
-                                    ? ` · Valid until ${formatDateIN(latest.validityDate)}`
-                                    : ""}
-                                </p>
-                              </div>
+                  return (
+                    <div ref={detailRef} className="min-w-0">
+                      <div className="rounded-xl border border-border/80 bg-card p-3.5 sm:p-5 space-y-3.5">
+                        {/* Compact Order Header */}
+                        <div className="flex flex-wrap items-start justify-between gap-2.5">
+                          <div className="min-w-0 space-y-1">
+                            <div className="flex flex-wrap items-center gap-1.5">
+                              <h2 className="font-mono text-base sm:text-lg font-semibold text-primary">
+                                {selectedOrder.orderNumber}
+                              </h2>
                               <span
-                                className={`rounded-full border px-2.5 py-0.5 text-xs font-medium ${
-                                  REV_BADGE[latest.status] ??
+                                className={`rounded-full border px-2 py-0.5 text-[11px] font-medium ${
+                                  STATUS_BADGE[selectedOrder.status] ??
                                   "border-border bg-background text-muted-foreground"
                                 }`}
                               >
-                                {latest.status}
+                                {selectedOrder.status}
                               </span>
                             </div>
+                            <p className="text-xs text-foreground truncate">
+                              {selectedOrder.items[0]?.productName ?? "Bulk Order"}
+                              {selectedOrder.items.length > 1
+                                ? ` + ${selectedOrder.items.length - 1} more`
+                                : ""}
+                              {qtySummary ? (
+                                <span className="text-muted-foreground"> · {qtySummary}</span>
+                              ) : null}
+                            </p>
+                            <p className="text-[11px] text-muted-foreground">
+                              Ordered {formatDateIN(selectedOrder.createdAt)}
+                              {selectedOrder.expectedDeliveryDate
+                                ? ` · Est. Delivery ${formatDateIN(selectedOrder.expectedDeliveryDate)}`
+                                : ""}
+                            </p>
+                          </div>
 
-                            {/* Quoted Items */}
-                            <div className="space-y-1.5 text-xs">
-                              {latest.items.map((line, i) => (
-                                <div
-                                  key={`${line.productName}-${i}`}
-                                  className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border/70 bg-background/70 px-3 py-2"
-                                >
-                                  <div>
-                                    <span className="font-medium text-foreground">
-                                      {line.productName}
-                                    </span>
-                                    {line.packaging && (
-                                      <span className="text-muted-foreground">
-                                        {" "}
-                                        · {line.packaging}
-                                      </span>
-                                    )}
-                                    <span className="block text-[11px] text-muted-foreground">
-                                      {line.quantity.toLocaleString("en-IN")} {line.unit} ×{" "}
-                                      {formatINR(line.unitPricePaise)} +{" "}
-                                      {(line.gstRateBps / 100).toFixed(2).replace(/\.00$/, "")}% GST
-                                    </span>
-                                  </div>
-                                  <span className="font-semibold text-foreground">
-                                    {formatINR(line.lineTotalPaise)}
-                                  </span>
-                                </div>
-                              ))}
-                            </div>
-
-                            {/* Breakdown */}
-                            <div className="rounded-lg border border-border bg-background/80 p-3 text-xs space-y-1">
-                              <div className="flex justify-between text-muted-foreground">
-                                <span>Base Product Cost</span>
-                                <span>{formatINR(latest.subtotalPaise)}</span>
-                              </div>
-                              <div className="flex justify-between text-muted-foreground">
-                                <span>GST</span>
-                                <span>{formatINR(latest.taxPaise)}</span>
-                              </div>
-                              <div className="flex justify-between text-muted-foreground">
-                                <span>Packaging Charges</span>
-                                <span>{formatINR(latest.packagingPaise)}</span>
-                              </div>
-                              <div className="flex justify-between text-muted-foreground">
-                                <span>Transportation / Freight</span>
-                                <span>{formatINR(latest.freightPaise)}</span>
-                              </div>
-                              {latest.otherChargesPaise > 0 && (
-                                <div className="flex justify-between text-muted-foreground">
-                                  <span>Other Charges</span>
-                                  <span>{formatINR(latest.otherChargesPaise)}</span>
-                                </div>
-                              )}
-                              {latest.discountPaise > 0 && (
-                                <div className="flex justify-between text-emerald-400">
-                                  <span>Discount</span>
-                                  <span>− {formatINR(latest.discountPaise)}</span>
-                                </div>
-                              )}
-                              <div className="flex justify-between border-t border-border pt-2 text-sm font-semibold text-foreground">
-                                <span>Final Payable Amount (v{latest.versionNumber})</span>
-                                <span className="text-primary">{formatINR(latest.totalPaise)}</span>
-                              </div>
-                            </div>
-
-                            {(latest.paymentTerms || latest.notes) && (
-                              <div className="text-xs text-muted-foreground space-y-1">
-                                {latest.paymentTerms && (
-                                  <p>
-                                    <strong className="text-foreground">Payment Terms:</strong>{" "}
-                                    {latest.paymentTerms}
-                                  </p>
-                                )}
-                                {latest.notes && (
-                                  <p>
-                                    <strong className="text-foreground">Mill Notes:</strong>{" "}
-                                    {latest.notes}
-                                  </p>
-                                )}
-                              </div>
-                            )}
-
-                            {/* Approval Actions */}
-                            {awaitingApproval && (
-                              <div className="space-y-3 border-t border-primary/20 pt-3">
-                                <p className="text-xs font-medium text-foreground">
-                                  Please review Quotation v{latest.versionNumber}. Your order will
-                                  be confirmed only after you accept the latest quotation.
-                                </p>
-                                <div className="flex flex-wrap gap-2.5">
-                                  <button
-                                    type="button"
-                                    disabled={respondingId === selectedOrder.id}
-                                    onClick={() =>
-                                      void handleQuotationDecision(
-                                        selectedOrder,
-                                        latest.versionNumber,
-                                        "accept",
-                                      )
-                                    }
-                                    className="inline-flex items-center gap-1.5 rounded-lg bg-gold px-4 py-2 text-xs font-semibold text-primary-foreground shadow-gold hover:brightness-110 disabled:opacity-60 cursor-pointer"
-                                  >
-                                    <CheckCircle2 className="h-4 w-4" />
-                                    Accept Quotation (v{latest.versionNumber})
-                                  </button>
-                                  <button
-                                    type="button"
-                                    disabled={respondingId === selectedOrder.id}
-                                    onClick={() => {
-                                      setChangeOrderId(selectedOrder.id);
-                                      setChangeMode("request_changes");
-                                      setChangeNote("");
-                                    }}
-                                    className="inline-flex items-center gap-1.5 rounded-lg border border-amber-500/50 bg-amber-500/10 px-4 py-2 text-xs font-medium text-amber-300 hover:bg-amber-500/20 cursor-pointer"
-                                  >
-                                    Request Changes
-                                  </button>
-                                  <button
-                                    type="button"
-                                    disabled={respondingId === selectedOrder.id}
-                                    onClick={() => {
-                                      setChangeOrderId(selectedOrder.id);
-                                      setChangeMode("reject");
-                                      setChangeNote("");
-                                    }}
-                                    className="inline-flex items-center gap-1.5 rounded-lg border border-destructive/40 bg-destructive/10 px-4 py-2 text-xs font-medium text-destructive hover:bg-destructive/20 cursor-pointer"
-                                  >
-                                    <XCircle className="h-4 w-4" />
-                                    Reject Order
-                                  </button>
-                                </div>
-
-                                {changeOrderId === selectedOrder.id && (
-                                  <div className="rounded-xl border border-border bg-background p-3.5 space-y-2.5">
-                                    <label className="block text-xs font-medium text-foreground">
-                                      {changeMode === "request_changes"
-                                        ? "Describe the pricing, packaging, or delivery changes requested *"
-                                        : "Reason for rejecting this order (optional)"}
-                                      <textarea
-                                        rows={2}
-                                        value={changeNote}
-                                        onChange={(e) => setChangeNote(e.target.value)}
-                                        placeholder={
-                                          changeMode === "request_changes"
-                                            ? "e.g. Please revise freight rate or switch to 15L tins..."
-                                            : "e.g. Requirement postponed"
-                                        }
-                                        className="mt-1.5 w-full rounded-lg border border-input bg-card px-3 py-2 text-xs text-foreground outline-none focus:border-primary"
-                                      />
-                                    </label>
-                                    <div className="flex gap-2">
-                                      <button
-                                        type="button"
-                                        disabled={
-                                          respondingId === selectedOrder.id ||
-                                          (changeMode === "request_changes" &&
-                                            changeNote.trim().length < 3)
-                                        }
-                                        onClick={() =>
-                                          void handleQuotationDecision(
-                                            selectedOrder,
-                                            latest.versionNumber,
-                                            changeMode,
-                                            changeNote,
-                                          )
-                                        }
-                                        className="rounded-lg bg-gold px-3.5 py-1.5 text-xs font-semibold text-primary-foreground disabled:opacity-50 cursor-pointer"
-                                      >
-                                        {changeMode === "request_changes"
-                                          ? "Submit Change Request"
-                                          : "Confirm Rejection"}
-                                      </button>
-                                      <button
-                                        type="button"
-                                        onClick={() => setChangeOrderId(null)}
-                                        className="rounded-lg border border-border px-3.5 py-1.5 text-xs text-muted-foreground cursor-pointer"
-                                      >
-                                        Cancel
-                                      </button>
-                                    </div>
-                                  </div>
-                                )}
-                              </div>
-                            )}
-
-                            {latest.customerResponseNote && (
-                              <p className="text-xs text-muted-foreground border-t border-border/60 pt-2">
-                                <strong className="text-foreground">Your Response Note:</strong>{" "}
-                                {latest.customerResponseNote}
+                          <div className="flex flex-col items-end gap-1.5 shrink-0">
+                            <div className="text-right">
+                              <p className="text-[10px] uppercase tracking-wider text-muted-foreground">
+                                {selectedOrder.pricingConfirmed ? "Order Total" : "Pricing"}
                               </p>
+                              <p className="text-sm sm:text-base font-semibold text-foreground">
+                                {selectedOrder.pricingConfirmed && selectedOrder.totalPaise > 0
+                                  ? formatINR(selectedOrder.totalPaise)
+                                  : "Pending Quote"}
+                              </p>
+                            </div>
+                            {pdfAvailable && (
+                              <button
+                                type="button"
+                                disabled={downloadingPdfId === selectedOrder.id}
+                                onClick={() => void handleDownloadOrderPdf(selectedOrder.id)}
+                                className="inline-flex items-center gap-1 rounded-lg border border-primary/40 bg-primary/10 px-2.5 py-1 text-[11px] font-medium text-primary hover:bg-primary/20 disabled:opacity-50 cursor-pointer"
+                              >
+                                <Download className="h-3 w-3" />
+                                {downloadingPdfId === selectedOrder.id
+                                  ? "Preparing PDF…"
+                                  : isConfirmedStage
+                                    ? "Order Confirmation PDF"
+                                    : "Quotation PDF"}
+                              </button>
                             )}
+                          </div>
+                        </div>
 
-                            {/* Previous Versions History */}
-                            {older.length > 0 && (
-                              <div className="border-t border-border/70 pt-3 space-y-2">
-                                <p className="text-[11px] font-medium uppercase tracking-wider text-muted-foreground">
-                                  Previous Quotation Versions ({older.length})
-                                </p>
-                                {older.map((rev) => (
+                        {/* 5-Step Horizontal Progress Tracker */}
+                        <div className="rounded-lg border border-border/70 bg-background/50 px-2.5 py-2.5">
+                          <OrderProgressTracker status={selectedOrder.status} />
+                        </div>
+
+                        {/* Latest Quotation & Approval Action Box */}
+                        {selectedOrder.revisions.length > 0 && (() => {
+                          const latest = selectedOrder.revisions[0]!;
+                          const older = selectedOrder.revisions.slice(1);
+                          const awaitingApproval =
+                            selectedOrder.status === "Awaiting Customer Confirmation" &&
+                            latest.status === "Sent";
+
+                          return (
+                            <div className="rounded-xl border border-primary/35 bg-primary/5 p-3 sm:p-4 space-y-3">
+                              <div className="flex flex-wrap items-center justify-between gap-2">
+                                <div>
+                                  <p className="text-xs font-semibold text-primary">
+                                    Formal Quotation — Version v{latest.versionNumber}
+                                  </p>
+                                  <p className="text-[11px] text-muted-foreground">
+                                    {formatDateIN(latest.createdAt)}
+                                    {latest.validityDate
+                                      ? ` · Valid until ${formatDateIN(latest.validityDate)}`
+                                      : ""}
+                                  </p>
+                                </div>
+                                <span
+                                  className={`rounded-full border px-2 py-0.5 text-[10px] font-medium ${
+                                    REV_BADGE[latest.status] ??
+                                    "border-border bg-background text-muted-foreground"
+                                  }`}
+                                >
+                                  {latest.status}
+                                </span>
+                              </div>
+
+                              {/* Quoted Items */}
+                              <div className="space-y-1.5 text-xs">
+                                {latest.items.map((line, i) => (
                                   <div
-                                    key={rev.id}
-                                    className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border bg-background/50 px-3 py-2 text-xs"
+                                    key={`${line.productName}-${i}`}
+                                    className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border/60 bg-background/70 px-2.5 py-2"
                                   >
-                                    <div>
-                                      <span className="font-mono font-semibold text-foreground">
-                                        v{rev.versionNumber}
+                                    <div className="min-w-0">
+                                      <span className="font-medium text-foreground">
+                                        {line.productName}
                                       </span>
-                                      <span className="text-muted-foreground">
-                                        {" "}
-                                        · {formatDateIN(rev.createdAt)} · {formatINR(rev.totalPaise)}
-                                      </span>
-                                      {rev.customerResponseNote && (
-                                        <span className="block text-[11px] text-muted-foreground">
-                                          Note: {rev.customerResponseNote}
+                                      {line.packaging && (
+                                        <span className="text-muted-foreground">
+                                          {" "}
+                                          · {line.packaging}
                                         </span>
                                       )}
+                                      <span className="block text-[11px] text-muted-foreground">
+                                        {line.quantity.toLocaleString("en-IN")} {line.unit} ×{" "}
+                                        {formatINR(line.unitPricePaise)} +{" "}
+                                        {(line.gstRateBps / 100).toFixed(2).replace(/\.00$/, "")}% GST
+                                      </span>
                                     </div>
-                                    <span
-                                      className={`rounded-full border px-2 py-0.5 text-[10px] ${
-                                        REV_BADGE[rev.status] ??
-                                        "border-border text-muted-foreground"
-                                      }`}
-                                    >
-                                      {rev.status}
+                                    <span className="font-semibold text-foreground shrink-0">
+                                      {formatINR(line.lineTotalPaise)}
                                     </span>
                                   </div>
                                 ))}
                               </div>
-                            )}
-                          </div>
-                        );
-                      })()}
 
-                      {/* Requested Products (when no quotation revision sent yet) */}
-                      {selectedOrder.revisions.length === 0 && (
-                        <div className="space-y-2">
-                          <p className="flex items-center gap-1.5 text-xs font-medium uppercase tracking-wider text-muted-foreground">
-                            <Package className="h-3.5 w-3.5 text-primary" />
-                            Requested Products
-                          </p>
-                          {selectedOrder.items.map((item) => (
-                            <div
-                              key={item.id}
-                              className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border bg-background/60 px-3.5 py-2.5 text-xs"
-                            >
-                              <div>
-                                <span className="font-medium text-foreground">
-                                  {item.productName}
-                                </span>
-                                {item.packaging && (
-                                  <span className="text-muted-foreground"> · {item.packaging}</span>
-                                )}
-                              </div>
-                              <span className="font-semibold text-foreground">
-                                {item.quantity.toLocaleString("en-IN")} {item.unit}
-                              </span>
-                            </div>
-                          ))}
-                          <p className="text-[11px] text-amber-400">
-                            Final payable amount will be confirmed by the admin after packaging and
-                            transportation charges are finalised.
-                          </p>
-                        </div>
-                      )}
-
-                      {/* Addresses */}
-                      <div className="grid gap-3 sm:grid-cols-2 text-xs">
-                        <div className="rounded-xl border border-border bg-background/50 p-3.5">
-                          <p className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
-                            Delivery Address
-                          </p>
-                          <p className="mt-1 text-foreground">
-                            {selectedOrder.deliveryAddress || "—"}
-                          </p>
-                        </div>
-                        <div className="rounded-xl border border-border bg-background/50 p-3.5">
-                          <p className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
-                            Billing Address
-                          </p>
-                          <p className="mt-1 text-foreground">
-                            {selectedOrder.billingAddress || selectedOrder.deliveryAddress || "—"}
-                          </p>
-                        </div>
-                      </div>
-
-                      {/* Dispatch Details */}
-                      {selectedOrder.dispatches.length > 0 && (
-                        <div className="rounded-xl border border-border bg-background/60 p-4 space-y-2">
-                          <p className="flex items-center gap-1.5 text-xs font-semibold text-foreground">
-                            <Truck className="h-4 w-4 text-primary" />
-                            Dispatch &amp; Transport Updates
-                          </p>
-                          {selectedOrder.dispatches.map((d) => (
-                            <div
-                              key={d.id}
-                              className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border bg-card px-3 py-2 text-xs"
-                            >
-                              <div>
-                                <span className="font-mono font-semibold text-primary">
-                                  {d.dispatchNumber}
-                                </span>
-                                {d.transporterName && (
-                                  <span className="text-muted-foreground">
-                                    {" "}
-                                    · {d.transporterName}
-                                  </span>
-                                )}
-                                {d.vehicleNumber && (
-                                  <span className="text-muted-foreground">
-                                    {" "}
-                                    · Vehicle {d.vehicleNumber}
-                                  </span>
-                                )}
-                                {d.lrNumber && (
-                                  <span className="text-muted-foreground"> · LR {d.lrNumber}</span>
-                                )}
-                              </div>
-                              <span className="font-medium text-emerald-400">{d.status}</span>
-                            </div>
-                          ))}
-                        </div>
-                      )}
-
-                      {/* Payment Methods, Handling & Transit Support Guide */}
-                      <div className="grid gap-3 sm:grid-cols-2 text-xs">
-                        <div className="rounded-xl border border-border bg-background/50 p-3.5 space-y-1.5">
-                          <p className="text-[10px] font-semibold uppercase tracking-wider text-primary">
-                            Approved Payment Methods
-                          </p>
-                          <p className="text-muted-foreground leading-relaxed">
-                            Payments are settled via{" "}
-                            <strong className="text-foreground">NEFT or RTGS</strong> as per your
-                            confirmed quotation or proforma invoice.
-                          </p>
-                          {paymentGuide && paymentGuide.bankAccountNumber ? (
-                            <div className="rounded-lg border border-border/80 bg-card px-2.5 py-2 text-[11px] text-foreground space-y-0.5">
-                              {paymentGuide.bankAccountName && (
-                                <p>A/c Name: {paymentGuide.bankAccountName}</p>
-                              )}
-                              {paymentGuide.bankName && <p>Bank: {paymentGuide.bankName}</p>}
-                              <p className="font-mono">
-                                A/c No.: {paymentGuide.bankAccountNumber}
-                                {paymentGuide.bankIfsc ? ` · IFSC: ${paymentGuide.bankIfsc}` : ""}
-                              </p>
-                            </div>
-                          ) : (
-                            <p className="text-[11px] text-muted-foreground">
-                              NEFT / RTGS bank settlement details are confirmed on your issued
-                              quotation and proforma invoice.
-                            </p>
-                          )}
-                        </div>
-                        <div className="rounded-xl border border-border bg-background/50 p-3.5 space-y-1.5">
-                          <p className="text-[10px] font-semibold uppercase tracking-wider text-primary">
-                            Storage Care &amp; Transit Claims
-                          </p>
-                          <p className="text-muted-foreground leading-relaxed">
-                            <strong className="text-foreground">Storage:</strong> Keep sealed edible
-                            oil tins/drums and raw seed bags in a cool, dry place away from direct
-                            sunlight and moisture.
-                          </p>
-                          <p className="text-muted-foreground leading-relaxed">
-                            <strong className="text-foreground">Damage / Shortage Claims:</strong>{" "}
-                            Inspect seals upon unloading and report transit damage or shortage within{" "}
-                            <strong className="text-foreground">48 hours</strong> via Order Messages
-                            below or on{" "}
-                            <a href={business.phoneHref} className="text-primary hover:underline">
-                              {business.phone}
-                            </a>{" "}
-                            with your LR copy and photos.
-                          </p>
-                        </div>
-                      </div>
-
-                      {/* Messages / Notes with Mill Desk */}
-                      <div className="rounded-xl border border-border bg-background/60 p-4 space-y-3">
-                        <p className="flex items-center gap-1.5 text-xs font-semibold text-foreground">
-                          <MessageSquare className="h-4 w-4 text-primary" />
-                          Messages with Prime Fresh Mill Desk
-                        </p>
-                        {selectedOrder.messages.length === 0 ? (
-                          <p className="text-xs text-muted-foreground">
-                            No messages yet. Leave a note below if you have delivery or packaging
-                            instructions.
-                          </p>
-                        ) : (
-                          <div className="space-y-2 max-h-56 overflow-y-auto pr-1">
-                            {selectedOrder.messages.map((m) => (
-                              <div
-                                key={m.id}
-                                className={`rounded-lg border px-3 py-2 text-xs ${
-                                  m.senderRole === "admin"
-                                    ? "border-primary/30 bg-primary/10"
-                                    : "border-border bg-card"
-                                }`}
-                              >
-                                <div className="flex items-center justify-between gap-2 text-[10px] text-muted-foreground">
-                                  <span className="font-semibold text-foreground">
-                                    {m.senderName} (
-                                    {m.senderRole === "admin" ? "Prime Fresh" : "You"})
-                                  </span>
-                                  <span>{formatDateIN(m.createdAt)}</span>
+                              {/* Breakdown */}
+                              <div className="rounded-lg border border-border/70 bg-background/80 p-2.5 text-[11px] space-y-1">
+                                <div className="flex justify-between text-muted-foreground">
+                                  <span>Product Subtotal</span>
+                                  <span>{formatINR(latest.subtotalPaise)}</span>
                                 </div>
-                                <p className="mt-1 text-foreground">{m.body}</p>
+                                <div className="flex justify-between text-muted-foreground">
+                                  <span>GST</span>
+                                  <span>{formatINR(latest.taxPaise)}</span>
+                                </div>
+                                <div className="flex justify-between text-muted-foreground">
+                                  <span>Packaging</span>
+                                  <span>{formatINR(latest.packagingPaise)}</span>
+                                </div>
+                                <div className="flex justify-between text-muted-foreground">
+                                  <span>Freight</span>
+                                  <span>{formatINR(latest.freightPaise)}</span>
+                                </div>
+                                {latest.otherChargesPaise > 0 && (
+                                  <div className="flex justify-between text-muted-foreground">
+                                    <span>Other Charges</span>
+                                    <span>{formatINR(latest.otherChargesPaise)}</span>
+                                  </div>
+                                )}
+                                {latest.discountPaise > 0 && (
+                                  <div className="flex justify-between text-emerald-400">
+                                    <span>Discount</span>
+                                    <span>− {formatINR(latest.discountPaise)}</span>
+                                  </div>
+                                )}
+                                <div className="flex justify-between border-t border-border pt-1.5 text-xs font-semibold text-foreground">
+                                  <span>Final Payable (v{latest.versionNumber})</span>
+                                  <span className="text-primary">{formatINR(latest.totalPaise)}</span>
+                                </div>
+                              </div>
+
+                              {(latest.paymentTerms || latest.notes) && (
+                                <div className="text-[11px] text-muted-foreground space-y-0.5">
+                                  {latest.paymentTerms && (
+                                    <p>
+                                      <strong className="text-foreground">Terms:</strong>{" "}
+                                      {latest.paymentTerms}
+                                    </p>
+                                  )}
+                                  {latest.notes && (
+                                    <p>
+                                      <strong className="text-foreground">Notes:</strong>{" "}
+                                      {latest.notes}
+                                    </p>
+                                  )}
+                                </div>
+                              )}
+
+                              {/* Approval Actions */}
+                              {awaitingApproval && (
+                                <div className="space-y-2.5 border-t border-primary/20 pt-2.5">
+                                  <div className="flex flex-wrap gap-2">
+                                    <button
+                                      type="button"
+                                      disabled={respondingId === selectedOrder.id}
+                                      onClick={() =>
+                                        void handleQuotationDecision(
+                                          selectedOrder,
+                                          latest.versionNumber,
+                                          "accept",
+                                        )
+                                      }
+                                      className="inline-flex items-center gap-1.5 rounded-lg bg-gold px-3.5 py-1.5 text-xs font-semibold text-primary-foreground shadow-gold hover:brightness-110 disabled:opacity-60 cursor-pointer"
+                                    >
+                                      <CheckCircle2 className="h-3.5 w-3.5" />
+                                      Accept Quotation (v{latest.versionNumber})
+                                    </button>
+                                    <button
+                                      type="button"
+                                      disabled={respondingId === selectedOrder.id}
+                                      onClick={() => {
+                                        setChangeOrderId(selectedOrder.id);
+                                        setChangeMode("request_changes");
+                                        setChangeNote("");
+                                      }}
+                                      className="inline-flex items-center gap-1 rounded-lg border border-amber-500/45 bg-amber-500/10 px-3 py-1.5 text-xs font-medium text-amber-300 hover:bg-amber-500/20 cursor-pointer"
+                                    >
+                                      Request Changes
+                                    </button>
+                                    <button
+                                      type="button"
+                                      disabled={respondingId === selectedOrder.id}
+                                      onClick={() => {
+                                        setChangeOrderId(selectedOrder.id);
+                                        setChangeMode("reject");
+                                        setChangeNote("");
+                                      }}
+                                      className="inline-flex items-center gap-1 rounded-lg border border-destructive/40 bg-destructive/10 px-3 py-1.5 text-xs font-medium text-destructive hover:bg-destructive/20 cursor-pointer"
+                                    >
+                                      <XCircle className="h-3.5 w-3.5" />
+                                      Reject Order
+                                    </button>
+                                  </div>
+
+                                  {changeOrderId === selectedOrder.id && (
+                                    <div className="rounded-lg border border-border bg-background p-3 space-y-2">
+                                      <label className="block text-[11px] font-medium text-foreground">
+                                        {changeMode === "request_changes"
+                                          ? "Requested changes *"
+                                          : "Reason for rejecting (optional)"}
+                                        <textarea
+                                          rows={2}
+                                          value={changeNote}
+                                          onChange={(e) => setChangeNote(e.target.value)}
+                                          placeholder={
+                                            changeMode === "request_changes"
+                                              ? "e.g. Revise freight rate or packaging..."
+                                              : "e.g. Requirement postponed"
+                                          }
+                                          className="mt-1 w-full rounded-lg border border-input bg-card px-2.5 py-1.5 text-xs text-foreground outline-none focus:border-primary"
+                                        />
+                                      </label>
+                                      <div className="flex gap-2">
+                                        <button
+                                          type="button"
+                                          disabled={
+                                            respondingId === selectedOrder.id ||
+                                            (changeMode === "request_changes" &&
+                                              changeNote.trim().length < 3)
+                                          }
+                                          onClick={() =>
+                                            void handleQuotationDecision(
+                                              selectedOrder,
+                                              latest.versionNumber,
+                                              changeMode,
+                                              changeNote,
+                                            )
+                                          }
+                                          className="rounded-lg bg-gold px-3 py-1.5 text-xs font-semibold text-primary-foreground disabled:opacity-50 cursor-pointer"
+                                        >
+                                          {changeMode === "request_changes"
+                                            ? "Submit Request"
+                                            : "Confirm Rejection"}
+                                        </button>
+                                        <button
+                                          type="button"
+                                          onClick={() => setChangeOrderId(null)}
+                                          className="rounded-lg border border-border px-3 py-1.5 text-xs text-muted-foreground cursor-pointer"
+                                        >
+                                          Cancel
+                                        </button>
+                                      </div>
+                                    </div>
+                                  )}
+                                </div>
+                              )}
+
+                              {latest.customerResponseNote && (
+                                <p className="text-[11px] text-muted-foreground border-t border-border/60 pt-2">
+                                  <strong className="text-foreground">Your Note:</strong>{" "}
+                                  {latest.customerResponseNote}
+                                </p>
+                              )}
+
+                              {/* Previous Versions History */}
+                              {older.length > 0 && (
+                                <div className="border-t border-border/70 pt-2.5 space-y-1.5">
+                                  <p className="text-[10px] font-medium uppercase tracking-wider text-muted-foreground">
+                                    Previous Quotation Versions ({older.length})
+                                  </p>
+                                  {older.map((rev) => (
+                                    <div
+                                      key={rev.id}
+                                      className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border/70 bg-background/50 px-2.5 py-1.5 text-[11px]"
+                                    >
+                                      <div>
+                                        <span className="font-mono font-semibold text-foreground">
+                                          v{rev.versionNumber}
+                                        </span>
+                                        <span className="text-muted-foreground">
+                                          {" "}
+                                          · {formatDateIN(rev.createdAt)} · {formatINR(rev.totalPaise)}
+                                        </span>
+                                        {rev.customerResponseNote && (
+                                          <span className="block text-[10px] text-muted-foreground">
+                                            Note: {rev.customerResponseNote}
+                                          </span>
+                                        )}
+                                      </div>
+                                      <span
+                                        className={`rounded-full border px-2 py-0.5 text-[10px] ${
+                                          REV_BADGE[rev.status] ??
+                                          "border-border text-muted-foreground"
+                                        }`}
+                                      >
+                                        {rev.status}
+                                      </span>
+                                    </div>
+                                  ))}
+                                </div>
+                              )}
+                            </div>
+                          );
+                        })()}
+
+                        {/* Products List (when no quotation revision yet) */}
+                        {selectedOrder.revisions.length === 0 && (
+                          <div className="space-y-1.5">
+                            <p className="flex items-center gap-1.5 text-[11px] font-medium uppercase tracking-wider text-muted-foreground">
+                              <Package className="h-3.5 w-3.5 text-primary" />
+                              Items
+                            </p>
+                            {selectedOrder.items.map((item) => (
+                              <div
+                                key={item.id}
+                                className="flex items-center justify-between gap-2 rounded-lg border border-border/70 bg-background/50 px-3 py-2 text-xs"
+                              >
+                                <div className="min-w-0 truncate">
+                                  <span className="font-medium text-foreground">
+                                    {item.productName}
+                                  </span>
+                                  {item.packaging && (
+                                    <span className="text-muted-foreground">
+                                      {" "}
+                                      · {item.packaging}
+                                    </span>
+                                  )}
+                                </div>
+                                <span className="shrink-0 font-semibold text-foreground">
+                                  {item.quantity.toLocaleString("en-IN")} {item.unit}
+                                </span>
                               </div>
                             ))}
                           </div>
                         )}
-                        <div className="flex gap-2">
-                          <input
-                            type="text"
-                            value={messageDrafts[selectedOrder.id] ?? ""}
-                            onChange={(e) =>
-                              setMessageDrafts((prev) => ({
-                                ...prev,
-                                [selectedOrder.id]: e.target.value,
-                              }))
-                            }
-                            placeholder="Write a message to our mill desk…"
-                            className="flex-1 rounded-lg border border-input bg-card px-3 py-2 text-xs text-foreground outline-none focus:border-primary"
-                          />
-                          <button
-                            type="button"
-                            disabled={
-                              sendingMsgId === selectedOrder.id ||
-                              !(messageDrafts[selectedOrder.id] ?? "").trim()
-                            }
-                            onClick={() => void handleSendMessage(selectedOrder.id)}
-                            className="inline-flex items-center gap-1.5 rounded-lg bg-gold px-3.5 py-2 text-xs font-semibold text-primary-foreground disabled:opacity-50 cursor-pointer"
-                          >
-                            <Send className="h-3.5 w-3.5" />
-                            Send
-                          </button>
+
+                        {/* Compact Address Section (Billing shown only when different) */}
+                        {(selectedOrder.deliveryAddress || showSeparateBilling) && (
+                          <div className="rounded-lg border border-border/70 bg-background/50 px-3 py-2.5 text-xs space-y-1.5">
+                            <div>
+                              <span className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
+                                Delivery Address
+                              </span>
+                              <p className="mt-0.5 text-foreground leading-snug">
+                                {selectedOrder.deliveryAddress || "—"}
+                              </p>
+                            </div>
+                            {showSeparateBilling && (
+                              <div className="border-t border-border/60 pt-1.5">
+                                <span className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
+                                  Billing Address
+                                </span>
+                                <p className="mt-0.5 text-foreground leading-snug">
+                                  {selectedOrder.billingAddress}
+                                </p>
+                              </div>
+                            )}
+                          </div>
+                        )}
+
+                        {/* Dispatch Updates */}
+                        {selectedOrder.dispatches.length > 0 && (
+                          <div className="rounded-lg border border-border/70 bg-background/50 p-3 space-y-1.5">
+                            <p className="flex items-center gap-1.5 text-[11px] font-semibold text-foreground">
+                              <Truck className="h-3.5 w-3.5 text-primary" />
+                              Dispatch Updates
+                            </p>
+                            {selectedOrder.dispatches.map((d) => (
+                              <div
+                                key={d.id}
+                                className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-border/70 bg-card px-2.5 py-1.5 text-[11px]"
+                              >
+                                <div className="min-w-0">
+                                  <span className="font-mono font-semibold text-primary">
+                                    {d.dispatchNumber}
+                                  </span>
+                                  {d.transporterName && (
+                                    <span className="text-muted-foreground">
+                                      {" "}
+                                      · {d.transporterName}
+                                    </span>
+                                  )}
+                                  {d.vehicleNumber && (
+                                    <span className="text-muted-foreground">
+                                      {" "}
+                                      · {d.vehicleNumber}
+                                    </span>
+                                  )}
+                                  {d.lrNumber && (
+                                    <span className="text-muted-foreground">
+                                      {" "}
+                                      · LR {d.lrNumber}
+                                    </span>
+                                  )}
+                                </div>
+                                <span className="font-medium text-emerald-400">{d.status}</span>
+                              </div>
+                            ))}
+                          </div>
+                        )}
+
+                        {/* Compact Messages Chat */}
+                        <div className="rounded-lg border border-border/70 bg-background/50 p-3 space-y-2">
+                          <div className="flex items-center justify-between gap-2">
+                            <p className="flex items-center gap-1.5 text-xs font-semibold text-foreground">
+                              <MessageSquare className="h-3.5 w-3.5 text-primary" />
+                              Messages
+                            </p>
+                            {selectedOrder.messages.length > 0 && (
+                              <span className="text-[10px] text-muted-foreground">
+                                {selectedOrder.messages.length}
+                              </span>
+                            )}
+                          </div>
+
+                          {selectedOrder.messages.length === 0 ? (
+                            <p className="text-[11px] text-muted-foreground">
+                              No messages yet.
+                            </p>
+                          ) : (
+                            <div className="space-y-1.5 max-h-44 overflow-y-auto pr-0.5">
+                              {selectedOrder.messages.map((m) => (
+                                <div
+                                  key={m.id}
+                                  className={`rounded-lg border px-2.5 py-1.5 text-[11px] ${
+                                    m.senderRole === "admin"
+                                      ? "border-primary/30 bg-primary/10"
+                                      : "border-border/80 bg-card"
+                                  }`}
+                                >
+                                  <div className="flex items-center justify-between gap-2 text-[10px] text-muted-foreground">
+                                    <span className="font-medium text-foreground">
+                                      {m.senderRole === "admin"
+                                        ? m.senderName || "Prime Fresh"
+                                        : "You"}
+                                    </span>
+                                    <span>{formatDateIN(m.createdAt)}</span>
+                                  </div>
+                                  <p className="mt-0.5 text-foreground leading-snug">{m.body}</p>
+                                </div>
+                              ))}
+                            </div>
+                          )}
+
+                          <div className="flex items-center gap-1.5">
+                            <input
+                              type="text"
+                              value={messageDrafts[selectedOrder.id] ?? ""}
+                              onChange={(e) =>
+                                setMessageDrafts((prev) => ({
+                                  ...prev,
+                                  [selectedOrder.id]: e.target.value,
+                                }))
+                              }
+                              onKeyDown={(e) => {
+                                if (e.key === "Enter" && !e.shiftKey) {
+                                  e.preventDefault();
+                                  void handleSendMessage(selectedOrder.id);
+                                }
+                              }}
+                              placeholder="Message Prime Fresh…"
+                              className="min-w-0 flex-1 rounded-lg border border-input bg-card px-2.5 py-1.5 text-xs text-foreground outline-none focus:border-primary"
+                            />
+                            <button
+                              type="button"
+                              disabled={
+                                sendingMsgId === selectedOrder.id ||
+                                !(messageDrafts[selectedOrder.id] ?? "").trim()
+                              }
+                              onClick={() => void handleSendMessage(selectedOrder.id)}
+                              className="inline-flex shrink-0 items-center gap-1 rounded-lg bg-gold px-3 py-1.5 text-xs font-semibold text-primary-foreground disabled:opacity-50 cursor-pointer"
+                            >
+                              <Send className="h-3 w-3" />
+                              Send
+                            </button>
+                          </div>
                         </div>
                       </div>
                     </div>
-                  </div>
-                )}
+                  );
+                })()}
               </div>
             )}
           </div>
