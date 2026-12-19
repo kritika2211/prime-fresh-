@@ -49,6 +49,61 @@ type SettingsData = Extract<Awaited<ReturnType<typeof fetchAdminSettings>>, { ok
 type AuditData = Extract<Awaited<ReturnType<typeof fetchAdminAuditLogs>>, { ok: true }>["data"];
 type DashboardData = Extract<Awaited<ReturnType<typeof fetchAdminDashboard>>, { ok: true }>["data"];
 
+const AUDIT_SEEN_STORAGE_KEY = "pf_admin_audit_seen_v1";
+type AuditSeenState = { alerts?: string; activity?: string; logins?: string };
+
+function readAuditSeenState(): AuditSeenState {
+  if (typeof window === "undefined") return {};
+  try {
+    const raw = window.localStorage.getItem(AUDIT_SEEN_STORAGE_KEY);
+    if (!raw) return {};
+    const parsed = JSON.parse(raw) as unknown;
+    return parsed && typeof parsed === "object" ? (parsed as AuditSeenState) : {};
+  } catch {
+    return {};
+  }
+}
+
+function writeAuditSeenState(next: AuditSeenState) {
+  if (typeof window === "undefined") return;
+  try {
+    window.localStorage.setItem(AUDIT_SEEN_STORAGE_KEY, JSON.stringify(next));
+  } catch {
+    // Ignore storage quota errors
+  }
+}
+
+function getLatestTimestamp(timestamps: (string | null | undefined)[]): string | null {
+  let maxMs = -1;
+  let maxIso: string | null = null;
+  for (const ts of timestamps) {
+    if (!ts) continue;
+    const ms = Date.parse(ts);
+    if (Number.isFinite(ms) && ms > maxMs) {
+      maxMs = ms;
+      maxIso = ts;
+    }
+  }
+  return maxIso;
+}
+
+function countUnseenByTimestamp(
+  timestamps: (string | null | undefined)[],
+  seenAt?: string,
+): number {
+  if (timestamps.length === 0) return 0;
+  if (!seenAt) return timestamps.length;
+  const seenMs = Date.parse(seenAt);
+  if (!Number.isFinite(seenMs)) return 0;
+  let count = 0;
+  for (const ts of timestamps) {
+    if (!ts) continue;
+    const ms = Date.parse(ts);
+    if (Number.isFinite(ms) && ms > seenMs) count += 1;
+  }
+  return count;
+}
+
 export function SystemModule({
   section,
   principal,
@@ -71,6 +126,7 @@ export function SystemModule({
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState<{ type: "success" | "error"; text: string } | null>(null);
   const [auditTab, setAuditTab] = useState<"inbox" | "alerts" | "activity" | "logins">("inbox");
+  const [auditSeen, setAuditSeen] = useState<AuditSeenState>(() => readAuditSeenState());
   const [showAddStaff, setShowAddStaff] = useState(false);
 
   const canAudit = principal ? hasPermission(principal.permissions, "audit.view") : true;
@@ -141,6 +197,33 @@ export function SystemModule({
       }
     })();
   }, [section, auditTab, loading, inboxData.unreadNotifications]);
+
+  // Automatically mark Sent Alerts, Activity, and Sign-Ins as viewed (clearing their counts to 0)
+  useEffect(() => {
+    if (section !== "audit" || loading || !auditData) return;
+    if (auditTab === "alerts" && auditData.notificationLogs.length > 0) {
+      const latest = getLatestTimestamp(auditData.notificationLogs.map((n) => n.createdAt));
+      if (latest && latest !== auditSeen.alerts) {
+        const next = { ...auditSeen, alerts: latest };
+        setAuditSeen(next);
+        writeAuditSeenState(next);
+      }
+    } else if (auditTab === "activity" && auditData.auditLogs.length > 0) {
+      const latest = getLatestTimestamp(auditData.auditLogs.map((a) => a.created_at));
+      if (latest && latest !== auditSeen.activity) {
+        const next = { ...auditSeen, activity: latest };
+        setAuditSeen(next);
+        writeAuditSeenState(next);
+      }
+    } else if (auditTab === "logins" && auditData.loginHistory.length > 0) {
+      const latest = getLatestTimestamp(auditData.loginHistory.map((l) => l.created_at));
+      if (latest && latest !== auditSeen.logins) {
+        const next = { ...auditSeen, logins: latest };
+        setAuditSeen(next);
+        writeAuditSeenState(next);
+      }
+    }
+  }, [section, auditTab, loading, auditData, auditSeen]);
 
   if (loading) return <AdminLoading label={`Loading ${section === "audit" ? "notifications" : section}…`} />;
 
@@ -742,6 +825,19 @@ export function SystemModule({
   const auditLogs = auditData?.auditLogs ?? [];
   const loginHistory = auditData?.loginHistory ?? [];
 
+  const unseenAlertsCount = countUnseenByTimestamp(
+    notificationLogs.map((n) => n.createdAt),
+    auditSeen.alerts,
+  );
+  const unseenActivityCount = countUnseenByTimestamp(
+    auditLogs.map((a) => a.created_at),
+    auditSeen.activity,
+  );
+  const unseenLoginsCount = countUnseenByTimestamp(
+    loginHistory.map((l) => l.created_at),
+    auditSeen.logins,
+  );
+
   async function handleMarkAllRead() {
     setBusy(true);
     const res = await markNotificationsReadFn();
@@ -759,12 +855,13 @@ export function SystemModule({
   }
 
   return (
-    <div className="space-y-4">
+    <div className="space-y-3">
       {notice && <AdminAlert type={notice.type} message={notice.text} onDismiss={() => setNotice(null)} />}
 
-      <div className="flex flex-wrap items-center justify-between gap-2.5">
+      <div className="flex flex-wrap items-center justify-between gap-2">
         <AdminSegmentedTabs
           active={auditTab}
+          variant="chips"
           onChange={setAuditTab}
           ariaLabel="Notifications and activity"
           tabs={[
@@ -776,9 +873,24 @@ export function SystemModule({
             },
             ...(canAudit
               ? [
-                  { key: "alerts" as const, label: "Sent Alerts", count: notificationLogs.length },
-                  { key: "activity" as const, label: "Activity", count: auditLogs.length },
-                  { key: "logins" as const, label: "Sign-Ins", count: loginHistory.length },
+                  {
+                    key: "alerts" as const,
+                    label: "Sent Alerts",
+                    count: unseenAlertsCount,
+                    highlight: unseenAlertsCount > 0,
+                  },
+                  {
+                    key: "activity" as const,
+                    label: "Activity",
+                    count: unseenActivityCount,
+                    highlight: unseenActivityCount > 0,
+                  },
+                  {
+                    key: "logins" as const,
+                    label: "Sign-Ins",
+                    count: unseenLoginsCount,
+                    highlight: unseenLoginsCount > 0,
+                  },
                 ]
               : []),
           ]}

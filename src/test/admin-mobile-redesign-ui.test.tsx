@@ -444,9 +444,43 @@ describe("Prime Fresh Admin Panel — Mobile-First Redesign UI", () => {
     fetchAdminAuditLogsMock.mockResolvedValue({
       ok: true,
       data: {
-        notificationLogs: [],
-        auditLogs: [],
-        loginHistory: [],
+        notificationLogs: [
+          {
+            id: "nl-1",
+            orderId: "ord-1",
+            customerId: "cust-1",
+            eventType: "order_received",
+            channel: "email",
+            recipient: "buyer@marwar.in",
+            subject: "Order received",
+            body: "Order received",
+            status: "sent",
+            providerName: "Resend",
+            errorMessage: "",
+            createdAt: "2026-12-18T10:00:00Z",
+          },
+        ],
+        auditLogs: [
+          {
+            id: "al-1",
+            actor_name: "Owner",
+            action: "order_accepted",
+            entity_type: "order",
+            entity_id: "ord-1",
+            details_json: "{}",
+            created_at: "2026-12-18T10:05:00Z",
+          },
+        ],
+        loginHistory: [
+          {
+            id: "lh-1",
+            email: "owner@primefreshoilmill.com",
+            success: 1,
+            ip_address: "127.0.0.1",
+            reason: "",
+            created_at: "2026-12-18T09:00:00Z",
+          },
+        ],
       },
     });
   });
@@ -509,6 +543,28 @@ describe("Prime Fresh Admin Panel — Mobile-First Redesign UI", () => {
     });
     // Notification remains accessible in history after being marked read
     expect(screen.getByText("New Order PF-ORD-2026-0001")).toBeInTheDocument();
+
+    // Viewing Sent Alerts, Activity, and Sign-Ins clears their unseen counts to 0
+    const alertsTab = screen.getByRole("tab", { name: /Sent Alerts/i });
+    expect(alertsTab).toHaveTextContent("1");
+    fireEvent.click(alertsTab);
+    await waitFor(() => {
+      expect(screen.getByRole("tab", { name: /^Sent Alerts$/i })).toBeInTheDocument();
+    });
+
+    const activityTab = screen.getByRole("tab", { name: /Activity/i });
+    expect(activityTab).toHaveTextContent("1");
+    fireEvent.click(activityTab);
+    await waitFor(() => {
+      expect(screen.getByRole("tab", { name: /^Activity$/i })).toBeInTheDocument();
+    });
+
+    const loginsTab = screen.getByRole("tab", { name: /Sign-Ins/i });
+    expect(loginsTab).toHaveTextContent("1");
+    fireEvent.click(loginsTab);
+    await waitFor(() => {
+      expect(screen.getByRole("tab", { name: /^Sign-Ins$/i })).toBeInTheDocument();
+    });
   });
 
   it("enforces valid order status transitions and humanizes activity labels", () => {
